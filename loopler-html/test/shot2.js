@@ -1,0 +1,31 @@
+const path = require('path');
+const { chromium } = require('/tmp/node_modules/playwright-core');
+(async () => {
+  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('file://' + path.join(__dirname, '..', '..', 'TheLoopler.html'));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const L = window.__L, C = window.CORE;
+    L.S.setup.trackId = 'infinito'; L.S.setup.carId = 'rayo';
+    L.startRun();
+    const r = L.S.run;
+    ['motor', 'interes', 'mult_puerta', 'fantasmal', 'afinidad', 'amplificador', 'chispa', 'lucido', 'frenesi'].forEach((id) => C.addCard(r, id));
+    ['mult', 'mult', 'puntos', 'cadena', 'puntos', 'turbo', 'fantasma', 'suerte'].forEach((id) => C.addGate(r, id, 3));
+    C.autoPlace(r);
+    r.stage = 7; r.goal = C.goalFor(7); r.gold = 1240; r.scoreStage = 12000; r.score = 982340;
+    r.fuel = 64; r.wear = 41; r.ghosts = 4; r.stageMult = 6.4;
+    L.renderGates(); L.renderCards(); L.renderSlotsInfo();
+  });
+  await page.evaluate(() => document.querySelector('.speedbtns button[data-spd="2"]').click());
+  await page.waitForTimeout(2600);
+  await page.screenshot({ path: '/home/user/loopler-html/test/shot-mid.png' });
+  await page.evaluate(() => { const r = window.__L.S.run; r.scoreStage = r.goal; });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: '/home/user/loopler-html/test/shot-shop2.png' });
+  console.log('errores:', errors.length ? errors.slice(0, 5) : 'ninguno');
+  await browser.close();
+})();

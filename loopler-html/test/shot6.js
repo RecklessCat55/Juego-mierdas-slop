@@ -1,0 +1,24 @@
+const path=require('path'); const {chromium}=require('/tmp/node_modules/playwright-core');
+(async()=>{
+ const b=await chromium.launch({args:['--no-sandbox']});
+ const p=await b.newPage({viewport:{width:1440,height:900}});
+ const errs=[]; p.on('pageerror',e=>errs.push('pageerror: '+e.message));
+ p.on('console',m=>{if(m.type()==='error')errs.push('console: '+m.text());});
+ await p.goto('file://'+path.join(__dirname,'..','..','TheLoopler.html'));
+ await p.waitForTimeout(300);
+ await p.evaluate(()=>{localStorage.setItem('loopler_legacy','40');localStorage.setItem('loopler_combos',JSON.stringify({doblete:1,trio:1,sandwich:1,escalera:1}));});
+ await p.reload(); await p.waitForTimeout(400);
+ await p.screenshot({path:'/home/user/loopler-html/test/v3-setup.png'});
+ await p.evaluate(()=>{const L=window.__L,C=window.CORE;L.S.setup.trackId='ocho';L.S.setup.carId='rayo';L.startRun();
+   const r=L.S.run;['motor','chispa','mult_puerta','amplificador'].forEach(id=>C.addCard(r,id));
+   ['mult','puntos','mult','mult','puntos','oro','oro','turbo'].forEach(id=>C.addGate(r,id,2));
+   C.autoPlace(r); L.renderGates();L.renderCards();L.renderSlotsInfo();});
+ await p.evaluate(()=>document.querySelector('.speedbtns button[data-spd="1"]').click());
+ await p.waitForTimeout(700);
+ await p.screenshot({path:'/home/user/loopler-html/test/v3-game.png'});
+ await p.evaluate(()=>document.querySelector('.tabs button[data-tab="ranuras"]').click());
+ await p.waitForTimeout(300);
+ await p.screenshot({path:'/home/user/loopler-html/test/v3-hand.png'});
+ console.log('errores:',errs.length?errs.slice(0,6):'ninguno');
+ await b.close();
+})();

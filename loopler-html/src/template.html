@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!-- The Loopler · HTML · v32 (2026-11-05) · modos de juego: Temporada, Vuelta rápida, Laboratorio de puzles, Arquetipo forzado y Duelo contra Nyx · v27: CRT en canvas (7,4x fps) -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#070a12">
+<meta name="description" content="The Loopler HTML: roguelite de slot-car con combinaciones de pista. Fan game jugable en el navegador.">
+<title>The Loopler · HTML</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <div class="brand"><b>THE LOOPLER</b><span>html</span></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Ante</div><div class="v" id="hStage">1</div></div>
+      <div class="stat blindstat"><div class="k">Ciega</div><div class="v" id="hBlind">PEQ</div></div>
+      <div class="stat score"><div class="k">Puntos</div><div class="v" id="hScore">0</div></div>
+      <div class="stat gold"><div class="k">Oro</div><div class="v" id="hGold">0</div></div>
+      <div class="stat hide-xs"><div class="k">Vueltas</div><div class="v" id="hLaps">0</div></div>
+      <div class="stat hide-xs"><div class="k">Vel.</div><div class="v" id="hSpeed">0</div></div>
+      <div class="stat"><div class="k">Mult.</div><div class="v" id="hMult">x1.00</div></div>
+      <div class="stat wxstat" title="Clima de la ciega"><div class="k">Clima</div><div class="v" id="hWeather">☼</div></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="speedbtns">
+      <button data-spd="0" title="Pausa (espacio)">❚❚</button>
+      <button data-spd="1" class="on" title="x1">x1</button>
+      <button data-spd="2" title="x2">x2</button>
+      <button data-spd="4" title="x4">x4</button>
+    </div>
+    <button class="ibtn hide-xs" id="btnAuto" title="Colocar todas las puertas">Auto</button>
+    <button class="ibtn" id="btnHelp" title="Cómo se juega">?</button>
+    <button class="ibtn" id="btnSound" title="Sonido">♪</button>
+    <button class="ibtn" id="btnSettings" title="Ajustes">⚙</button>
+    <button class="ibtn" id="btnMenu" title="Menú">≡</button>
+    <button class="ibtn only-narrow" id="btnPanel" title="Panel">☰</button>
+  </header>
+
+  <div class="barstrip">
+    <div class="bar goal">
+      <div class="lab"><span>Meta</span><span id="lGoal">0 / 0</span></div>
+      <div class="track"><div class="fill" id="bGoal"></div></div>
+    </div>
+    <div class="bar fuel">
+      <div class="lab"><span>Combustible</span><span id="lFuel">0</span></div>
+      <div class="track"><div class="fill" id="bFuel"></div></div>
+    </div>
+    <div class="bar wear">
+      <div class="lab"><span>Desgaste</span><span id="lWear">0</span></div>
+      <div class="track"><div class="fill" id="bWear"></div></div>
+    </div>
+    <div class="handmini" id="handMini"></div>
+  </div>
+
+  <div class="main">
+    <section class="left">
+      <canvas id="cv"></canvas>
+      <div id="spectre" class="spectre hidden" title="Tu mejor run en este circuito"></div>
+      <button class="modchip hidden" id="modChip"></button>
+      <div class="modehud hidden" id="modeHud"></div>
+      <div id="banners"></div>
+      <div class="hint hide-xs">Clic en una ranura y luego en otra = intercambiar · <b>Espacio</b> pausa · <b>?</b> ayuda</div>
+    </section>
+
+    <aside class="right" id="sidePanel">
+      <div class="tabs">
+        <button data-tab="puertas" class="on">Puertas</button>
+        <button data-tab="ranuras">Ranuras</button>
+        <button data-tab="cartas">Cartas</button>
+        <button data-tab="reliquias">Reliq.</button>
+        <button data-tab="combos">Combos</button>
+      </div>
+      <div class="tabbody">
+        <section class="tabpage" id="tab-puertas">
+          <div class="panel grow">
+            <div class="scrolly" id="gateInv"></div>
+          </div>
+        </section>
+        <section class="tabpage hidden" id="tab-ranuras">
+          <div class="panel grow">
+            <h3><span>Ranuras</span><em>orden de disparo</em></h3>
+            <div class="handpreview" id="handPreview"></div>
+            <div class="scrolly" id="slotList"></div>
+          </div>
+        </section>
+        <section class="tabpage hidden" id="tab-cartas">
+          <div class="panel grow">
+            <h3><span>Cartas</span><em id="cardCount">0</em></h3>
+            <div class="scrolly" id="cardList"></div>
+          </div>
+        </section>
+        <section class="tabpage hidden" id="tab-reliquias">
+          <div class="panel grow">
+            <h3><span>Reliquias</span><em id="charmCount">0/3</em></h3>
+            <div class="scrolly" id="charmList"></div>
+          </div>
+        </section>
+        <section class="tabpage hidden" id="tab-combos">
+          <div class="panel grow">
+            <h3><span>Combos</span><em id="comboCount">0/18</em></h3>
+            <div class="scrolly" id="comboList"></div>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="overlay" class="overlay hidden"><div class="sheet" id="ovSheet"></div></div>
+<div id="crtfx" class="crtfx" aria-hidden="true">
+  <div class="crt-psy"></div>
+  <div class="crt-psy b"></div>
+  <div class="crt-rgb"></div>
+  <div class="crt-scan"></div>
+  <div class="crt-sweep"></div>
+  <div class="crt-vig"></div>
+</div>
+<div id="tip"></div>
+
+<script>/*__CORE__*/</script>
+<script>/*__UI__*/</script>
+</body>
+</html>

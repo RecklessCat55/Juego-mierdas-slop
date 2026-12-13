@@ -1,0 +1,34 @@
+{
+  "name": "ultimo-giro",
+  "productName": "Último Giro",
+  "version": "0.1.0",
+  "description": "Roguelite de peonzas: montas, lanzas y no tocas.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux --x64",
+    "dist:mac": "electron-builder --mac --universal"
+  },
+  "dependencies": {
+    "steamworks.js": "0.4.0"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.ultimogiro.game",
+    "productName": "Ultimo Giro",
+    "files": ["main.js", "preload.js", "app/**"],
+    "extraFiles": [
+      { "from": "steam_appid.txt", "to": "steam_appid.txt" }
+    ],
+    "asarUnpack": ["node_modules/steamworks.js/dist/**"],
+    "win": { "target": "dir" },
+    "linux": { "target": "dir" },
+    "mac": { "target": "dir" },
+    "directories": { "output": "build" }
+  }
+}

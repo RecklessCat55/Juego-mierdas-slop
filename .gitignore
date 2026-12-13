@@ -1,0 +1,15 @@
+# Temporary / backup / local tool files
+.sudo_as_admin_successful
+workspace-*.zip
+TheLoopler-local.zip
+.claude/
+
+# Dependencies & build outputs
+node_modules/
+ultimo-giro/steam/build/
+__pycache__/
+*.pyc
+
+# OS files
+.DS_Store
+Thumbs.db
