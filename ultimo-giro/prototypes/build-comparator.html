@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco de pruebas — Último Giro</title>
+<style>
+:root{color-scheme:dark;--bg:#06030b;--panel:#100a1c;--ink:#f3ecff;--dim:#a89abf;--cyan:#5ee7ff;--pink:#ff2e88;--gold:#ffd166;--green:#8df0b0;--red:#ff8bb0;--vio:#a259ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#24113b,var(--bg) 55%);color:var(--ink);font:14px/1.4 "Trebuchet MS","Segoe UI",sans-serif;padding:20px}
+main{max-width:1080px;margin:auto}header{border-bottom:2px solid #09060f;padding:4px 0 16px;margin-bottom:16px}h1,h2{font-family:Consolas,"Courier New",monospace;text-transform:uppercase;letter-spacing:1px}h1{font-size:clamp(22px,4vw,36px);color:var(--pink);text-shadow:3px 0 #5ee7ff}h2{font-size:17px;color:var(--cyan)}p{color:var(--dim)}.tag{color:var(--gold);font:11px Consolas,monospace;letter-spacing:2px}
+.notice{border-left:3px solid var(--gold);background:#100b19;padding:8px 12px;color:#e8d9ff;margin:12px 0 18px}.controls,.builds,.results{display:grid;gap:12px}.controls{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));background:rgba(16,10,28,.9);padding:14px;border:1px solid #332149}.builds{grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))}.build{border:2px solid #171020;background:linear-gradient(145deg,rgba(25,15,40,.96),rgba(8,6,14,.98));padding:14px;box-shadow:5px 5px 0 #000}.build:nth-child(2){border-color:#253044}.build h2{margin:0 0 10px}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;margin:7px 0}label{display:block;color:var(--dim);font:11px Consolas,monospace;text-transform:uppercase;letter-spacing:.6px}select,input,button{font:inherit;color:var(--ink);background:#08060d;border:1px solid #4a3762;border-radius:3px;padding:8px;width:100%}select:focus,input:focus,button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}input[type=range]{padding:4px;accent-color:var(--pink)}.sticker-box{border-top:1px solid #30213e;margin-top:12px;padding-top:9px}.sticker-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:5px;margin-top:7px}.sticker{display:flex;align-items:flex-start;gap:6px;background:#0b0811;padding:5px;color:#d4c8e4;font-size:11px}.sticker input{width:auto;margin:2px 0 0;accent-color:var(--pink)}.sticker span{flex:1}.go{display:block;max-width:430px;margin:18px auto;background:linear-gradient(100deg,#fa246f,#d91b57);border:2px solid #08040b;box-shadow:4px 4px #000,0 0 14px #ff2e8855;color:white;font:900 17px Consolas,monospace;letter-spacing:2px;text-transform:uppercase;cursor:pointer;padding:12px}.go:hover{filter:brightness(1.15)}.results{grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:12px}.result{background:rgba(16,10,28,.92);border:2px solid var(--cyan);padding:13px}.result.b{border-color:var(--vio)}.result h2{margin:0 0 10px}.metric{display:flex;justify-content:space-between;border-bottom:1px solid #2b2037;padding:5px 0;color:var(--dim)}.metric b{color:var(--ink);font-family:Consolas,monospace}.win{color:var(--green)!important}.loss{color:var(--red)!important}.same{color:var(--gold);text-align:center;font:11px Consolas,monospace;margin:8px 0}.power{font:18px Consolas,monospace;color:var(--gold);margin:8px 0}.sources{font-size:11px;color:var(--dim);margin-top:8px}.error{color:var(--red);min-height:20px;text-align:center}.foot{margin:18px auto 0;max-width:760px;text-align:center;color:#76688c;font-size:11px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header><span class="tag" id="eyebrow">NYX'S BENCH · PROTOTIPO #6</span><h1 id="title">Comparador de montajes</h1><p id="intro">Dos construcciones, el mismo duelo. Cambia piezas y pegatinas y compara qué ocurre bajo condiciones idénticas.</p></header>
+<div class="notice" id="scope">Banco de pruebas local: no modifica una run, no paga oro y no guarda resultados. Un ensayo con una semilla sirve para comparar esa situación, no demuestra que una build sea mejor en toda la campaña.</div>
+<section class="controls" aria-label="Condiciones compartidas">
+  <div><label for="seed" id="l-seed">Semilla del duelo</label><input id="seed" type="number" min="0" max="4294967295" value="4821"></div>
+  <div><label for="angle" id="l-angle">Ángulo de lanzamiento</label><input id="angle" type="range" min="-180" max="180" value="0"><output id="angle-out">0°</output></div>
+  <div><label for="launch" id="l-launch">Fuerza de lanzamiento</label><input id="launch" type="range" min="0.05" max="1" step="0.01" value="0.86"><output id="launch-out">86%</output></div>
+  <div><label for="lang" id="l-lang">Language / Idioma</label><select id="lang"><option value="es">Español</option><option value="en">English</option></select></div>
+</section>
+<section class="builds" id="builds"></section>
+<div id="error" class="error" role="status" aria-live="polite"></div>
+<button class="go" id="compare">COMPARAR EL MISMO DUELO</button>
+<div id="scenario" class="same" aria-live="polite"></div>
+<section class="results" id="results" aria-live="polite"></section>
+<p class="foot" id="foot">Prototipo de desarrollo basado en src/core.js. Cada lado corre una simulación offline con la misma semilla, ángulo y fuerza. No representa un promedio de campaña.</p>
+</main>
+<script src="../src/core.js"></script>
+<script>
+(() => {
+'use strict';
+const G=window.GIRO, SLOTS=G.SLOTS;
+const kitId={a:'clasica',b:'brava'}, lang=document.querySelector('#lang');
+const TX={es:{side:['Montaje A','Montaje B'],kit:'Peonza de partida',pieces:'Piezas',stickers:'Pegatinas (máximo 5)',seed:'Semilla del duelo',angle:'Ángulo de lanzamiento',launch:'Fuerza de lanzamiento',compare:'Comparar el mismo duelo',same:'Mismo escenario: {0} · {1} · {2}',win:'VICTORIA',loss:'DERROTA',force:'Fuerza × multi',damage:'Daño total',time:'Duración',spin:'Tu giro restante',best:'Mejor golpe',streak:'Mejor racha',hits:'Golpes',sources:'Daño: {0}',src:{base:'choques',crit:'críticos',racha:'racha',roce:'roce',muro:'muro',espinas:'espinas',clima:'clima'},none:'Sin daño registrado',invalidSeed:'Usa una semilla entera entre 0 y 4294967295.',limit:'Máximo 5 pegatinas por montaje.',scope:'Banco de pruebas local: no modifica una run, no paga oro y no guarda resultados. Un ensayo con una semilla sirve para comparar esa situación, no demuestra que una build sea mejor en toda la campaña.',intro:'Dos construcciones, el mismo duelo. Cambia piezas y pegatinas y compara qué ocurre bajo condiciones idénticas.',foot:'Prototipo de desarrollo basado en src/core.js. Cada lado corre una simulación offline con la misma semilla, ángulo y fuerza. No representa un promedio de campaña.'},en:{side:['Build A','Build B'],kit:'Starting top',pieces:'Pieces',stickers:'Stickers (max 5)',seed:'Duel seed',angle:'Launch angle',launch:'Launch power',compare:'Compare same duel',same:'Same scenario: {0} · {1} · {2}',win:'WIN',loss:'LOSS',force:'Force × multi',damage:'Total damage',time:'Duration',spin:'Your remaining Spin',best:'Best hit',streak:'Best streak',hits:'Hits',sources:'Damage: {0}',src:{base:'clashes',crit:'crits',racha:'streak',roce:'grinding',muro:'wall',espinas:'thorns',clima:'weather'},none:'No damage recorded',invalidSeed:'Use an integer seed from 0 to 4294967295.',limit:'Maximum 5 stickers per build.',scope:'Local test bench: does not change a run, pay gold, or save results. One seed compares that scenario; it does not prove a build is better across the campaign.',intro:'Two builds, the same duel. Change pieces and stickers and compare outcomes under identical conditions.',foot:'Development prototype using src/core.js. Each side runs an offline simulation with the same seed, angle and power. It is not a campaign average.'}};
+let LI='es';
+const config={a:{pieces:{},stickers:[]},b:{pieces:{},stickers:[]}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const text=k=>TX[LI][k];
+const defName=x=>x.n[LI==='en'?1:0];
+function renderBuild(side){
+ const idx=side==='a'?0:1, el=document.createElement('article');el.className='build';el.dataset.side=side;
+ const title=TX[LI].side[idx],kit=G.KIT_BY_ID[kitId[side]];
+ let h='<h2>'+esc(title)+'</h2><div class="row"><label for="kit-'+side+'">'+esc(text('kit'))+'</label><select id="kit-'+side+'">'+G.KITS.map(k=>'<option value="'+esc(k.id)+'"'+(kit.id===k.id?' selected':'')+'>'+esc(defName(k))+'</option>').join('')+'</select></div><h3>'+esc(text('pieces'))+'</h3>';
+ for(const slot of SLOTS){h+='<div class="row"><label for="'+side+'-'+slot+'">'+esc(G.SLOT_NAME[slot][LI==='en'?1:0])+'</label><select id="'+side+'-'+slot+'">'+G.PIECES.filter(p=>p.slot===slot).map(p=>'<option value="'+esc(p.id)+'"'+(kit.pieces[slot]===p.id?' selected':'')+'>'+esc(defName(p))+'</option>').join('')+'</select></div>';}
+ h+='<div class="sticker-box"><label>'+esc(text('stickers'))+'</label><div class="sticker-list">'+G.STICKERS.map(st=>'<label class="sticker"><input type="checkbox" data-sticker="'+esc(st.id)+'"><span>'+esc(defName(st))+'</span></label>').join('')+'</div></div>';
+ el.innerHTML=h;document.querySelector('#builds').appendChild(el);
+ const saved=config[side];
+ for(const slot of SLOTS)if(saved.pieces[slot])el.querySelector('#'+side+'-'+slot).value=saved.pieces[slot];
+ el.querySelectorAll('[data-sticker]').forEach(cb=>{cb.checked=saved.stickers.includes(cb.dataset.sticker);cb.addEventListener('change',()=>{const chosen=Array.from(el.querySelectorAll('[data-sticker]:checked'));if(chosen.length>G.CFG.slots){cb.checked=false;document.querySelector('#error').textContent=text('limit');}else{config[side].stickers=Array.from(el.querySelectorAll('[data-sticker]:checked')).map(x=>x.dataset.sticker);document.querySelector('#error').textContent='';}});});
+ el.querySelector('#kit-'+side).addEventListener('change',ev=>{const k=G.KIT_BY_ID[ev.target.value];kitId[side]=k.id;config[side].pieces=Object.assign({},k.pieces);for(const slot of SLOTS)el.querySelector('#'+side+'-'+slot).value=k.pieces[slot];});
+ for(const slot of SLOTS)el.querySelector('#'+side+'-'+slot).addEventListener('change',ev=>{config[side].pieces[slot]=ev.target.value;});
+}
+function configure(side,seed){
+ const r=G.createRun({kit:kitId[side],seed});
+ for(const slot of SLOTS)r.pieces[slot]=document.querySelector('#'+side+'-'+slot).value;
+ r.stickers=Array.from(document.querySelectorAll('[data-side="'+side+'"] [data-sticker]:checked')).map(x=>({id:x.dataset.sticker,n:0}));
+ return r;
+}
+function sourceText(d){const total=Math.max(1,d.dealt);return Object.keys(d.src).filter(k=>d.src[k]>0.03*total).sort((a,b)=>d.src[b]-d.src[a]).map(k=>(text('src')[k]||k)+' '+Math.round(d.src[k]/total*100)+'%').join(' · ')||text('none');}
+function resultHTML(side,d,r){const stats=G.buildStats(r),win=d.win,pc=Math.max(0,Math.min(100,d.P.giro/d.P.giroMax*100));const name=TX[LI].side[side==='a'?0:1];
+ const metric=(label,value)=>'<div class="metric"><span>'+esc(label)+'</span><b>'+value+'</b></div>';
+ return '<article class="result '+(side==='b'?'b':'')+'"><h2 class="'+(win?'win':'loss')+'">'+esc(name)+' · '+(win?text('win'):text('loss'))+'</h2><div class="power">'+G.fmt(stats.fuerza,LI)+' × '+G.fmt(stats.multi*stats.xmulti,LI)+'</div>'+metric(text('damage'),G.fmt(d.dealt,LI))+metric(text('time'),G.fmt(d.t,LI)+' s')+metric(text('spin'),Math.round(pc)+' %')+metric(text('best'),G.fmt(d.bestHit,LI))+metric(text('streak'),'×'+d.bestRacha)+metric(text('hits'),d.hits)+'<div class="sources">'+esc(text('sources').replace('{0}',sourceText(d)))+'</div></article>';
+}
+function compare(){
+ const seed=Number(document.querySelector('#seed').value),err=document.querySelector('#error'),results=document.querySelector('#results');
+ if(!Number.isInteger(seed)||seed<0||seed>0xFFFFFFFF){err.textContent=text('invalidSeed');return;}
+ err.textContent='';const angle=Number(document.querySelector('#angle').value)*Math.PI/180,power=Number(document.querySelector('#launch').value);
+ const a=configure('a',seed),b=configure('b',seed);const da=G.simulate(a,angle,power),db=G.simulate(b,angle,power);
+ const top=G.BOSS_BY_ID[a.next.top]||G.NYXTOP_BY_ID[a.next.top],arena=G.ARENA_BY_ID[a.next.arena],weather=G.WEATHER_BY_ID[a.next.wx];
+ document.querySelector('#scenario').textContent=text('same').replace('{0}',defName(top)).replace('{1}',defName(arena)).replace('{2}',defName(weather));
+ results.innerHTML=resultHTML('a',da,a)+resultHTML('b',db,b);results.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+function applyLanguage(){LI=lang.value;document.documentElement.lang=LI;document.querySelector('#title').textContent=LI==='es'?'Comparador de montajes':'Build comparator';document.querySelector('#intro').textContent=text('intro');document.querySelector('#scope').textContent=text('scope');document.querySelector('#compare').textContent=text('compare');document.querySelector('#foot').textContent=text('foot');for(const key of ['seed','angle','launch'])document.querySelector('#l-'+key).textContent=text(key);document.querySelector('#angle-out').textContent=document.querySelector('#angle').value+'°';document.querySelector('#launch-out').textContent=Math.round(Number(document.querySelector('#launch').value)*100)+'%';document.querySelector('#builds').innerHTML='';renderBuild('a');renderBuild('b');document.querySelector('#results').innerHTML='';document.querySelector('#scenario').textContent='';}
+lang.addEventListener('change',applyLanguage);document.querySelector('#angle').addEventListener('input',e=>document.querySelector('#angle-out').textContent=e.target.value+'°');document.querySelector('#launch').addEventListener('input',e=>document.querySelector('#launch-out').textContent=Math.round(Number(e.target.value)*100)+'%');document.querySelector('#compare').addEventListener('click',compare);
+applyLanguage();
+})();
+</script>
+</body>
+</html>
