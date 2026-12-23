@@ -173,7 +173,7 @@ local function apply()
 end
 
 local function lightning()
-	if current ~= "thunder" or math.random() > 0.16 then
+	if current ~= "thunder" or Fx.isCalm() or math.random() > 0.16 then
 		return
 	end
 	grade.Brightness = 0.35

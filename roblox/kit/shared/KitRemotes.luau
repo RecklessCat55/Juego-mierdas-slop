@@ -22,6 +22,7 @@ local list: Net.RemoteList = {
 	Redeem = { dir = "C2S", args = { V.text(24) }, rate = { perSecond = 0.5, burst = 4 } },
 	InviteOpened = { dir = "C2S", args = {}, rate = calm },
 	SetSetting = { dir = "C2S", args = { V.text(16), V.boolean }, rate = { perSecond = 3, burst = 6 } },
+	Tip = { dir = "C2S", args = { V.text(24) }, rate = calm },
 	Cheat = { dir = "C2S", args = { V.text(120) }, rate = calm },
 }
 

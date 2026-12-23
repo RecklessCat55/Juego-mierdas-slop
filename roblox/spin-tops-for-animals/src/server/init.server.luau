@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Goals = require(Shared.Goals)
 local Net = require(Shared.Kit.Net)
 local Products = require(Shared.Products)
 local Remotes = require(Shared.Remotes)
@@ -22,6 +23,7 @@ local LiveConfig = require(Kit.LiveConfig)
 local Market = require(Kit.Market)
 local Pub = require(Kit.Pub)
 local Settings = require(Kit.Settings)
+local Tips = require(Kit.Tips)
 local Wallet = require(Kit.Wallet)
 
 local Template = require(script.Template)
@@ -34,6 +36,7 @@ Wallet.start()
 Boosts.start()
 Market.start(Products)
 Settings.start()
+Tips.start(Goals.tips)
 
 Boot.run(script.Systems, Config.TITLE)
 

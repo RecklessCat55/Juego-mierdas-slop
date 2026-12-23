@@ -112,6 +112,9 @@ Config.Nyx = {
 	hpBase = 34,
 	hpPerPlayer = 30,
 	relaunch = 1.6,
+	--- segundos que una peonza caída espera un rescate y giro con el que vuelve
+	downTime = 4,
+	rescueSpin = 0.5,
 	--- premios en minutos de ingresos y gemas
 	winMinutes = 8,
 	loseMinutes = 3,

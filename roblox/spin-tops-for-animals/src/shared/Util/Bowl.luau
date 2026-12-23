@@ -7,6 +7,10 @@
 	Cooperativo y sin «pagar para ganar»: el daño NO depende de tu fuerza, sino de
 	con qué intensidad lanzas. Nyx te lee: se blinda contra la intensidad que más
 	está usando el servidor y hay que cambiarla.
+
+	Rescate: una peonza sin giro queda tumbada unos segundos. Si la toca la de otra
+	persona se levanta con medio giro. Nadie pierde nada por jugar solo (puede
+	relanzar igual), pero juntos se aguanta más.
 ]]
 
 local Config = require(script.Parent.Parent.Config)
@@ -25,8 +29,12 @@ export type Body = {
 	band: number,
 	perfect: boolean,
 	cool: number,
+	--- segundos que le quedan tumbada (0 = girando)
+	down: number,
 }
 export type Hit = { key: number, damage: number, weak: boolean, x: number, z: number }
+--- `key` se ha levantado gracias a `by`
+export type Rescue = { key: number, by: number }
 export type State = {
 	boss: Body,
 	tops: { Body },
@@ -47,6 +55,8 @@ Bowl.BANDS = { "soft", "medium", "hard" }
 local R = Config.World.bowlRadius
 local STEP = 1 / 60
 local READ_EVERY = 11
+--- alcance del tirón hacia una compañera caída
+local LURE = 24
 
 function Bowl.bandOf(power: number): number
 	if power < 0.4 then
@@ -73,6 +83,7 @@ function Bowl.new(players: number, rng: Rng.Rng): State
 			band = 0,
 			perfect = false,
 			cool = 0,
+			down = 0,
 		},
 		tops = {},
 		hp = hp,
@@ -93,7 +104,21 @@ function Bowl.addPlayer(state: State)
 	state.maxHp += Config.Nyx.hpPerPlayer
 end
 
+function Bowl.find(state: State, key: number): (Body?, number)
+	for index, top in state.tops do
+		if top.key == key then
+			return top, index
+		end
+	end
+	return nil, 0
+end
+
+--- Lanza la peonza de alguien. Si la suya estaba tumbada, la nueva la sustituye.
 function Bowl.launch(state: State, key: number, power: number, perfect: boolean)
+	local old, index = Bowl.find(state, key)
+	if old then
+		table.remove(state.tops, index)
+	end
 	local angle = state.rng:range(0, math.pi * 2)
 	local speed = 34 + 62 * power
 	local band = Bowl.bandOf(power)
@@ -110,6 +135,7 @@ function Bowl.launch(state: State, key: number, power: number, perfect: boolean)
 		band = band,
 		perfect = perfect,
 		cool = 0,
+		down = 0,
 	})
 	table.insert(state.history, band)
 	if #state.history > 12 then
@@ -169,10 +195,76 @@ local function integrate(body: Body, dt: number, pull: number, swirl: number, dr
 	end
 end
 
---- Avanza la pelea y devuelve los golpes a Nyx y las peonzas caídas.
-function Bowl.step(state: State, dt: number): ({ Hit }, { number })
+--- Choque entre dos peonzas de jugadores. Devuelve si se han tocado.
+local function bump(a: Body, b: Body): boolean
+	local dx, dz = b.x - a.x, b.z - a.z
+	local distance = math.sqrt(dx * dx + dz * dz)
+	local reach = a.r + b.r
+	if distance >= reach then
+		return false
+	end
+	local nx, nz = 1, 0
+	if distance > 1e-4 then
+		nx, nz = dx / distance, dz / distance
+	end
+	local half = (reach - distance) / 2
+	a.x -= nx * half
+	a.z -= nz * half
+	b.x += nx * half
+	b.z += nz * half
+	local closing = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz
+	if closing < 0 then
+		local impulse = -1.7 * closing / (1 / a.mass + 1 / b.mass)
+		a.vx -= impulse / a.mass * nx
+		a.vz -= impulse / a.mass * nz
+		b.vx += impulse / b.mass * nx
+		b.vz += impulse / b.mass * nz
+	end
+	return true
+end
+
+--- Las que giran se desvían un poco hacia la compañera caída que tengan más cerca.
+local function lure(state: State, top: Body, h: number)
+	local target: Body? = nil
+	local near = LURE * LURE
+	for _, other in state.tops do
+		if other.down > 0 then
+			local d = (other.x - top.x) ^ 2 + (other.z - top.z) ^ 2
+			if d < near then
+				target, near = other, d
+			end
+		end
+	end
+	if target then
+		local d = math.max(1, math.sqrt(near))
+		top.vx += (target.x - top.x) / d * 110 * h
+		top.vz += (target.z - top.z) / d * 110 * h
+	end
+end
+
+local function meet(state: State, rescues: { Rescue })
+	local tops = state.tops
+	for i = 1, #tops - 1 do
+		for j = i + 1, #tops do
+			local a, b = tops[i], tops[j]
+			local fallen, helper = a, b
+			if b.down > 0 then
+				fallen, helper = b, a
+			end
+			if bump(a, b) and fallen.down > 0 and helper.down <= 0 then
+				fallen.down = 0
+				fallen.spin = Config.Nyx.rescueSpin
+				table.insert(rescues, { key = fallen.key, by = helper.key })
+			end
+		end
+	end
+end
+
+--- Avanza la pelea. Devuelve los golpes a Nyx, las que acaban de caer y los rescates.
+function Bowl.step(state: State, dt: number): ({ Hit }, { number }, { Rescue })
 	local hits: { Hit } = {}
 	local fallen: { number } = {}
+	local rescues: { Rescue } = {}
 	local left = dt
 	while left > 1e-6 and state.hp > 0 do
 		local h = math.min(STEP, left)
@@ -189,7 +281,7 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number })
 		local near = math.huge
 		for _, top in state.tops do
 			local d = (top.x - boss.x) ^ 2 + (top.z - boss.z) ^ 2
-			if d < near then
+			if top.down <= 0 and d < near then
 				chase, near = top, d
 			end
 		end
@@ -203,7 +295,17 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number })
 		for i = #state.tops, 1, -1 do
 			local top = state.tops[i]
 			top.cool = math.max(0, top.cool - h)
+			if top.down > 0 then
+				-- tumbada: resbala hasta pararse y espera a que alguien la toque
+				integrate(top, h, 0, 0, 4)
+				top.down -= h
+				if top.down <= 0 then
+					table.remove(state.tops, i)
+				end
+				continue
+			end
 			top.spin -= h * 0.085
+			lure(state, top, h)
 			integrate(top, h, 3.4, 30, 0.32)
 			local dx, dz = top.x - boss.x, top.z - boss.z
 			local distance = math.sqrt(dx * dx + dz * dz)
@@ -235,12 +337,14 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number })
 				end
 			end
 			if top.spin <= 0 then
+				top.spin = 0
+				top.down = Config.Nyx.downTime
 				table.insert(fallen, top.key)
-				table.remove(state.tops, i)
 			end
 		end
+		meet(state, rescues)
 	end
-	return hits, fallen
+	return hits, fallen, rescues
 end
 
 return Bowl

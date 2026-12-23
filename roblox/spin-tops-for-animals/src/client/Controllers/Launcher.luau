@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Loc = require(Shared.Kit.Loc)
 local Net = require(Shared.Kit.Net)
+local Signal = require(Shared.Kit.Signal)
 
 local Kit = script.Parent.Parent.Kit
 local Panels = require(Kit.Panels)
@@ -25,6 +26,9 @@ local Field = require(script.Parent.Field)
 local RunView = require(script.Parent.RunView)
 
 local Launcher = {}
+
+--- Potencia con la que acaba de lanzar el jugador (no el automático)
+Launcher.Fired = Signal.new() :: Signal.Signal<number>
 
 local BAND_COLORS = { Ui.TEAL, Ui.YELLOW, Ui.RED }
 local BAND_EDGES = { 0, 0.4, 0.75, 1 }
@@ -91,6 +95,7 @@ local function fire(value: number, quiet: boolean)
 	if quiet then
 		return
 	end
+	Launcher.Fired:Fire(value)
 	if nyx then
 		return
 	end
@@ -135,12 +140,25 @@ function Launcher.button(): GuiObject
 	return button.root
 end
 
+function Launcher.autoButton(): GuiObject
+	return autoButton.root
+end
+
+function Launcher.wallButton(): GuiObject
+	return wallButton.root
+end
+
+--- Los botones de los lados llegan cuando hacen falta: primero, sólo «lanza».
+local function paintSides()
+	autoButton.root.Visible = not nyx and Store.number("launches") >= Config.Run.autoAfter
+	wallButton.root.Visible = not nyx and (Store.number("step") >= 4 or Store.number("zone") >= 2)
+end
+
 --- Entra o sale del modo estadio.
 function Launcher.setNyx(on: boolean)
 	nyx = on
 	blocked = 0
-	wallButton.root.Visible = not on
-	autoButton.root.Visible = not on
+	paintSides()
 	for index, band in bands do
 		band.Visible = on
 		locks[index].Visible = false
@@ -204,14 +222,10 @@ local function build()
 		position = UDim2.fromScale(0.637, 0.97),
 		anchor = Vector2.new(0, 1),
 		onClick = function()
-			local need = Config.Run.autoAfter
-			if Store.number("launches") < need then
-				Toast.show(Loc.t("auto_soon", { n = need }), "info", "🔁")
-				return
-			end
 			Net.fire("SetAuto", not Store.get("auto"))
 		end,
 	})
+	autoButton.root.Visible = false
 	wallButton = Ui.button({
 		parent = gui,
 		icon = "🧱",
@@ -226,6 +240,7 @@ local function build()
 			end
 		end,
 	})
+	wallButton.root.Visible = false
 
 	meter = Ui.frame({
 		Name = "Meter",
@@ -329,6 +344,9 @@ function Launcher.start()
 	Store.on("auto", function(on: boolean)
 		autoButton.setColor(if on then Ui.GREEN else Ui.GRAY)
 	end)
+	for _, key in { "launches", "step", "zone" } do
+		Store.on(key, paintSides)
+	end
 	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)
 		if handled or Panels.current() then
 			return

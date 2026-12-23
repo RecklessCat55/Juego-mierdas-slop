@@ -193,8 +193,13 @@ end
 --- El código se lee y compila al montar el árbol: dentro de un hilo simulado no se
 --- puede tocar el disco (Lune lo haría asíncrono y se perdería el control del reloj).
 local compilados: { [string]: any } = {}
+--- fuentes de quita y pon para las pruebas: «…/src/shared/ProductIds.luau» → código
+Partida.fuentes = {} :: { [string]: string }
 local function compilar(archivo: string)
-	if not compilados[archivo] then
+	local cambiada = Partida.fuentes[archivo]
+	if cambiada then
+		compilados[archivo] = luau.compile(cambiada, { optimizationLevel = 1, debugLevel = 1 })
+	elseif not compilados[archivo] then
 		compilados[archivo] = luau.compile(fs.readFile(archivo), { optimizationLevel = 1, debugLevel = 1 })
 	end
 end
@@ -1060,7 +1065,8 @@ Mundo.Cliente = Cliente
 local function entrada(cliente: any, tipo: any, tecla: any?, x: number?, y: number?): any
 	local objeto = crear(cliente, "InputObject")
 	objeto.__p.UserInputType = tipo
-	objeto.__p.KeyCode = tecla or Enum.KeyCode.Unknown
+	-- (Lune no trae Enum.KeyCode.Unknown: vale cualquier tecla que nadie use)
+	objeto.__p.KeyCode = tecla or Enum.KeyCode.World95
 	objeto.__p.UserInputState = Enum.UserInputState.Begin
 	objeto.__p.Position = Vector3.new(x or 0, y or 0, 0)
 	objeto.__p.Delta = Vector3.zero

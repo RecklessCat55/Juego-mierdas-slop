@@ -82,6 +82,7 @@ local ORDER = {
 	"Feed",
 	"Menus",
 	"Tutorial",
+	"Coach",
 }
 for _, name in ORDER do
 	local module = script.Controllers:FindFirstChild(name)

@@ -154,12 +154,6 @@ add("good", "Good!", "¡Bien!", "Boa!")
 add("weak", "Weak…", "Flojo…", "Fraco…")
 add("combo", "COMBO x{n}", "COMBO x{n}", "COMBO x{n}")
 add("auto", "AUTO", "AUTO", "AUTO")
-add(
-	"auto_soon",
-	"Auto-launch unlocks after {n} launches",
-	"El automático se abre tras {n} lanzamientos",
-	"O automático abre após {n} lançamentos"
-)
 add("up_power", "Power", "Fuerza", "Força")
 add("up_spin", "Spin", "Giro", "Giro")
 add("up_magnet", "Magnet", "Imán", "Ímã")
@@ -268,6 +262,8 @@ add("nyx_rage", "NYX IS FURIOUS!", "¡NYX ESTÁ FURIOSA!", "A NYX ESTÁ FURIOSA!
 add("nyx_win", "NYX DEFEATED!", "¡NYX DERROTADA!", "NYX DERROTADA!")
 add("nyx_lose", "Nyx escaped… next time!", "Nyx se escapa… ¡a la próxima!", "A Nyx fugiu… na próxima!")
 add("nyx_mvp", "Best hitter: {who}", "Más golpes: {who}", "Mais golpes: {who}")
+add("rescue", "RESCUED!", "¡RESCATE!", "RESGATE!")
+add("rescued", "{who} picked your top up!", "¡{who} ha levantado tu peonza!", "{who} levantou seu pião!")
 add("weakspot", "WEAK SPOT!", "¡PUNTO DÉBIL!", "PONTO FRACO!")
 add("blocked", "blocked", "bloqueado", "bloqueado")
 
@@ -335,6 +331,50 @@ add("prod_gems_s", "60 Gems", "60 Gemas", "60 Gemas")
 add("prod_gems_s_d", "For permanent perks", "Para ventajas permanentes", "Para vantagens permanentes")
 add("prod_gems_l", "300 Gems", "300 Gemas", "300 Gemas")
 add("prod_gems_l_d", "50% more value", "Un 50% más de valor", "50% mais valor")
+
+-- consejos de una sola vez
+add(
+	"tip_green",
+	"Stop the needle in the GREEN: +25% power",
+	"Para la aguja en lo VERDE: +25% de fuerza",
+	"Pare a agulha no VERDE: +25% de força"
+)
+add(
+	"tip_wall",
+	"Tap here to send your tops straight at the wall",
+	"Toca aquí para lanzar directo contra el muro",
+	"Toque aqui para lançar direto no muro"
+)
+add(
+	"tip_pens",
+	"Pen full! Make room or the weakest animal is sold",
+	"¡Corral lleno! Amplíalo o se venderá el animal más flojo",
+	"Curral cheio! Aumente ou o animal mais fraco é vendido"
+)
+add(
+	"tip_auto",
+	"AUTO unlocked: it launches by itself",
+	"AUTO desbloqueado: lanza solo",
+	"AUTO liberado: lança sozinho"
+)
+add(
+	"tip_rebirth",
+	"You can REBIRTH: more cash forever",
+	"Ya puedes RENACER: más dinero para siempre",
+	"Você já pode RENASCER: mais dinheiro para sempre"
+)
+add(
+	"tip_perks",
+	"Gems buy upgrades you never lose",
+	"Las gemas compran mejoras que no se pierden",
+	"Gemas compram melhorias que não se perdem"
+)
+add(
+	"tip_nyx",
+	"Blocked! Stop the needle on another color",
+	"¡Bloqueado! Para la aguja en otro color",
+	"Bloqueado! Pare a agulha em outra cor"
+)
 
 -- tutorial
 add("tuto_launch", "Tap to launch your top!", "¡Toca para lanzar tu peonza!", "Toque para lançar seu pião!")

@@ -394,6 +394,13 @@ function Progress.init()
 		return reward.n
 	end)
 	Data.onLoad(50, onLoad)
+	-- aviso escrito en Creator Dashboard → Configs («event_message»), sin publicar nada
+	Data.onLoad(90, function(player)
+		local message = LiveConfig.get("event_message")
+		if type(message) == "string" and message ~= "" then
+			Net.send(player, "Toast", message, "epic")
+		end
+	end)
 	Net.handle("Upgrade", buyUpgrade)
 	Net.handle("BuyTop", buyTop)
 	Net.handle("EquipTop", equipTop)

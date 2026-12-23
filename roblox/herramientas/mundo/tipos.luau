@@ -210,6 +210,8 @@ local ALIAS: { [string]: string } = {
 	bool = "boolean",
 	Color3uint8 = "Color3",
 	OptionalCoordinateFrame = "CFrame",
+	-- los métodos que piden un User aceptan también el número (docs: players/users.md)
+	User = "number",
 	ContentId = "string",
 	Function = "function",
 	Array = "table",

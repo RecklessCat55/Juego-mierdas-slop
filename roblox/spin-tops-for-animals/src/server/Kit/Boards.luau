@@ -35,6 +35,13 @@ function Boards.decode(stored: number): number
 	return 10 ^ (stored / SCALE) - 1
 end
 
+local function row(name: string, value: number, userId: number): Row
+	local cells: Row = { name }
+	cells[2] = value
+	cells[3] = userId
+	return cells
+end
+
 local function nameOf(userId: number): string
 	local known = names[userId]
 	if known then
@@ -72,7 +79,7 @@ local function refresh(board: Board, store: OrderedDataStore, folder: Folder)
 	for _, entry in pages:GetCurrentPage() do
 		local userId = tonumber(entry.key)
 		if userId then
-			table.insert(rows, table.pack(nameOf(userId) :: any, Boards.decode(entry.value), userId) :: any)
+			table.insert(rows, row(nameOf(userId), Boards.decode(entry.value), userId))
 		end
 	end
 	folder:SetAttribute(board.id, HttpService:JSONEncode(rows))
@@ -91,10 +98,7 @@ function Boards.start(boards: { Board }, version: string)
 					for _, player in Data.players() do
 						local data = Data.get(player)
 						if data then
-							table.insert(
-								rows,
-								table.pack(player.Name :: any, board.value(player, data), player.UserId) :: any
-							)
+							table.insert(rows, row(player.Name, board.value(player, data), player.UserId))
 						end
 					end
 					table.sort(rows, function(a: Row, b: Row): boolean

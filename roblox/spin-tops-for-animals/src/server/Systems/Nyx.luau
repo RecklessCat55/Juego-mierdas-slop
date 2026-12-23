@@ -44,6 +44,7 @@ function Nyx.isFighting(player: Player): boolean
 end
 
 local function encode(state: Bowl.State): buffer
+	-- giro 0 = tumbada, esperando un rescate
 	local out = buffer.create(13 + 10 * #state.tops)
 	buffer.writei16(out, 0, math.floor(state.boss.x * 100))
 	buffer.writei16(out, 2, math.floor(state.boss.z * 100))
@@ -57,7 +58,7 @@ local function encode(state: Bowl.State): buffer
 		buffer.writeu8(out, at, top.key)
 		buffer.writei16(out, at + 1, math.floor(top.x * 100))
 		buffer.writei16(out, at + 3, math.floor(top.z * 100))
-		buffer.writeu8(out, at + 5, math.clamp(math.floor(top.spin * 200), 0, 255))
+		buffer.writeu8(out, at + 5, if top.down > 0 then 0 else math.clamp(math.ceil(top.spin * 200), 1, 255))
 		buffer.writeu8(out, at + 6, top.band)
 	end
 	return out
@@ -104,6 +105,16 @@ local function finish(current: Fight, won: boolean)
 	table.clear(joined)
 end
 
+--- Quién pelea con la peonza de esa parcela.
+local function fighterAt(key: number): Player?
+	for player in joined do
+		if Plots.indexOf(player) == key then
+			return player
+		end
+	end
+	return nil
+end
+
 --- Empieza la pelea (la llama el reloj o una orden de prueba).
 function Nyx.begin()
 	if fight then
@@ -115,24 +126,33 @@ function Nyx.begin()
 	Net.sendAll("Nyx", "begin", Config.Nyx.duration, state.maxHp)
 	local acc = 0
 	loop = RunService.Heartbeat:Connect(function(dt: number)
-		local hits, fallen = Bowl.step(state, math.min(dt, 0.1))
+		local hits, fallen, rescues = Bowl.step(state, math.min(dt, 0.1))
 		for _, hit in hits do
-			for player in joined do
-				if Plots.indexOf(player) == hit.key then
-					current.damage[player] = (current.damage[player] or 0) + hit.damage
-				end
+			local player = fighterAt(hit.key)
+			if player then
+				current.damage[player] = (current.damage[player] or 0) + hit.damage
 			end
 			Net.sendAll("NyxHit", hit.key, hit.damage, hit.weak, hit.x, hit.z)
 		end
 		for _, key in fallen do
-			for player in joined do
-				if Plots.indexOf(player) == key then
-					current.readyAt[player] = os.clock() + Config.Nyx.relaunch
-				end
+			local player = fighterAt(key)
+			if player then
+				current.readyAt[player] = os.clock() + Config.Nyx.relaunch
+			end
+		end
+		for _, rescue in rescues do
+			local saved, helper = fighterAt(rescue.key), fighterAt(rescue.by)
+			if saved and helper then
+				current.readyAt[saved] = nil
+				-- cuenta para ser la persona más útil de la pelea
+				current.damage[helper] = (current.damage[helper] or 0) + 1.5
+				Stats.add(helper, "rescue", 1)
+				Net.sendAll("Nyx", "rescue", rescue.key, rescue.by, helper.DisplayName)
 			end
 		end
 		acc += dt
-		if acc >= SEND then
+		-- sin nadie dentro basta con que se la vea dar vueltas
+		if acc >= (if next(joined) then SEND else SEND * 4) then
 			acc = 0
 			Net.sendAll("NyxState", encode(state), state.maxHp)
 		end
@@ -150,12 +170,8 @@ function Nyx.launch(player: Player, power: number)
 	if not current or not index then
 		return
 	end
-	for _, top in current.state.tops do
-		if top.key == index then
-			return
-		end
-	end
-	if (current.readyAt[player] or 0) > os.clock() then
+	local own = Bowl.find(current.state, index)
+	if (own and own.down <= 0) or (current.readyAt[player] or 0) > os.clock() then
 		return
 	end
 	local _, perfect = RunSim.launchMult(power)

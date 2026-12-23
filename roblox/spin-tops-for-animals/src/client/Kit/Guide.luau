@@ -26,12 +26,26 @@ local function follow()
 	local size = object.AbsoluteSize
 	local bob = math.sin(os.clock() * 7) * 8
 	hand.Position = UDim2.fromOffset(at.X + size.X * 0.62, at.Y + size.Y * 0.62 + bob)
-	-- el globo va encima; si no cabe, debajo
-	local above = at.Y > gui.AbsoluteSize.Y * 0.24
-	bubble.AnchorPoint = Vector2.new(0.5, if above then 1 else 0)
-	local width = bubble.AbsoluteSize.X
-	local x = math.clamp(at.X + size.X / 2, width / 2 + 6, gui.AbsoluteSize.X - width / 2 - 6)
-	bubble.Position = UDim2.fromOffset(x, if above then at.Y - 12 else at.Y + size.Y + 44)
+	local screen, own = gui.AbsoluteSize, bubble.AbsoluteSize
+	local center = at + size / 2
+	local y = math.clamp(center.Y, own.Y / 2 + 6, math.max(own.Y / 2 + 6, screen.Y - own.Y / 2 - 6))
+	if center.X > screen.X * 0.7 then
+		-- pegado al borde derecho: el globo, a su izquierda (no tapa lo de arriba y abajo)
+		bubble.AnchorPoint = Vector2.new(1, 0.5)
+		bubble.Position = UDim2.fromOffset(at.X - 14, y)
+	elseif center.X < screen.X * 0.3 then
+		bubble.AnchorPoint = Vector2.new(0, 0.5)
+		bubble.Position = UDim2.fromOffset(at.X + size.X + screen.X * 0.07, y)
+	else
+		local above = at.Y > screen.Y * 0.24
+		bubble.AnchorPoint = Vector2.new(0.5, if above then 1 else 0)
+		bubble.Position = UDim2.fromOffset(center.X, if above then at.Y - 12 else at.Y + size.Y + 44)
+	end
+end
+
+--- ¿Hay algo señalado ahora mismo?
+function Guide.isBusy(): boolean
+	return bubble.Visible
 end
 
 function Guide.point(object: GuiObject, text: string)

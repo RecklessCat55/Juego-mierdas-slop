@@ -5,6 +5,7 @@
 	vuelan al contador y sacudida de cámara.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -190,6 +191,12 @@ function Fx.setLow(value: boolean)
 	lowFx = value
 end
 
+--- «Menos movimiento»: ni sacudidas ni destellos ni cámaras que giran solas. Lo pide
+--- quien lo tenga puesto en los ajustes de Roblox o en los del juego.
+function Fx.isCalm(): boolean
+	return lowFx or GuiService.ReducedMotionEnabled
+end
+
 function Fx.start()
 	screen = Ui.screen("Fx", 70)
 	RunService:BindToRenderStep("KitShake", Enum.RenderPriority.Camera.Value + 5, function(dt: number)
@@ -197,7 +204,7 @@ function Fx.start()
 			return
 		end
 		local camera = workspace.CurrentCamera
-		if camera and not lowFx then
+		if camera and not Fx.isCalm() then
 			local t = os.clock() * 45
 			camera.CFrame *= CFrame.new(math.noise(t, 0) * shake, math.noise(0, t) * shake, 0)
 		end

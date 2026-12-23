@@ -493,7 +493,12 @@ local function buildSettings(body: Frame)
 		TextScaled = true,
 		ClearTextOnFocus = false,
 		Parent = body,
-	}, { Ui.corner(0.25), Ui.stroke(2.5), Ui.pad(0.05, 0.16) })
+	}, {
+		Ui.corner(0.25),
+		Ui.stroke(2.5),
+		Ui.pad(0.05, 0.16),
+		Ui.new("UITextSizeConstraint", { MaxTextSize = 26, MinTextSize = 7 }),
+	})
 	Ui.button({
 		parent = body,
 		text = Loc.t("redeem"),

@@ -62,7 +62,55 @@ function Hud.upgradeButton(id: string): GuiObject
 end
 
 function Hud.menuButton(id: string): GuiObject
+	menu[id].button.root.Visible = true
 	return menu[id].button.root
+end
+
+local function amount(map: { [any]: any }?): number
+	local count = 0
+	if map then
+		for _ in map do
+			count += 1
+		end
+	end
+	return count
+end
+
+--- Menos es más: cada cosa aparece cuando ya sirve para algo. Quien acaba de entrar
+--- sólo ve su dinero, una mejora y el botón de lanzar.
+local function unlocked(id: string): boolean
+	local step, zone = Store.number("step"), Store.number("zone")
+	if Store.number("rebirths") > 0 or id == "shop" or id == "power" then
+		return true
+	elseif id == "spin" or id == "magnet" or id == "quests" or id == "sky" then
+		return step >= 3 or zone >= 2
+	elseif id == "gifts" or id == "daily" then
+		return step >= 4 or zone >= 2
+	elseif id == "pen" then
+		return zone >= 2 or amount(Store.get("pets")) >= 5
+	elseif id == "tops" then
+		return zone >= 2 or amount(Store.get("tops")) > 1 or Hud.affordableTop() ~= nil
+	elseif id == "index" then
+		return amount(Store.get("index")) >= 3
+	elseif id == "rebirth" then
+		return zone >= 3
+	elseif id == "perks" then
+		return Store.number("gems") >= 8
+	end
+	return true
+end
+
+--- Lo enseña con un saltito la primera vez que se abre (no al cargar la partida).
+local settled = false
+local function reveal(id: string, object: GuiObject)
+	if object.Visible or not unlocked(id) then
+		return
+	end
+	object.Visible = true
+	if settled then
+		Ui.pop(object, 1.5)
+		Sfx.play("open")
+	end
 end
 
 local function pill(position: UDim2, size: UDim2, icon: string, color: Color3): (Frame, TextLabel)
@@ -134,8 +182,8 @@ local function buildMenu()
 		Parent = gui,
 	})
 	Ui.new("UIGridLayout", {
-		CellSize = UDim2.fromScale(0.44, 0.225),
-		CellPadding = UDim2.fromScale(0.05, 0.02),
+		CellSize = UDim2.fromScale(0.45, 0.212),
+		CellPadding = UDim2.fromScale(0.06, 0.04),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = holder,
 	})
@@ -161,10 +209,11 @@ local function buildMenu()
 		})
 		button.label.Size = UDim2.fromScale(0.8, 0.56)
 		button.label.Position = UDim2.fromScale(0.5, 0.36)
+		button.root.Visible = item.id == "shop"
 		Ui.text({
 			Text = Loc.t(item.key),
-			Size = UDim2.fromScale(1.05, 0.36),
-			Position = UDim2.fromScale(0.5, 0.86),
+			Size = UDim2.fromScale(0.92, 0.3),
+			Position = UDim2.fromScale(0.5, 0.8),
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			ZIndex = 4,
 			maxText = 20,
@@ -291,6 +340,7 @@ local function buildUpgrades()
 			order = order,
 			size = UDim2.fromScale(1, 0.232),
 		})
+		button.root.Visible = item.id == "power"
 		Ui.text({
 			Text = item.icon,
 			stroke = false,
@@ -409,6 +459,7 @@ local function buildTop()
 		AnchorPoint = Vector2.new(1, 0),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		maxText = 24,
+		Visible = false,
 		Parent = gui,
 	})
 	nyxButton = Ui.button({
@@ -426,6 +477,7 @@ local function buildTop()
 			end
 		end,
 	})
+	nyxButton.root.Visible = false
 end
 
 --- La pelea está abierta (lo dice NyxView, que escucha al servidor).
@@ -465,6 +517,18 @@ end
 
 --- Una vez por segundo: relojes, avisos y globos rojos.
 local function tick()
+	for id, view in menu do
+		reveal(id, view.button.root)
+	end
+	if Store.get("fighting") ~= true then
+		for id, view in upgrades do
+			reveal(id, view.button.root)
+		end
+	end
+	reveal("sky", skyChip)
+	reveal("sky", nyxButton.root)
+	settled = true
+
 	local now = workspace:GetServerTimeNow()
 	local weather = Sky.at(now)
 	if weather then
@@ -587,8 +651,8 @@ function Hud.start()
 	end)
 	-- en el estadio sobran las mejoras y la zona
 	Store.on("fighting", function(on: boolean)
-		for _, view in upgrades do
-			view.button.root.Visible = not on
+		for id, view in upgrades do
+			view.button.root.Visible = not on and unlocked(id)
 		end
 		topBar.Visible = not on
 	end)

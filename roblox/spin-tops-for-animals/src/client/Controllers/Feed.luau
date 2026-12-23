@@ -22,6 +22,7 @@ local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
 local Hud = require(script.Parent.Hud)
+local RunView = require(script.Parent.RunView)
 
 type Catch = {
 	species: Species.Species,
@@ -68,9 +69,11 @@ end
 local function reveal(catch: Catch)
 	showing = true
 	local color = colorOf(catch.species, catch.mutation)
+	-- con la peonza en marcha, la tarjeta se aparta: que no tape la jugada
+	local aside = RunView.isPlaying()
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
-		Size = UDim2.fromScale(0.24, 0.5),
-		Position = UDim2.fromScale(0.5, 0.45),
+		Size = if aside then UDim2.fromScale(0.18, 0.36) else UDim2.fromScale(0.24, 0.5),
+		Position = if aside then UDim2.fromScale(0.29, 0.44) else UDim2.fromScale(0.5, 0.45),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.lighter(color, 0.35),
 		GroupTransparency = 1,
@@ -127,7 +130,7 @@ local function reveal(catch: Catch)
 		Fx.confetti()
 	end
 	task.wait(if #queue > 2 then 0.8 else 1.7)
-	Ui.tween(card, Ui.SMOOTH, { GroupTransparency = 1, Position = UDim2.fromScale(0.5, 0.3) })
+	Ui.tween(card, Ui.SMOOTH, { GroupTransparency = 1, Position = card.Position - UDim2.fromScale(0, 0.15) })
 	task.wait(0.25)
 	card:Destroy()
 	showing = false
@@ -173,7 +176,7 @@ function Feed.start()
 	gui = Ui.screen("Feed", 25)
 	holder = Ui.frame({
 		Size = UDim2.fromScale(0.3, 0.15),
-		Position = UDim2.fromScale(0.008, 0.99),
+		Position = UDim2.fromScale(0.012, 0.985),
 		AnchorPoint = Vector2.new(0, 1),
 		BackgroundTransparency = 1,
 		Parent = gui,

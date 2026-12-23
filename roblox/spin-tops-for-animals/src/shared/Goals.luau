@@ -70,4 +70,7 @@ Goals.gifts = {
 	{ minutes = 60, reward = { kind = "gems", n = 25 } },
 } :: { { minutes: number, reward: Reward } }
 
+--- Consejos que se dan una sola vez (Controllers/Coach)
+Goals.tips = { "green", "wall", "pens", "auto", "rebirth", "perks", "nyx" }
+
 return Goals
