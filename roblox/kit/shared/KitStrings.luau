@@ -66,6 +66,28 @@ local strings: Loc.Table = {
 	no_cash = { en = "Not enough cash", es = "Te falta dinero", pt = "Falta dinheiro" },
 	no_gems = { en = "Not enough gems", es = "Te faltan gemas", pt = "Faltam gemas" },
 	best_value = { en = "BEST VALUE", es = "LA MEJOR OFERTA", pt = "MELHOR OFERTA" },
+	-- progreso, gemas y tableros
+	perks = { en = "Gems", es = "Gemas", pt = "Gemas" },
+	level_n = { en = "Lv. {n}", es = "Nv. {n}", pt = "Nv. {n}" },
+	offline = { en = "While you were away…", es = "Mientras no estabas…", pt = "Enquanto você estava fora…" },
+	offline_d = { en = "You earned {cash}", es = "Has ganado {cash}", pt = "Você ganhou {cash}" },
+	collect = { en = "Nice!", es = "¡Genial!", pt = "Legal!" },
+	party_on = {
+		en = "🎉 {who} started a PARTY: x2 cash for everyone!",
+		es = "🎉 ¡{who} monta una FIESTA: x2 dinero para todos!",
+		pt = "🎉 {who} fez uma FESTA: x2 dinheiro para todos!",
+	},
+	boost_x2cash = { en = "x2 cash", es = "x2 dinero", pt = "x2 dinheiro" },
+	boost_party = { en = "Party x2", es = "Fiesta x2", pt = "Festa x2" },
+	board_earned = { en = "TOP EARNERS", es = "LOS MÁS RICOS", pt = "MAIS RICOS" },
+	board_rebirths = { en = "TOP REBIRTHS", es = "MÁS RENACERES", pt = "MAIS RENASCIMENTOS" },
+	in_time = { en = "in {t}", es = "en {t}", pt = "em {t}" },
+	r_Common = { en = "Common", es = "Común", pt = "Comum" },
+	r_Rare = { en = "Rare", es = "Raro", pt = "Raro" },
+	r_Epic = { en = "Epic", es = "Épico", pt = "Épico" },
+	r_Legendary = { en = "Legendary", es = "Legendario", pt = "Lendário" },
+	r_Mythic = { en = "Mythic", es = "Mítico", pt = "Mítico" },
+	r_Secret = { en = "SECRET", es = "SECRETO", pt = "SECRETO" },
 }
 
 return strings

@@ -90,11 +90,6 @@ add("mut_4", "Shocked", "de Rayos", "de Raios")
 add("mut_5", "Candy", "de Caramelo", "de Doce")
 add("mut_6", "Rainbow", "Arcoíris", "Arco-íris")
 add("mut_7", "Shadow", "de Sombra", "das Sombras")
-add("r_Common", "Common", "Común", "Comum")
-add("r_Rare", "Rare", "Raro", "Raro")
-add("r_Epic", "Epic", "Épico", "Épico")
-add("r_Legendary", "Legendary", "Legendario", "Lendário")
-add("r_Secret", "SECRET", "SECRETO", "SECRETO")
 
 -- peonzas
 add("top_wood", "Wooden Top", "Peonza de Madera", "Pião de Madeira")
@@ -161,8 +156,13 @@ add("up_pen", "Pen", "Corral", "Curral")
 add("tops", "Tops", "Peonzas", "Piões")
 add("zones", "Zones", "Zonas", "Zonas")
 add("home", "Home", "Casa", "Casa")
-add("perks", "Gems", "Gemas", "Gemas")
 add("locked", "Locked", "Cerrado", "Fechado")
+add(
+	"offline_d",
+	"Your dizzy animals earned {cash}",
+	"Tus animales mareados ganaron {cash}",
+	"Seus animais tontos ganharam {cash}"
+)
 add("equip", "Equip", "Equipar", "Equipar")
 add("equipped", "Equipped", "Equipada", "Equipado")
 add("needs_zone", "Reach {zone}", "Llega a {zone}", "Chegue em {zone}")
@@ -176,25 +176,9 @@ add("sold", "Sold {what} +{cash}", "Vendido: {what} +{cash}", "Vendido: {what} +
 add("caught", "{what} is dizzy! +{cash}", "¡{what} se ha mareado! +{cash}", "{what} ficou tonto! +{cash}")
 add("new_animal", "NEW ANIMAL!", "¡ANIMAL NUEVO!", "ANIMAL NOVO!")
 add("shout", "🎉 {who} caught {what}!", "🎉 ¡{who} ha conseguido {what}!", "🎉 {who} pegou {what}!")
-add("offline", "While you were away…", "Mientras no estabas…", "Enquanto você estava fora…")
-add(
-	"offline_d",
-	"Your dizzy animals earned {cash}",
-	"Tus animales mareados ganaron {cash}",
-	"Seus animais tontos ganharam {cash}"
-)
-add("collect", "Nice!", "¡Genial!", "Legal!")
 add("target_tip", "Tap an animal to aim at it", "Toca un animal para apuntarle", "Toque num animal para mirar nele")
 add("target_wall", "Aiming at the wall", "Apuntando al muro", "Mirando no muro")
-add(
-	"party_on",
-	"🎉 {who} started a PARTY: x2 cash for everyone!",
-	"🎉 ¡{who} monta una FIESTA: x2 dinero para todos!",
-	"🎉 {who} fez uma FESTA: x2 dinheiro para todos!"
-)
-add("boost_x2cash", "x2 cash", "x2 dinero", "x2 dinheiro")
 add("boost_x2power", "x2 power", "x2 fuerza", "x2 força")
-add("boost_party", "Party x2", "Fiesta x2", "Festa x2")
 
 add("rebirth_t", "Start over, but STRONGER", "Empieza otra vez, pero MÁS FUERTE", "Recomece, mas MAIS FORTE")
 add(
@@ -216,7 +200,6 @@ add("perk_cash", "+10% cash forever", "+10% dinero para siempre", "+10% dinheiro
 add("perk_power", "+10% power forever", "+10% fuerza para siempre", "+10% força para sempre")
 add("perk_bounty", "+20% cash per KO", "+20% dinero por KO", "+20% dinheiro por KO")
 add("perk_offline", "+1 h and +5% while away", "+1 h y +5% sin estar", "+1 h e +5% ausente")
-add("level_n", "Lv. {n}", "Nv. {n}", "Nv. {n}")
 add(
 	"index_count",
 	"{a}/{b} found · +{c}% cash",
@@ -239,9 +222,6 @@ add(
 	"{sky}! Os animais estão mutando"
 )
 add("forecast", "FORECAST", "PRONÓSTICO", "PREVISÃO")
-add("in_time", "in {t}", "en {t}", "em {t}")
-add("board_earned", "TOP EARNERS", "LOS MÁS RICOS", "MAIS RICOS")
-add("board_rebirths", "TOP REBIRTHS", "MÁS RENACERES", "MAIS RENASCIMENTOS")
 
 -- Nyx
 add("nyx_soon", "NYX arrives in {t}", "NYX llega en {t}", "NYX chega em {t}")

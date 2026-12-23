@@ -4,9 +4,7 @@
 	(Util/Sky): no hace falta ningún mensaje de red para que todos vean lo mismo.
 ]]
 
-local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -18,6 +16,7 @@ local Sky = require(Shared.Util.Sky)
 local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
+local BoardView = require(Kit.BoardView)
 local Fx = require(Kit.Fx)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
@@ -184,91 +183,12 @@ end
 
 -- ───────────────────────────── Tableros ───────────────────────────
 
-local function board(which: number): Frame
-	local plaza = workspace:WaitForChild("Map"):WaitForChild("Plaza")
-	local gui: SurfaceGui = Ui.new("SurfaceGui", {
-		Name = "Board" .. which,
-		Adornee = plaza:WaitForChild("Board" .. which),
-		Face = Enum.NormalId.Front,
-		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
-		PixelsPerStud = 26,
-		LightInfluence = 0,
-		MaxDistance = 220,
-		ResetOnSpawn = false,
-		Parent = (Players.LocalPlayer :: Player):WaitForChild("PlayerGui"),
-	})
-	return Ui.frame({ Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
-end
-
-local function rows(root: Frame, title: string, count: number): { { left: TextLabel, right: TextLabel } }
-	Ui.text({
-		Text = title,
-		FontFace = Ui.TITLE,
-		TextColor3 = Ui.YELLOW,
-		Size = UDim2.fromScale(0.9, 0.14),
-		Position = UDim2.fromScale(0.05, 0.02),
-		maxText = 70,
-		Parent = root,
-	})
-	local list = {}
-	for index = 1, count do
-		local y = 0.17 + (index - 1) * (0.81 / count)
-		local line = Ui.frame({
-			Size = UDim2.fromScale(0.92, 0.81 / count - 0.012),
-			Position = UDim2.fromScale(0.04, y),
-			BackgroundColor3 = Ui.WHITE,
-			BackgroundTransparency = if index % 2 == 0 then 0.94 else 0.88,
-			Parent = root,
-		}, { Ui.corner(0.2) })
-		list[index] = {
-			left = Ui.text({
-				TextXAlignment = Enum.TextXAlignment.Left,
-				Size = UDim2.fromScale(0.62, 0.8),
-				Position = UDim2.fromScale(0.03, 0.1),
-				maxText = 60,
-				Parent = line,
-			}),
-			right = Ui.text({
-				TextXAlignment = Enum.TextXAlignment.Right,
-				TextColor3 = Ui.GREEN,
-				Size = UDim2.fromScale(0.31, 0.8),
-				Position = UDim2.fromScale(0.66, 0.1),
-				maxText = 60,
-				Parent = line,
-			}),
-		}
-	end
-	return list
-end
-
-local MEDALS = { "🥇", "🥈", "🥉" }
-
-local function buildLeaderboard(which: number, id: string, title: string, show: (value: number) -> string)
-	local list = rows(board(which), title, 8)
-	local folder = ReplicatedStorage:WaitForChild("Boards")
-	local function paint()
-		local raw = folder:GetAttribute(id)
-		if type(raw) ~= "string" then
-			return
-		end
-		local ok, data = pcall(function()
-			return HttpService:JSONDecode(raw)
-		end)
-		if not ok then
-			return
-		end
-		for index, row in list do
-			local entry = data[index]
-			row.left.Text = if entry then `{MEDALS[index] or tostring(index) .. "."} {entry[1]}` else ""
-			row.right.Text = if entry then show(entry[2]) else ""
-		end
-	end
-	folder:GetAttributeChangedSignal(id):Connect(paint)
-	paint()
+local function board(which: number): Instance
+	return workspace:WaitForChild("Map"):WaitForChild("Plaza"):WaitForChild("Board" .. which)
 end
 
 local function buildForecast()
-	local list = rows(board(3), Loc.t("forecast"), 7)
+	local list = BoardView.list(board(3), Loc.t("forecast"), 7)
 	task.spawn(function()
 		while true do
 			local now = workspace:GetServerTimeNow()
@@ -327,10 +247,12 @@ function SkyView.start()
 		acc = 0
 		cloud.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position + Vector3.new(0, 42, 30))
 	end)
-	task.spawn(buildLeaderboard, 1, "earned", Loc.t("board_earned"), Fmt.cash)
-	task.spawn(buildLeaderboard, 2, "rebirths", Loc.t("board_rebirths"), function(value: number): string
-		local whole = math.floor(value + 0.5)
-		return `♻️{whole // 100} {Zones[math.clamp(whole % 100, 1, #Zones)].icon}`
+	task.spawn(function()
+		BoardView.ranking(board(1), "earned", Loc.t("board_earned"), Fmt.cash)
+		BoardView.ranking(board(2), "rebirths", Loc.t("board_rebirths"), function(value: number): string
+			local whole = math.floor(value + 0.5)
+			return `♻️{whole // 100} {Zones[math.clamp(whole % 100, 1, #Zones)].icon}`
+		end)
 	end)
 	task.spawn(buildForecast)
 	task.spawn(function()

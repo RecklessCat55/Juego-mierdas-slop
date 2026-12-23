@@ -23,6 +23,7 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Common = require(Kit.Common)
+local Extras = require(Kit.Extras)
 local Panels = require(Kit.Panels)
 local Preview = require(Kit.Preview)
 local Sfx = require(Kit.Sfx)
@@ -447,109 +448,12 @@ local function buildRebirth(body: Frame)
 	end
 end
 
--- ────────────────────────────── Gemas ─────────────────────────────
-
-local PERKS = {
+local PERKS: { Extras.Perk } = {
 	{ id = "cash", icon = "💵", color = Ui.GREEN },
 	{ id = "power", icon = "💪", color = Ui.RED },
 	{ id = "bounty", icon = "🎯", color = Ui.ORANGE },
 	{ id = "offline", icon = "🌙", color = Ui.PURPLE },
 }
-
-local function buildPerks(body: Frame)
-	local rows: { [string]: { level: TextLabel, button: Ui.Button } } = {}
-	for index, perk in PERKS do
-		local row = Ui.frame({
-			Size = UDim2.fromScale(0.95, 0.215),
-			Position = UDim2.fromScale(0.5, 0.03 + (index - 1) * 0.24),
-			AnchorPoint = Vector2.new(0.5, 0),
-			BackgroundColor3 = Ui.lighter(perk.color, 0.68),
-			Parent = body,
-		}, { Ui.corner(0.16), Ui.stroke(2.5) })
-		Ui.text({
-			Text = perk.icon,
-			stroke = false,
-			Size = UDim2.fromScale(0.12, 0.76),
-			Position = UDim2.fromScale(0.015, 0.12),
-			Parent = row,
-		})
-		Ui.text({
-			Text = Loc.t("perk_" .. perk.id),
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Size = UDim2.fromScale(0.52, 0.46),
-			Position = UDim2.fromScale(0.145, 0.08),
-			maxText = 32,
-			Parent = row,
-		})
-		local level = Ui.text({
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextColor3 = Ui.INK,
-			stroke = false,
-			Size = UDim2.fromScale(0.5, 0.32),
-			Position = UDim2.fromScale(0.145, 0.57),
-			maxText = 24,
-			Parent = row,
-		})
-		local button = Ui.button({
-			parent = row,
-			text = "",
-			color = Ui.TEAL,
-			size = UDim2.fromScale(0.26, 0.7),
-			position = UDim2.fromScale(0.985, 0.5),
-			anchor = Vector2.new(1, 0.5),
-			onClick = function()
-				Net.fire("BuyPerk", perk.id)
-			end,
-		})
-		rows[perk.id] = { level = level, button = button }
-	end
-	local function paint()
-		local perks = Store.get("perks")
-		if not perks then
-			return
-		end
-		local gems = Store.number("gems")
-		for id, row in rows do
-			local level = perks[id]
-			row.level.Text = Loc.t("level_n", { n = level })
-			if level >= (Config.Perks :: any)[id].max then
-				row.button.setText(Loc.t("max"))
-				row.button.setEnabled(false)
-			else
-				local cost = Economy.perkCost(id, level)
-				row.button.setText("💎 " .. tostring(cost))
-				row.button.setEnabled(gems >= cost)
-			end
-		end
-	end
-	Store.on("perks", paint)
-	Store.on("gems", paint)
-end
-
--- ──────────────────────── Mientras no estabas ─────────────────────
-
-local function buildOffline(body: Frame)
-	local text = Ui.text({
-		TextColor3 = Ui.GREEN,
-		Size = UDim2.fromScale(0.9, 0.42),
-		Position = UDim2.fromScale(0.5, 0.08),
-		AnchorPoint = Vector2.new(0.5, 0),
-		maxText = 44,
-		Parent = body,
-	})
-	Store.on("offline", function(offline: { amount: number })
-		text.Text = "🌙 " .. Loc.t("offline_d", { cash = Fmt.cash(offline.amount) })
-	end)
-	Ui.button({
-		parent = body,
-		text = Loc.t("collect"),
-		color = Ui.GREEN,
-		size = UDim2.fromScale(0.6, 0.32),
-		position = UDim2.fromScale(0.5, 0.94),
-		anchor = Vector2.new(0.5, 1),
-		onClick = Panels.close,
-	})
-end
 
 local LOOKS: { [string]: Common.ItemLook } = {
 	x2cash = { icon = "💵", color = Ui.GREEN },
@@ -633,35 +537,11 @@ function Menus.start()
 		size = Vector2.new(0.52, 0.78),
 		build = buildRebirth,
 	})
-	Panels.add({
-		name = "perks",
-		title = function()
-			return "💎 " .. Loc.t("perks")
-		end,
-		color = Ui.TEAL,
-		size = Vector2.new(0.56, 0.76),
-		build = buildPerks,
-	})
-	Panels.add({
-		name = "offline",
-		title = function()
-			return Loc.t("offline")
-		end,
-		color = Ui.PURPLE,
-		size = Vector2.new(0.46, 0.5),
-		build = buildOffline,
-	})
-	-- al entrar: primero lo ganado sin estar; si no, el premio diario
-	Store.Loaded:Connect(function()
-		task.wait(1.5)
-		if Store.get("offline") then
-			Panels.open("offline")
-		elseif Store.number("launches") > 5 then
-			local daily = Store.get("daily")
-			if daily and daily.ready then
-				Panels.open("daily")
-			end
-		end
+	Extras.perks(PERKS, function(id: string, level: number): number?
+		return if level < (Config.Perks :: any)[id].max then Economy.perkCost(id, level) else nil
+	end)
+	Extras.offline(function(): boolean
+		return Store.number("launches") > 5
 	end)
 end
 
