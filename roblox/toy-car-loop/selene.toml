@@ -1,4 +1,4 @@
-std = "roblox"
+std = "roblox+testez"
 exclude = ["src/server/Kit/Vendor/**"]
 
 [rules]

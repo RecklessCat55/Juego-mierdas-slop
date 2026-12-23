@@ -4,7 +4,7 @@
 --   lune run tests/balance            → tabla resumida
 --   lune run tests/balance 180        → minutos simulados
 local process = require("@lune/process")
-local Tree = require("../../herramientas/lib/tree")
+local Tree = require("./tree")
 
 local shared, load = Tree.mount("src/shared")
 local Config = load(shared.Config)

@@ -9,7 +9,7 @@
 	está usando el servidor y hay que cambiarla.
 
 	Rescate: una peonza sin giro queda tumbada unos segundos. Si la toca la de otra
-	persona se levanta con medio giro. Nadie pierde nada por jugar solo (puede
+	persona se levanta con medio giro (una vez por lanzamiento). Nadie pierde nada por jugar solo (puede
 	relanzar igual), pero juntos se aguanta más.
 ]]
 
@@ -31,6 +31,8 @@ export type Body = {
 	cool: number,
 	--- segundos que le quedan tumbada (0 = girando)
 	down: number,
+	--- ya la han rescatado una vez en este lanzamiento
+	saved: boolean,
 }
 export type Hit = { key: number, damage: number, weak: boolean, x: number, z: number }
 --- `key` se ha levantado gracias a `by`
@@ -58,6 +60,26 @@ local READ_EVERY = 11
 --- alcance del tirón hacia una compañera caída
 local LURE = 24
 
+--- Cómo se mueven las peonzas: `seek` las lleva hacia Nyx (sin él se quedan dando
+--- vueltas por el borde), `swirl` curva la trayectoria y `kick` es el rebote mínimo.
+Bowl.FEEL = {
+	seek = 150,
+	pull = 1,
+	swirl = 20,
+	drag = 1.4,
+	kick = 40,
+	--- giro que se pierde por segundo y por golpe (con Nyx furioso, más)
+	decay = 0.085,
+	hitCost = 0.09,
+	rageCost = 0.13,
+	--- Nyx: grande y pesado; furioso persigue más deprisa
+	chase = 26,
+	rageChase = 55,
+	bossSwirl = 6,
+	bossDrag = 1.1,
+	bossPull = 0.8,
+}
+
 function Bowl.bandOf(power: number): number
 	if power < 0.4 then
 		return 1
@@ -84,6 +106,7 @@ function Bowl.new(players: number, rng: Rng.Rng): State
 			perfect = false,
 			cool = 0,
 			down = 0,
+			saved = false,
 		},
 		tops = {},
 		hp = hp,
@@ -136,6 +159,7 @@ function Bowl.launch(state: State, key: number, power: number, perfect: boolean)
 		perfect = perfect,
 		cool = 0,
 		down = 0,
+		saved = false,
 	})
 	table.insert(state.history, band)
 	if #state.history > 12 then
@@ -254,6 +278,7 @@ local function meet(state: State, rescues: { Rescue })
 			if bump(a, b) and fallen.down > 0 and helper.down <= 0 then
 				fallen.down = 0
 				fallen.spin = Config.Nyx.rescueSpin
+				fallen.saved = true
 				table.insert(rescues, { key = fallen.key, by = helper.key })
 			end
 		end
@@ -265,6 +290,7 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number }, { Rescue })
 	local hits: { Hit } = {}
 	local fallen: { number } = {}
 	local rescues: { Rescue } = {}
+	local feel = Bowl.FEEL
 	local left = dt
 	while left > 1e-6 and state.hp > 0 do
 		local h = math.min(STEP, left)
@@ -287,11 +313,11 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number }, { Rescue })
 		end
 		if chase then
 			local d = math.max(1, math.sqrt(near))
-			local force = if state.rage then 70 else 36
+			local force = if state.rage then feel.rageChase else feel.chase
 			boss.vx += (chase.x - boss.x) / d * force * h
 			boss.vz += (chase.z - boss.z) / d * force * h
 		end
-		integrate(boss, h, 1.6, if state.rage then 26 else 15, 0.45)
+		integrate(boss, h, feel.bossPull, feel.bossSwirl, feel.bossDrag)
 		for i = #state.tops, 1, -1 do
 			local top = state.tops[i]
 			top.cool = math.max(0, top.cool - h)
@@ -304,11 +330,15 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number }, { Rescue })
 				end
 				continue
 			end
-			top.spin -= h * 0.085
+			top.spin -= h * feel.decay
 			lure(state, top, h)
-			integrate(top, h, 3.4, 30, 0.32)
 			local dx, dz = top.x - boss.x, top.z - boss.z
 			local distance = math.sqrt(dx * dx + dz * dz)
+			top.vx -= dx / math.max(1, distance) * feel.seek * h
+			top.vz -= dz / math.max(1, distance) * feel.seek * h
+			integrate(top, h, feel.pull, feel.swirl, feel.drag)
+			dx, dz = top.x - boss.x, top.z - boss.z
+			distance = math.sqrt(dx * dx + dz * dz)
 			local reach = top.r + boss.r
 			if distance < reach then
 				local nx, nz =
@@ -323,11 +353,11 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number }, { Rescue })
 					boss.vz -= impulse / boss.mass * nz
 				end
 				-- empujón mínimo: que nunca se quede pegada
-				top.vx += nx * 16
-				top.vz += nz * 16
+				top.vx += nx * feel.kick
+				top.vz += nz * feel.kick
 				if top.cool <= 0 then
 					top.cool = 0.22
-					top.spin -= if state.rage then 0.13 else 0.09
+					top.spin -= if state.rage then feel.rageCost else feel.hitCost
 					local amount, weak = Bowl.damageOf(top, state.read)
 					state.hp = math.max(0, state.hp - amount)
 					table.insert(hits, { key = top.key, damage = amount, weak = weak, x = top.x, z = top.z })
@@ -338,8 +368,13 @@ function Bowl.step(state: State, dt: number): ({ Hit }, { number }, { Rescue })
 			end
 			if top.spin <= 0 then
 				top.spin = 0
-				top.down = Config.Nyx.downTime
 				table.insert(fallen, top.key)
+				-- un rescate por lanzamiento: después toca relanzar (y cambiar de fuerza)
+				if top.saved then
+					table.remove(state.tops, i)
+				else
+					top.down = Config.Nyx.downTime
+				end
 			end
 		end
 		meet(state, rescues)

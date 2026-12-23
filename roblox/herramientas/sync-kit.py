@@ -29,6 +29,18 @@ def main() -> int:
     for project in PROJECTS:
         if not (ROOT / project / "default.project.json").exists():
             continue
+        # ficheros sueltos (pruebas, tipos): van a la raíz del proyecto, junto a los suyos
+        for source in sorted((KIT / "root").rglob("*")):
+            target = ROOT / project / source.relative_to(KIT / "root")
+            if source.is_dir() or (target.exists() and filecmp.cmp(source, target, shallow=False)):
+                continue
+            stale += 1
+            if check:
+                print(f"DESACTUALIZADO  {target.relative_to(ROOT)}")
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            print(f"copiado  {target.relative_to(ROOT)}")
         for side in SIDES:
             source, target = KIT / side, ROOT / project / "src" / side / "Kit"
             if same(source, target):

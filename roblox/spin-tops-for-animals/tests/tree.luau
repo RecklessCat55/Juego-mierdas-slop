@@ -1,7 +1,7 @@
 --!strict
 -- Carga ligera de los módulos PUROS de un proyecto fuera de Roblox: monta el árbol
 -- src/shared como si fuera ReplicatedStorage.Shared y resuelve require(script.Parent.X).
--- Para ejecutar el juego entero (servidor + clientes) está lib/mundo.luau.
+-- (El juego entero, servidor y clientes, se ejecuta con herramientas/jugar.luau.)
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
@@ -9,6 +9,9 @@ local roblox = require("@lune/roblox")
 export type Node = { Name: string, Parent: Node?, [string]: any }
 
 local Tree = {}
+
+--- globales extra para los módulos cargados (describe, it, expect…)
+Tree.globals = {} :: { [string]: any }
 
 function Tree.mount(directory: string): (any, (any) -> any)
 	local cache: { [any]: any } = {}
@@ -49,6 +52,9 @@ function Tree.mount(directory: string): (any, (any) -> any)
 			local env = table.clone(environment) :: any
 			env.script = node
 			env.require = requireNode
+			for name, value in Tree.globals do
+				env[name] = value
+			end
 			local chunk = luau.load(fs.readFile(node.__file), {
 				debugName = node.__file,
 				environment = env,

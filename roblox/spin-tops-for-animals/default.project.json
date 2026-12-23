@@ -1,5 +1,6 @@
 {
   "name": "Spin Tops For Animals",
+  "globIgnorePaths": ["**/*.spec.luau"],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
@@ -20,6 +21,7 @@
     "Workspace": {
       "$properties": {
         "StreamingEnabled": false,
+        "SignalBehavior": "Deferred",
         "FallenPartsDestroyHeight": -200,
         "Gravity": 150,
         "GlobalWind": [6, 0, 3]

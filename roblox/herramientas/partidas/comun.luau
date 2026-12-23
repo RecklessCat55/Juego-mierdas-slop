@@ -437,6 +437,33 @@ return function(t)
 		t.vale(hilos2 <= hilos + 4, `quedan hilos dormidos: {hilos} → {hilos2}`)
 	end)
 
+	t.caso("datos: migraciones y clasificaciones", function()
+		local p = t.nueva({})
+		p:corre(1)
+		local Data = p:modulo(p.servidores[1], "Kit.Data")
+		local datos = { version = 1, monedas = 7 }
+		Data.migrate(datos, 3, {
+			[1] = function(d)
+				d.cash, d.monedas = d.monedas, nil
+			end,
+			[2] = function(d)
+				d.gems = 1
+			end,
+		})
+		t.igual(datos.version, 3, "versión tras migrar")
+		t.vale(datos.cash == 7 and datos.monedas == nil and datos.gems == 1, "la migración pierde datos")
+		t.vale(not pcall(Data.migrate, { version = 1 }, 2, {}), "falta una migración y no avisa")
+		local Boards = p:modulo(p.servidores[1], "Kit.Boards")
+		local anterior = -1
+		for _, valor in { 0, 1, 999, 1.234567e9, 1.2345678e30, 9.9e200 } do
+			local guardado = Boards.encode(valor)
+			t.vale(guardado == math.floor(guardado) and guardado < 2 ^ 53, `{valor} no cabe en un entero`)
+			t.vale(guardado > anterior, "la clasificación no conserva el orden")
+			t.cerca(Boards.decode(guardado) / math.max(1, valor), valor / math.max(1, valor), 1e-5, `clasificación de {valor}`)
+			anterior = guardado
+		end
+	end)
+
 	t.caso("menos movimiento: ni sacudidas ni destellos", function()
 		local p = t.nueva({})
 		local calma = table.clone(t.DISPOSITIVOS.escritorio)

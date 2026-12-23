@@ -109,8 +109,8 @@ Config.Nyx = {
 	offset = 300,
 	duration = 80,
 	warn = 30,
-	hpBase = 34,
-	hpPerPlayer = 30,
+	hpBase = 12,
+	hpPerPlayer = 50,
 	relaunch = 1.6,
 	--- segundos que una peonza caída espera un rescate y giro con el que vuelve
 	downTime = 4,
