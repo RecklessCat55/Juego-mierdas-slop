@@ -15,6 +15,9 @@ local RunService = game:GetService("RunService")
 
 local Data = require(script.Parent.Data)
 
+--- fila publicada: nombre, valor, id
+type Row = { any }
+
 export type Board = { id: string, value: (player: Player, data: any) -> number }
 
 local Boards = {}
@@ -65,11 +68,11 @@ local function refresh(board: Board, store: OrderedDataStore, folder: Folder)
 	if not ok then
 		return
 	end
-	local rows: { { any } } = {}
+	local rows: { Row } = {}
 	for _, entry in pages:GetCurrentPage() do
 		local userId = tonumber(entry.key)
 		if userId then
-			table.insert(rows, { nameOf(userId), Boards.decode(entry.value), userId })
+			table.insert(rows, table.pack(nameOf(userId) :: any, Boards.decode(entry.value), userId) :: any)
 		end
 	end
 	folder:SetAttribute(board.id, HttpService:JSONEncode(rows))
@@ -84,14 +87,17 @@ function Boards.start(boards: { Board }, version: string)
 		task.spawn(function()
 			while true do
 				for _, board in boards do
-					local rows: { { any } } = {}
+					local rows: { Row } = {}
 					for _, player in Data.players() do
 						local data = Data.get(player)
 						if data then
-							table.insert(rows, { player.Name, board.value(player, data), player.UserId })
+							table.insert(
+								rows,
+								table.pack(player.Name :: any, board.value(player, data), player.UserId) :: any
+							)
 						end
 					end
-					table.sort(rows, function(a, b)
+					table.sort(rows, function(a: Row, b: Row): boolean
 						return a[2] > b[2]
 					end)
 					folder:SetAttribute(board.id, HttpService:JSONEncode(rows))

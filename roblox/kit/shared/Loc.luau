@@ -37,7 +37,7 @@ function Loc.has(key: string): boolean
 	return strings[key] ~= nil
 end
 
-function Loc.t(key: string, vars: { [string]: string | number }?): string
+function Loc.t(key: string, vars: { [string]: any }?): string
 	local entry = strings[key]
 	if entry == nil then
 		return key

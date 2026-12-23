@@ -8,9 +8,20 @@
 
 local AnalyticsService = game:GetService("AnalyticsService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-type Flow = { player: Player, currency: string, kind: string, sku: string, amount: number, balance: number, source: boolean }
+local Try = require(ReplicatedStorage.Shared.Kit.Try)
+
+type Flow = {
+	player: Player,
+	currency: string,
+	kind: string,
+	sku: string,
+	amount: number,
+	balance: number,
+	source: boolean,
+}
 
 local Analytics = {}
 
@@ -23,7 +34,7 @@ local function safe(fn: () -> ())
 	if RunService:IsStudio() then
 		return
 	end
-	local ok, err = pcall(fn)
+	local ok, err = Try(fn)
 	if not ok then
 		warn(`[Analytics] {err}`)
 	end

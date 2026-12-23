@@ -140,7 +140,7 @@ local function buildShop(body: Frame)
 			})
 		end
 	end
-	table.sort(entries, function(a, b)
+	table.sort(entries, function(a: Entry, b: Entry)
 		return a.order < b.order
 	end)
 	for index, entry in entries do
@@ -287,7 +287,10 @@ end
 
 -- ─────────────────────── Diario y regalos ─────────────────────────
 
-local function rewardCard(parent: Instance, order: number): { root: Frame, top: TextLabel, icon: TextLabel, text: TextLabel }
+local function rewardCard(
+	parent: Instance,
+	order: number
+): { root: Frame, top: TextLabel, icon: TextLabel, text: TextLabel }
 	local root = Ui.frame({ BackgroundColor3 = Ui.CARD, LayoutOrder = order, Parent = parent }, {
 		Ui.corner(0.12),
 		Ui.stroke(2.5),
@@ -462,8 +465,7 @@ local function buildSettings(body: Frame)
 			maxText = 36,
 			Parent = body,
 		})
-		local button
-		button = Ui.button({
+		local button = Ui.button({
 			parent = body,
 			text = "",
 			size = UDim2.fromScale(0.24, 0.14),
@@ -592,7 +594,8 @@ function Common.start(given: Config)
 	end)
 	-- celebración de cualquier premio que entregue el servidor
 	Net.on("Reward", function(kind: string, detail: any, id: string?, source: string?)
-		local view = Common.describe({ kind = kind, id = id, n = if type(detail) == "number" then detail else nil }, detail)
+		local view =
+			Common.describe({ kind = kind, id = id, n = if type(detail) == "number" then detail else nil }, detail)
 		Toast.show(Loc.t(if kind == "pass" then "got_pass" else "got", { what = view.text }), "gold", view.icon)
 		Sfx.play("reward")
 		if source == "Shop" or source == "Purchase" or source == "Daily" then

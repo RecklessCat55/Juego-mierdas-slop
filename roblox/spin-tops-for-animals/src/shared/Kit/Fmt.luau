@@ -2,8 +2,27 @@
 --[[ Números y tiempos legibles: 1.25K, 3.40M… Los niños leen tamaños, no ceros. ]]
 
 local SUFFIX = {
-	"K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No",
-	"Dc", "Ud", "Dd", "Td", "Qad", "Qid", "Sxd", "Spd", "Ocd", "Nod", "Vg",
+	"K",
+	"M",
+	"B",
+	"T",
+	"Qa",
+	"Qi",
+	"Sx",
+	"Sp",
+	"Oc",
+	"No",
+	"Dc",
+	"Ud",
+	"Dd",
+	"Td",
+	"Qad",
+	"Qid",
+	"Sxd",
+	"Spd",
+	"Ocd",
+	"Nod",
+	"Vg",
 }
 
 local Fmt = {}

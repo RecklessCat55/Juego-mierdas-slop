@@ -98,7 +98,7 @@ function Net.handle(name: string, handler: (player: Player, ...any) -> ())
 	local def = defs[name]
 	assert(def and def.dir == "C2S", `{name} no es un remoto C2S`)
 	local rate = def.rate or DEFAULT_RATE
-	local args = def.args or {}
+	local args: { Validators.Validator } = def.args or {}
 	local remote = remoteOf(name) :: RemoteEvent
 	remote.OnServerEvent:Connect(function(player: Player, ...: unknown)
 		if not allow(player, name, rate.perSecond, rate.burst) then

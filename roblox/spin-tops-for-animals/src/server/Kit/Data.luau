@@ -12,6 +12,8 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local Try = require(game:GetService("ReplicatedStorage").Shared.Kit.Try)
+
 local ProfileStore = require(script.Parent.Vendor.ProfileStore) :: any
 
 export type Options = {
@@ -25,6 +27,7 @@ export type Options = {
 }
 
 type LoadHook = (player: Player, data: any, isNew: boolean) -> ()
+type Hook = { order: number, fn: LoadHook }
 type LeaveHook = (player: Player, data: any) -> ()
 
 local Data = {}
@@ -33,14 +36,14 @@ local KEY = "Player_"
 local options: Options
 local store: any
 local profiles: { [Player]: any } = {}
-local loadHooks: { { order: number, fn: LoadHook } } = {}
+local loadHooks: { Hook } = {}
 local leaveHooks: { LeaveHook } = {}
 local messageHandlers: { [string]: (player: Player, data: any, message: any) -> () } = {}
 
 --- Se ejecutan en orden y de forma síncrona al cargar un perfil.
 function Data.onLoad(order: number, fn: LoadHook)
 	table.insert(loadHooks, { order = order, fn = fn })
-	table.sort(loadHooks, function(a, b)
+	table.sort(loadHooks, function(a: Hook, b: Hook)
 		return a.order < b.order
 	end)
 end
@@ -117,12 +120,12 @@ local function load(player: Player)
 	local isNew = profile.SessionLoadCount <= 1
 	-- primero se ensaya la migración sobre una copia: si falla, los datos reales
 	-- se devuelven al almacén exactamente como estaban
-	local ok, message = pcall(function()
+	local ok, problem = Try(function()
 		Data.migrate(Data.deepCopy(profile.Data), options.version, options.migrations)
 		Data.migrate(profile.Data, options.version, options.migrations)
 	end)
 	if not ok then
-		warn(`[Data] migración fallida de {player.UserId}: {message}`)
+		warn(`[Data] migración fallida de {player.UserId}: {problem}`)
 		profile:EndSession()
 		player:Kick("We could not load your data. Please try again later!")
 		return
@@ -144,7 +147,9 @@ local function load(player: Player)
 	end
 	profiles[player] = profile
 	for _, hook in loadHooks do
-		local fine, err = pcall(hook.fn, player, profile.Data, isNew)
+		local fine, err = Try(function()
+			hook.fn(player, profile.Data, isNew)
+		end)
 		if not fine then
 			warn(`[Data] error al preparar a {player.Name}: {err}`)
 		end
@@ -164,7 +169,9 @@ local function unload(player: Player)
 		return
 	end
 	for _, hook in leaveHooks do
-		local fine, err = pcall(hook, player, profile.Data)
+		local fine, err = Try(function()
+			hook(player, profile.Data)
+		end)
 		if not fine then
 			warn(`[Data] error al cerrar a {player.Name}: {err}`)
 		end

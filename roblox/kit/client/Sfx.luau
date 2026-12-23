@@ -27,6 +27,16 @@ local function idOf(def: Def): string
 	return def.builtin
 end
 
+local function newVoice(list: { Sound }, at: number, name: string, def: Def): Sound
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = idOf(def)
+	sound.SoundGroup = effects
+	sound.Parent = SoundService
+	list[at] = sound
+	return sound
+end
+
 function Sfx.define(list: { [string]: Def })
 	for name, def in list do
 		defs[name] = def
@@ -50,15 +60,7 @@ function Sfx.play(name: string, pitch: number?, volume: number?)
 		pools[name] = pool
 	end
 	pool.at = pool.at % VOICES + 1
-	local sound = pool.sounds[pool.at]
-	if not sound then
-		sound = Instance.new("Sound")
-		sound.Name = name
-		sound.SoundId = idOf(def)
-		sound.SoundGroup = effects
-		sound.Parent = SoundService
-		pool.sounds[pool.at] = sound
-	end
+	local sound = pool.sounds[pool.at] or newVoice(pool.sounds, pool.at, name, def)
 	local spread = def.spread or 0.06
 	sound.PlaybackSpeed = (def.pitch or 1) * (pitch or 1) * (1 + (math.random() * 2 - 1) * spread)
 	sound.Volume = (def.volume or 0.5) * (volume or 1)
@@ -77,15 +79,19 @@ function Sfx.setMusic(value: boolean)
 end
 
 function Sfx.music(soundId: string)
-	if not music then
-		music = Instance.new("Sound")
-		music.Name = "Music"
-		music.Looped = true
-		music.Parent = SoundService
+	local track = music
+	if not track then
+		local fresh = Instance.new("Sound")
+		fresh.Name = "Music"
+		fresh.Looped = true
+		fresh.Parent = SoundService
+		music = fresh
+		track = fresh
 	end
-	music.SoundId = soundId
-	music.Volume = if musicOn then 0.28 else 0
-	music:Play()
+	local sound = track :: Sound
+	sound.SoundId = soundId
+	sound.Volume = if musicOn then 0.28 else 0
+	sound:Play()
 end
 
 --- Acelera la música en momentos de tensión (jefe, turbo).

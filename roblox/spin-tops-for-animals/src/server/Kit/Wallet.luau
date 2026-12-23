@@ -44,6 +44,9 @@ function Wallet.spend(player: Player, currency: Currency, amount: number, kind: 
 		return false
 	end
 	local data = Data.get(player)
+	if not data then
+		return false
+	end
 	data[currency] -= amount
 	Pub.set(player, currency, data[currency])
 	Analytics.flow(player, currency, amount, data[currency], kind, sku, false)

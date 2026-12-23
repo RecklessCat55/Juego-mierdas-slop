@@ -18,7 +18,7 @@ type Granter = (player: Player, reward: Reward, source: string) -> any?
 local Rewards = {}
 
 local granters: { [string]: Granter } = {}
-local incomeOf: (player: Player) -> number = function()
+local incomeOf: (player: Player) -> number = function(_player: Player): number
 	return 0
 end
 

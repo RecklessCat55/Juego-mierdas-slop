@@ -36,7 +36,6 @@ Config.Run = {
 	hitTime = 0.15,
 	hitTimeMin = 0.05,
 	launchTime = 0.55,
-	warpPerZone = 0.045,
 	endTime = 0.55,
 	--- golpes que está dispuesta a gastar en un animal que no has elegido tú
 	patience = 8,
@@ -49,11 +48,13 @@ Config.Run = {
 	autoPower = 0.7,
 }
 
+--- coste = cost · (1 + nivel)^costPower · costGrowth^nivel: los primeros niveles son
+--- casi gratis y después cada zona pide un esfuerzo parecido
 Config.Upgrades = {
-	power = { base = 6, growth = 1.1, cost = 12, costGrowth = 1.145, max = 400 },
-	spin = { base = 8, step = 1, cost = 55, costGrowth = 1.42, max = 52 },
-	magnet = { base = 15, step = 2, cost = 40, costGrowth = 1.55, max = 24 },
-	pen = { base = 8, step = 1, cost = 150, costGrowth = 2.6, max = 12 },
+	power = { base = 6, growth = 1.1, cost = 14, costPower = 1.2, costGrowth = 1.18, max = 400 },
+	spin = { base = 8, step = 1, cost = 60, costPower = 1.5, costGrowth = 1.3, max = 52 },
+	magnet = { base = 15, step = 2, cost = 45, costPower = 1.5, costGrowth = 1.45, max = 24 },
+	pen = { base = 8, step = 1, cost = 400, costPower = 1, costGrowth = 2.6, max = 12 },
 }
 
 Config.Animals = {
@@ -62,9 +63,9 @@ Config.Animals = {
 	hpBase = 20,
 	hpPerZone = 4,
 	--- al vencerlo paga al instante estos segundos de su ingreso
-	bountySeconds = 6,
+	bountySeconds = 4,
 	--- lo que paga un animal que no cabe en el corral
-	sellSeconds = 25,
+	sellSeconds = 6,
 	comboStep = 0.1,
 	comboMax = 3,
 	perZone = 12,
@@ -75,13 +76,15 @@ Config.Animals = {
 	regenAfter = 25,
 }
 
-Config.Walls = { hpBase = 140, hpGrowth = 5.2 }
+Config.Walls = { hpBase = 1200, hpGrowth = 5.5 }
 
 Config.Rebirth = {
 	--- zona necesaria para el primer renacer; una más cada vez
 	firstZone = 4,
 	cashStep = 0.5,
 	powerStep = 0.3,
+	cost = 2e6,
+	costPerZone = 5,
 	--- animales que conservas
 	keep = 3,
 	max = 60,

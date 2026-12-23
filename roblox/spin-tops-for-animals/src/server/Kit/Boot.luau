@@ -7,6 +7,11 @@
 
 local Boot = {}
 
+local function hook(api: any, name: string): any
+	local fn = if type(api) == "table" then api[name] else nil
+	return if type(fn) == "function" then fn else nil
+end
+
 function Boot.run(folder: Instance, label: string)
 	local modules: { ModuleScript } = {}
 	for _, child in folder:GetChildren() do
@@ -14,7 +19,7 @@ function Boot.run(folder: Instance, label: string)
 			table.insert(modules, child)
 		end
 	end
-	table.sort(modules, function(a, b)
+	table.sort(modules, function(a: ModuleScript, b: ModuleScript)
 		return a.Name < b.Name
 	end)
 
@@ -23,13 +28,15 @@ function Boot.run(folder: Instance, label: string)
 		table.insert(systems, { name = module.Name, api = (require :: any)(module) })
 	end
 	for _, system in systems do
-		if type(system.api) == "table" and type(system.api.init) == "function" then
-			system.api.init()
+		local init: any = hook(system.api, "init")
+		if init ~= nil then
+			(init :: any)()
 		end
 	end
 	for _, system in systems do
-		if type(system.api) == "table" and type(system.api.start) == "function" then
-			task.spawn(system.api.start)
+		local start: any = hook(system.api, "start")
+		if start ~= nil then
+			task.spawn(start)
 		end
 	end
 	print(`[{label}] {#systems} sistemas en marcha`)

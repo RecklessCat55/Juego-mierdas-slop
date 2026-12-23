@@ -1,0 +1,45 @@
+--!strict
+--[[
+	ÚNICO Script del servidor. Orden: red → servicios del kit → sistemas del juego
+	(init de todos, luego start) → y sólo al final se abren las puertas (perfiles):
+	cuando entra el primer jugador ya está todo escuchando.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Config = require(Shared.Config)
+local Net = require(Shared.Kit.Net)
+local Products = require(Shared.Products)
+local Remotes = require(Shared.Remotes)
+
+local Kit = script.Kit
+local Analytics = require(Kit.Analytics)
+local Boosts = require(Kit.Boosts)
+local Boot = require(Kit.Boot)
+local Data = require(Kit.Data)
+local LiveConfig = require(Kit.LiveConfig)
+local Market = require(Kit.Market)
+local Pub = require(Kit.Pub)
+local Settings = require(Kit.Settings)
+local Wallet = require(Kit.Wallet)
+
+local Template = require(script.Template)
+
+Net.setup(Remotes)
+LiveConfig.start(Config.Live :: any)
+Analytics.start()
+Pub.start()
+Wallet.start()
+Boosts.start()
+Market.start(Products)
+Settings.start()
+
+Boot.run(script.Systems, Config.TITLE)
+
+Data.start({
+	store = "SpinTops_v1",
+	version = Template.VERSION,
+	template = Template.data :: any,
+	migrations = Template.migrations,
+})

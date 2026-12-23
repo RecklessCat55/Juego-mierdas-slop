@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 
 local Net = require(ReplicatedStorage.Shared.Kit.Net)
 local Signal = require(ReplicatedStorage.Shared.Kit.Signal)
+local Try = require(ReplicatedStorage.Shared.Kit.Try)
 
 local Analytics = require(script.Parent.Analytics)
 local Data = require(script.Parent.Data)
@@ -121,7 +122,9 @@ local function processReceipt(receipt: any): Enum.ProductPurchaseDecision
 	local purchaseId = tostring(receipt.PurchaseId)
 	local receipts = profile.Data.receipts
 	if not table.find(receipts, purchaseId) then
-		local ok, err = pcall(deliver, player, profile.Data, key)
+		local ok, err = Try(function()
+			deliver(player, profile.Data, key)
+		end)
 		if not ok then
 			warn(`[Market] no se pudo entregar {key}: {err}`)
 			return later

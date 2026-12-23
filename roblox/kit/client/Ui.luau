@@ -98,11 +98,11 @@ function Ui.tween(instance: Instance, info: TweenInfo, goal: { [string]: any }):
 	return tween
 end
 
-function Ui.corner(radius: number): UICorner
+function Ui.corner(radius: number): Instance
 	return Ui.new("UICorner", { CornerRadius = UDim.new(radius, 0) })
 end
 
-function Ui.stroke(thickness: number, color: Color3?): UIStroke
+function Ui.stroke(thickness: number, color: Color3?): Instance
 	return Ui.new("UIStroke", {
 		Thickness = thickness,
 		Color = color or Ui.INK,
@@ -111,11 +111,11 @@ function Ui.stroke(thickness: number, color: Color3?): UIStroke
 	})
 end
 
-function Ui.aspect(ratio: number): UIAspectRatioConstraint
+function Ui.aspect(ratio: number): Instance
 	return Ui.new("UIAspectRatioConstraint", { AspectRatio = ratio })
 end
 
-function Ui.pad(x: number, y: number): UIPadding
+function Ui.pad(x: number, y: number): Instance
 	return Ui.new("UIPadding", {
 		PaddingLeft = UDim.new(x, 0),
 		PaddingRight = UDim.new(x, 0),
@@ -363,14 +363,9 @@ end
 
 --- Golpe de escala sobre cualquier elemento (necesita/crea un UIScale).
 function Ui.pop(target: GuiObject, amount: number?)
-	local scale = target:FindFirstChildOfClass("UIScale")
-	if not scale then
-		scale = Instance.new("UIScale")
-		scale.Parent = target
-	end
-	local s = scale :: UIScale
-	s.Scale = amount or 1.2
-	Ui.tween(s, Ui.BOUNCY, { Scale = 1 })
+	local scale: UIScale = target:FindFirstChildOfClass("UIScale") or Ui.new("UIScale", { Parent = target })
+	scale.Scale = amount or 1.2
+	Ui.tween(scale, Ui.BOUNCY, { Scale = 1 })
 end
 
 return Ui

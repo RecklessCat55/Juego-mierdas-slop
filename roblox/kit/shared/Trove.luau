@@ -24,12 +24,13 @@ local function release(item: any)
 	elseif kind == "function" then
 		item()
 	elseif kind == "table" then
-		if item.Disconnect then
-			item:Disconnect()
-		elseif item.clean then
-			item:clean()
-		elseif item.Destroy then
-			item:Destroy()
+		local object: any = item
+		for _, method in { "Disconnect", "clean", "Destroy" } do
+			local fn: any = object[method]
+			if fn ~= nil then
+				(fn :: any)(object)
+				return
+			end
 		end
 	end
 end

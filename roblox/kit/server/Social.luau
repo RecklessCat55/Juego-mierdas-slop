@@ -72,7 +72,7 @@ function Social.start(given: Options)
 		local ok, join = pcall(function()
 			return player:GetJoinData()
 		end)
-		local inviter = if ok and join then tonumber(join.ReferredByPlayerId) or 0 else 0
+		local inviter = if ok and join then tonumber((join :: any).ReferredByPlayerId) or 0 else 0
 		if inviter <= 0 or inviter == player.UserId then
 			return
 		end
