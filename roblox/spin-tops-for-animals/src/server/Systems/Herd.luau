@@ -18,6 +18,7 @@ local Species = require(Shared.Species)
 local Types = require(Shared.Types)
 
 local LiveConfig = require(script.Parent.Parent.Kit.LiveConfig)
+local Pub = require(script.Parent.Parent.Kit.Pub)
 
 local Herd = {}
 
@@ -78,7 +79,7 @@ function Herd.create(zone: number, species: number, size: number, mutation: numb
 	}
 	Herd.animals[nextId] = animal
 	countIn[zone] = (countIn[zone] or 0) + 1
-	Net.sendAll("Spawn", { row(animal) })
+	Net.sendAll("Spawn", row(animal))
 	return animal
 end
 
@@ -190,6 +191,12 @@ local function regenerate()
 	if #healed > 0 then
 		Net.sendAll("Heal", healed)
 	end
+end
+
+function Herd.init()
+	Pub.onReady(function(player: Player)
+		Net.send(player, "Herd", Herd.snapshot())
+	end)
 end
 
 function Herd.start()

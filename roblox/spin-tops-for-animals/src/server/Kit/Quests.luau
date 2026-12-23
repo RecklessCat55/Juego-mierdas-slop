@@ -99,6 +99,7 @@ local function claim(player: Player, index: number)
 	publish(player, data)
 	Rewards.grant(player, quest.reward, "Quest")
 	Stats.add(player, "quests", 1)
+	Pub.set(player, "questsDone", data.stats.quests)
 	Analytics.event(player, "Quest_" .. quest.id)
 end
 
@@ -109,6 +110,7 @@ function Quests.start(given: { Quest })
 	end
 	Data.onLoad(30, function(player, data)
 		refill(data)
+		Pub.set(player, "questsDone", data.stats.quests or 0)
 		publish(player, data)
 	end)
 	Stats.Changed:Connect(function(player, name, _value, amount)

@@ -122,6 +122,13 @@ function Make.rig(name: string, pieces: { Piece }, scale: number?): (Model, Part
 	return model, root
 end
 
+--- Cambia de sitio muchas raíces de golpe (sin disparar eventos por cada pieza).
+function Make.move(roots: { BasePart }, frames: { CFrame })
+	if #roots > 0 then
+		workspace:BulkMoveTo(roots, frames, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
 --- Modelo fijo (decorado): todas las piezas ancladas en su sitio.
 function Make.static(name: string, pieces: { Piece }, at: CFrame, scale: number?, parent: Instance?): Model
 	local factor = scale or 1

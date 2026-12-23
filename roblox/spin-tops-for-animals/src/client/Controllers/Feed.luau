@@ -1,0 +1,201 @@
+--!strict
+--[[
+	Qué has conseguido. Lo normal, en una lista discreta; lo nuevo o lo raro, con
+	una tarjeta 3D en el centro: ese es el momento que se recuerda (y se comparte).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local AnimalArt = require(Shared.Art.AnimalArt)
+local Fmt = require(Shared.Kit.Fmt)
+local Loc = require(Shared.Kit.Loc)
+local Names = require(Shared.Util.Names)
+local Net = require(Shared.Kit.Net)
+local Species = require(Shared.Species)
+
+local Kit = script.Parent.Parent.Kit
+local Fx = require(Kit.Fx)
+local Preview = require(Kit.Preview)
+local Sfx = require(Kit.Sfx)
+local Toast = require(Kit.Toast)
+local Ui = require(Kit.Ui)
+
+local Hud = require(script.Parent.Hud)
+
+type Catch = {
+	species: Species.Species,
+	size: number,
+	mutation: number,
+	cash: number,
+	isNew: boolean,
+}
+
+local Feed = {}
+
+local LINES = 4
+local gui: ScreenGui
+local holder: Frame
+local lines: { TextLabel } = {}
+local queue: { Catch } = {}
+local showing = false
+local order = 0
+
+local function colorOf(species: Species.Species, mutation: number): Color3
+	return Species.MUTATIONS[mutation].color or Ui.RARITY[species.rarity]
+end
+
+local function addLine(catch: Catch)
+	order += 1
+	local label = lines[order % LINES + 1]
+	label.LayoutOrder = order
+	label.Text = Loc.t("caught", {
+		what = Names.pet(catch.species.id, catch.size, catch.mutation),
+		cash = Fmt.cash(catch.cash),
+	})
+	label.TextColor3 = colorOf(catch.species, catch.mutation):Lerp(Ui.WHITE, 0.25)
+	label.TextTransparency = 0
+	Ui.pop(label, 1.12)
+	local mine = order
+	task.delay(3.5, function()
+		if label.LayoutOrder == mine then
+			Ui.tween(label, Ui.SMOOTH, { TextTransparency = 1 })
+		end
+	end)
+end
+
+--- Tarjeta 3D: entra botando, brilla y se va sola.
+local function reveal(catch: Catch)
+	showing = true
+	local color = colorOf(catch.species, catch.mutation)
+	local card: CanvasGroup = Ui.new("CanvasGroup", {
+		Size = UDim2.fromScale(0.24, 0.5),
+		Position = UDim2.fromScale(0.5, 0.45),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = Ui.lighter(color, 0.35),
+		GroupTransparency = 1,
+		Parent = gui,
+	}, { Ui.corner(0.08), Ui.stroke(4, Ui.WHITE), Ui.aspect(0.95) })
+	Ui.new("UIGradient", {
+		Color = ColorSequence.new(Ui.lighter(color, 0.6), color),
+		Rotation = 90,
+		Parent = card,
+	})
+	if catch.isNew then
+		Ui.text({
+			Text = Loc.t("new_animal"),
+			FontFace = Ui.TITLE,
+			TextColor3 = Ui.YELLOW,
+			Size = UDim2.fromScale(0.94, 0.14),
+			Position = UDim2.fromScale(0.5, 0.02),
+			AnchorPoint = Vector2.new(0.5, 0),
+			stroke = 3,
+			ZIndex = 4,
+			Parent = card,
+		})
+	end
+	Preview.new(AnimalArt.pieces(catch.species, catch.mutation), {
+		parent = card,
+		size = UDim2.fromScale(0.96, 0.6),
+		position = UDim2.fromScale(0.5, 0.13),
+		anchor = Vector2.new(0.5, 0),
+		spin = true,
+	})
+	Ui.text({
+		Text = Names.pet(catch.species.id, catch.size, catch.mutation),
+		Size = UDim2.fromScale(0.94, 0.13),
+		Position = UDim2.fromScale(0.5, 0.72),
+		AnchorPoint = Vector2.new(0.5, 0),
+		stroke = 3,
+		ZIndex = 4,
+		Parent = card,
+	})
+	Ui.text({
+		Text = `{Loc.t("r_" .. catch.species.rarity)}  +{Fmt.cash(catch.cash)}`,
+		TextColor3 = Ui.WHITE,
+		Size = UDim2.fromScale(0.94, 0.11),
+		Position = UDim2.fromScale(0.5, 0.86),
+		AnchorPoint = Vector2.new(0.5, 0),
+		ZIndex = 4,
+		Parent = card,
+	})
+	Ui.tween(card, Ui.FAST, { GroupTransparency = 0 })
+	Ui.pop(card, 0.5)
+	local big = catch.species.rarity == "Secret" or catch.species.rarity == "Legendary" or catch.size == 4
+	Sfx.play(if big then "jackpot" else "reveal")
+	if big then
+		Fx.confetti()
+	end
+	task.wait(if #queue > 2 then 0.8 else 1.7)
+	Ui.tween(card, Ui.SMOOTH, { GroupTransparency = 1, Position = UDim2.fromScale(0.5, 0.3) })
+	task.wait(0.25)
+	card:Destroy()
+	showing = false
+end
+
+local function pump()
+	while #queue > 0 do
+		reveal(table.remove(queue, 1) :: Catch)
+	end
+end
+
+local function onCatch(
+	speciesIndex: number,
+	size: number,
+	mutation: number,
+	_kept: boolean,
+	cash: number,
+	isNew: boolean,
+	_combo: number
+)
+	local species = Species.list[speciesIndex]
+	if not species then
+		return
+	end
+	local catch: Catch = { species = species, size = size, mutation = mutation, cash = cash, isNew = isNew }
+	addLine(catch)
+	local target = Hud.cashTarget()
+	if target then
+		local screen = workspace.CurrentCamera.ViewportSize
+		Fx.fly("💵", Vector2.new(screen.X * 0.5, screen.Y * 0.5), target, 3)
+		Sfx.play("cash")
+	end
+	local special = isNew or species.rarity == "Legendary" or species.rarity == "Secret" or size >= 3 or mutation >= 2
+	if special and #queue < 5 then
+		table.insert(queue, catch)
+		if not showing then
+			task.spawn(pump)
+		end
+	end
+end
+
+function Feed.start()
+	gui = Ui.screen("Feed", 25)
+	holder = Ui.frame({
+		Size = UDim2.fromScale(0.3, 0.15),
+		Position = UDim2.fromScale(0.008, 0.99),
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	Ui.new("UIListLayout", {
+		VerticalAlignment = Enum.VerticalAlignment.Bottom,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = holder,
+	})
+	for index = 1, LINES do
+		lines[index] = Ui.text({
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Size = UDim2.fromScale(1, 1 / LINES),
+			TextTransparency = 1,
+			maxText = 22,
+			Parent = holder,
+		})
+	end
+	Net.on("Catch", onCatch)
+	Net.on("Shout", function(who: string, id: string, size: number, mutation: number)
+		Toast.show(Loc.t("shout", { who = who, what = Names.pet(id, size, mutation) }), "epic")
+	end)
+end
+
+return Feed

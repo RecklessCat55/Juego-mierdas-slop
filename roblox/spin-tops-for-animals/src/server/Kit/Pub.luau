@@ -17,6 +17,7 @@ local Pub = {}
 
 local FLUSH = 0.1
 local mirrors: { [Player]: Mirror } = {}
+local readyHooks: { (player: Player) -> () } = {}
 
 local function mirrorOf(player: Player): Mirror
 	local mirror = mirrors[player]
@@ -49,6 +50,12 @@ function Pub.isReady(player: Player): boolean
 	return mirror ~= nil and mirror.ready
 end
 
+--- El cliente ya escucha: momento de mandarle fotos completas (quien llega tarde
+--- recibe el estado entero, no sólo los cambios).
+function Pub.onReady(fn: (player: Player) -> ())
+	table.insert(readyHooks, fn)
+end
+
 local function flush()
 	for player, mirror in mirrors do
 		if mirror.ready and next(mirror.dirty) ~= nil then
@@ -69,6 +76,9 @@ function Pub.start()
 		-- foto completa en el siguiente envío
 		for key in mirror.values do
 			mirror.dirty[key] = true
+		end
+		for _, fn in readyHooks do
+			task.spawn(fn, player)
 		end
 	end)
 	local acc = 0

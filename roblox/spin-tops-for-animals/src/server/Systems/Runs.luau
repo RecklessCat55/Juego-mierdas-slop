@@ -62,12 +62,7 @@ local function catch(player: Player, animal: Types.Animal, combo: number)
 	Net.send(player, "Catch", animal.species, animal.size, animal.mutation, kept, cash, isNew, combo)
 	-- las rarezas grandes se anuncian a todo el servidor
 	if species.rarity == "Secret" or animal.size == 4 or (species.rarity == "Legendary" and animal.mutation >= 5) then
-		Net.sendAll("Toast", "server_catch", "epic", {
-			who = player.DisplayName,
-			what = `@{species.id}`,
-			size = `@size_{animal.size}`,
-			mut = `@mut_{animal.mutation}`,
-		})
+		Net.sendAll("Shout", player.DisplayName, species.id, animal.size, animal.mutation)
 	end
 end
 

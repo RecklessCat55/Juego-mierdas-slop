@@ -1,0 +1,365 @@
+--!strict
+--[[
+	El botón grande. Un toque arranca el medidor, el siguiente (o soltar, si lo has
+	mantenido) lo para. En lo verde es PERFECTO: +25 %.
+	Automático gratis tras unos lanzamientos: quien quiera mirar, mira.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Shared
+local Config = require(Shared.Config)
+local Loc = require(Shared.Kit.Loc)
+local Net = require(Shared.Kit.Net)
+
+local Kit = script.Parent.Parent.Kit
+local Panels = require(Kit.Panels)
+local Sfx = require(Kit.Sfx)
+local Store = require(Kit.Store)
+local Toast = require(Kit.Toast)
+local Ui = require(Kit.Ui)
+
+local Field = require(script.Parent.Field)
+local RunView = require(script.Parent.RunView)
+
+local Launcher = {}
+
+local BAND_COLORS = { Ui.TEAL, Ui.YELLOW, Ui.RED }
+local BAND_EDGES = { 0, 0.4, 0.75, 1 }
+local BANDS = { "soft", "medium", "hard" }
+
+type State = "idle" | "charging" | "waiting" | "flying"
+
+local state: State = "idle"
+local power = 0
+local chargeClock = 0
+local waitingSince = 0
+local autoIn = 0
+local pressedAt = 0
+
+--- peleando con Nyx: el medidor enseña las tres intensidades y cuál bloquea
+local nyx = false
+local blocked = 0
+
+local button: Ui.Button
+local autoButton: Ui.Button
+local wallButton: Ui.Button
+local meter: Frame
+local needle: Frame
+local bands: { Frame } = {}
+local locks: { TextLabel } = {}
+local perfectZone: Frame
+local verdict: TextLabel
+
+--- Ida y vuelta: 0 → 1 → 0. Sube en 0,85 s.
+local function wave(clock: number): number
+	local phase = (clock / 0.85) % 2
+	return if phase <= 1 then phase else 2 - phase
+end
+
+local function setState(next: State)
+	state = next
+	meter.Visible = next == "charging"
+	if next == "idle" then
+		button.setText(Loc.t("launch"))
+		button.setColor(Ui.GREEN)
+		button.setEnabled(true)
+	elseif next == "charging" then
+		button.setText(Loc.t("stop"))
+		button.setColor(Ui.ORANGE)
+	else
+		button.setEnabled(false)
+	end
+end
+
+local function say(key: string, color: Color3)
+	verdict.Text = Loc.t(key)
+	verdict.TextColor3 = color
+	verdict.TextTransparency = 0
+	Ui.pop(verdict, 1.5)
+	task.delay(0.7, function()
+		Ui.tween(verdict, Ui.SMOOTH, { TextTransparency = 1 })
+	end)
+end
+
+local function fire(value: number, quiet: boolean)
+	setState("waiting")
+	waitingSince = os.clock()
+	Net.fire("Launch", math.clamp(value, 0, 1), Field.focus)
+	if quiet then
+		return
+	end
+	if nyx then
+		return
+	end
+	local cfg = Config.Run
+	if value >= cfg.perfectMin and value <= cfg.perfectMax then
+		say("perfect", Ui.YELLOW)
+		Sfx.play("perfect")
+	elseif value > 0.5 then
+		say("good", Ui.WHITE)
+	else
+		say("weak", Ui.GRAY)
+	end
+end
+
+local function begin()
+	if state ~= "idle" then
+		return
+	end
+	chargeClock = 0
+	power = 0
+	pressedAt = os.clock()
+	setState("charging")
+	Sfx.play("charge")
+end
+
+local function press()
+	if state == "idle" then
+		begin()
+	elseif state == "charging" then
+		fire(power, false)
+	end
+end
+
+--- Mantener y soltar también vale (un solo gesto, más rápido).
+local function release()
+	if state == "charging" and os.clock() - pressedAt > 0.3 then
+		fire(power, false)
+	end
+end
+
+function Launcher.button(): GuiObject
+	return button.root
+end
+
+--- Entra o sale del modo estadio.
+function Launcher.setNyx(on: boolean)
+	nyx = on
+	blocked = 0
+	wallButton.root.Visible = not on
+	autoButton.root.Visible = not on
+	for index, band in bands do
+		band.Visible = on
+		locks[index].Visible = false
+	end
+	perfectZone.BackgroundTransparency = if on then 0.5 else 0
+	setState("idle")
+end
+
+--- Intensidad que Nyx está bloqueando (0 = ninguna).
+function Launcher.setBlocked(band: number)
+	blocked = band
+	for index, lock in locks do
+		lock.Visible = nyx and index == blocked
+		bands[index].BackgroundColor3 = if index == blocked then Ui.GRAY else BAND_COLORS[index]
+	end
+end
+
+--- La peonza propia sigue en el cuenco: no se puede lanzar otra.
+function Launcher.setFlying(on: boolean)
+	if on and state ~= "flying" then
+		setState("flying")
+	elseif not on and state == "flying" then
+		setState("idle")
+	end
+end
+
+function Launcher.isIdle(): boolean
+	return state == "idle"
+end
+
+function Launcher.isCharging(): boolean
+	return state == "charging"
+end
+
+local function build()
+	local gui = Ui.screen("Launch", 20)
+	button = Ui.button({
+		parent = gui,
+		text = Loc.t("launch"),
+		color = Ui.GREEN,
+		size = UDim2.fromScale(0.25, 0.155),
+		position = UDim2.fromScale(0.5, 0.975),
+		anchor = Vector2.new(0.5, 1),
+		maxText = 64,
+	})
+	button.label.FontFace = Ui.TITLE
+	button.root.MouseButton1Down:Connect(press)
+	button.root.MouseButton1Up:Connect(release)
+	-- con mando: el botón se activa sin ratón
+	button.root.Activated:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Gamepad1 then
+			press()
+		end
+	end)
+
+	autoButton = Ui.button({
+		parent = gui,
+		text = Loc.t("auto"),
+		color = Ui.GRAY,
+		size = UDim2.fromScale(0.085, 0.1),
+		position = UDim2.fromScale(0.637, 0.97),
+		anchor = Vector2.new(0, 1),
+		onClick = function()
+			local need = Config.Run.autoAfter
+			if Store.number("launches") < need then
+				Toast.show(Loc.t("auto_soon", { n = need }), "info", "🔁")
+				return
+			end
+			Net.fire("SetAuto", not Store.get("auto"))
+		end,
+	})
+	wallButton = Ui.button({
+		parent = gui,
+		icon = "🧱",
+		color = Ui.GRAY,
+		size = UDim2.fromScale(0.07, 0.1),
+		position = UDim2.fromScale(0.363, 0.97),
+		anchor = Vector2.new(1, 1),
+		onClick = function()
+			Field.setFocus(if Field.focus == -1 then 0 else -1)
+			if Field.focus == -1 then
+				Toast.show(Loc.t("target_wall"), "info", "🧱")
+			end
+		end,
+	})
+
+	meter = Ui.frame({
+		Name = "Meter",
+		Size = UDim2.fromScale(0.34, 0.06),
+		Position = UDim2.fromScale(0.5, 0.79),
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundColor3 = Ui.INK,
+		Visible = false,
+		Parent = gui,
+	}, { Ui.corner(0.4), Ui.stroke(3) })
+	local colors = Ui.frame({
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Ui.WHITE,
+		Parent = meter,
+	}, { Ui.corner(0.4) })
+	Ui.new("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Ui.RED),
+			ColorSequenceKeypoint.new(0.5, Ui.ORANGE),
+			ColorSequenceKeypoint.new(0.78, Ui.YELLOW),
+			ColorSequenceKeypoint.new(1, Ui.RED),
+		}),
+		Parent = colors,
+	})
+	for index = 1, 3 do
+		local band = Ui.frame({
+			Name = "Band" .. index,
+			Size = UDim2.fromScale(BAND_EDGES[index + 1] - BAND_EDGES[index], 1),
+			Position = UDim2.fromScale(BAND_EDGES[index], 0),
+			BackgroundColor3 = BAND_COLORS[index],
+			Visible = false,
+			ZIndex = 2,
+			Parent = meter,
+		}, { Ui.corner(0.3), Ui.stroke(1.5) })
+		Ui.text({
+			Text = Loc.t("band_" .. BANDS[index]),
+			Size = UDim2.fromScale(0.94, 0.62),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			ZIndex = 3,
+			Parent = band,
+		})
+		locks[index] = Ui.text({
+			Text = "🛡️",
+			stroke = false,
+			Size = UDim2.fromScale(0.5, 1.7),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Visible = false,
+			ZIndex = 5,
+			Parent = band,
+		})
+		bands[index] = band
+	end
+	local cfg = Config.Run
+	perfectZone = Ui.frame({
+		Name = "Perfect",
+		Size = UDim2.fromScale(cfg.perfectMax - cfg.perfectMin, 1.3),
+		Position = UDim2.fromScale(cfg.perfectMin, 0.5),
+		AnchorPoint = Vector2.new(0, 0.5),
+		BackgroundColor3 = Ui.GREEN,
+		ZIndex = 2,
+		Parent = meter,
+	}, { Ui.corner(0.25), Ui.stroke(2.5, Ui.WHITE) })
+	needle = Ui.frame({
+		Size = UDim2.fromScale(0.018, 1.9),
+		Position = UDim2.fromScale(0, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = Ui.WHITE,
+		ZIndex = 4,
+		Parent = meter,
+	}, { Ui.corner(0.5), Ui.stroke(2.5) })
+	verdict = Ui.text({
+		FontFace = Ui.TITLE,
+		Size = UDim2.fromScale(0.4, 0.1),
+		Position = UDim2.fromScale(0.5, 0.72),
+		AnchorPoint = Vector2.new(0.5, 1),
+		TextTransparency = 1,
+		stroke = 3,
+		maxText = 70,
+		Parent = gui,
+	})
+end
+
+function Launcher.start()
+	build()
+	RunView.Started:Connect(function()
+		if not nyx then
+			setState("flying")
+		end
+	end)
+	RunView.Ended:Connect(function()
+		autoIn = 0.35
+		if state == "flying" and not nyx then
+			setState("idle")
+		end
+	end)
+	Field.FocusChanged:Connect(function(focus: number)
+		wallButton.setColor(if focus == -1 then Ui.ORANGE else Ui.GRAY)
+	end)
+	Store.on("auto", function(on: boolean)
+		autoButton.setColor(if on then Ui.GREEN else Ui.GRAY)
+	end)
+	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)
+		if handled or Panels.current() then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
+			press()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
+			release()
+		end
+	end)
+	RunService.Heartbeat:Connect(function(dt: number)
+		if state == "charging" then
+			chargeClock += dt
+			power = wave(chargeClock)
+			needle.Position = UDim2.fromScale(power, 0.5)
+		elseif state == "waiting" then
+			-- el servidor no ha contestado (mala conexión o en el estadio): otra vez
+			if os.clock() - waitingSince > 1.2 then
+				setState("idle")
+			end
+		elseif state == "idle" and Store.get("auto") == true and Store.get("fighting") ~= true then
+			autoIn -= dt
+			if autoIn <= 0 and not Panels.current() then
+				autoIn = 0.6
+				fire(Config.Run.autoPower, true)
+			end
+		end
+	end)
+end
+
+return Launcher
