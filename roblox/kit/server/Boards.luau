@@ -1,0 +1,122 @@
+--!strict
+--[[
+	Clasificaciones globales (OrderedDataStore). Las cifras de estos juegos se salen
+	de un entero, así que se guarda su logaritmo: el orden se conserva exacto y se
+	recupera el valor con 6 cifras buenas.
+	El resultado se publica como atributos en ReplicatedStorage y el cliente dibuja
+	los paneles: una sola lectura por servidor sirve a todos.
+]]
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Data = require(script.Parent.Data)
+
+export type Board = { id: string, value: (player: Player, data: any) -> number }
+
+local Boards = {}
+
+local REFRESH = 120
+local TOP = 10
+local SCALE = 1e12
+local names: { [number]: string } = {}
+
+function Boards.encode(value: number): number
+	return math.floor(math.log10(math.max(0, value) + 1) * SCALE)
+end
+
+function Boards.decode(stored: number): number
+	return 10 ^ (stored / SCALE) - 1
+end
+
+local function nameOf(userId: number): string
+	local known = names[userId]
+	if known then
+		return known
+	end
+	local ok, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	if ok and type(name) == "string" then
+		names[userId] = name
+		return name
+	end
+	return "???"
+end
+
+local function refresh(board: Board, store: OrderedDataStore, folder: Folder)
+	for _, player in Data.players() do
+		local data = Data.get(player)
+		if data then
+			local encoded = Boards.encode(board.value(player, data))
+			if encoded > 0 then
+				pcall(function()
+					store:SetAsync(tostring(player.UserId), encoded)
+				end)
+			end
+		end
+	end
+	local ok, pages = pcall(function()
+		return store:GetSortedAsync(false, TOP)
+	end)
+	if not ok then
+		return
+	end
+	local rows: { { any } } = {}
+	for _, entry in pages:GetCurrentPage() do
+		local userId = tonumber(entry.key)
+		if userId then
+			table.insert(rows, { nameOf(userId), Boards.decode(entry.value), userId })
+		end
+	end
+	folder:SetAttribute(board.id, HttpService:JSONEncode(rows))
+end
+
+function Boards.start(boards: { Board }, version: string)
+	local folder = Instance.new("Folder")
+	folder.Name = "Boards"
+	folder.Parent = ReplicatedStorage
+	if RunService:IsStudio() then
+		-- en Studio, con los jugadores presentes basta para ver el panel vivo
+		task.spawn(function()
+			while true do
+				for _, board in boards do
+					local rows: { { any } } = {}
+					for _, player in Data.players() do
+						local data = Data.get(player)
+						if data then
+							table.insert(rows, { player.Name, board.value(player, data), player.UserId })
+						end
+					end
+					table.sort(rows, function(a, b)
+						return a[2] > b[2]
+					end)
+					folder:SetAttribute(board.id, HttpService:JSONEncode(rows))
+				end
+				task.wait(10)
+			end
+		end)
+		return
+	end
+	for index, board in boards do
+		task.spawn(function()
+			local ok, store = pcall(function()
+				return DataStoreService:GetOrderedDataStore(`Top_{board.id}_{version}`)
+			end)
+			if not ok then
+				return
+			end
+			-- escalonadas para no gastar el presupuesto de golpe
+			task.wait(5 + index * 7)
+			while true do
+				refresh(board, store, folder)
+				task.wait(REFRESH)
+			end
+		end)
+	end
+end
+
+return Boards

@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: CompeyDev/setup-rokit@v0.1.2
+      - name: Formato
+        run: stylua --check src
+      - name: Lint
+        run: selene src
+      - name: Compila
+        run: rojo build default.project.json --output build/ci.rbxl

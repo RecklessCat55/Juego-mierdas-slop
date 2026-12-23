@@ -1,0 +1,9 @@
+std = "roblox"
+exclude = ["src/server/Kit/Vendor/**"]
+
+[rules]
+global_usage = "deny"
+unused_variable = "warn"
+shadowing = "warn"
+# Los menús construyen tablas mixtas de propiedades + hijos a propósito.
+mixed_table = "allow"
