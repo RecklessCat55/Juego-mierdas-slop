@@ -48,8 +48,18 @@ type Body = {
 local NyxView = {}
 
 local BANDS = { "soft", "medium", "hard" }
-local SCALE = 1.35
+local SCALE = 1.8
 local BOSS_SCALE = 3.4
+local OWN_RING: Make.Piece = {
+	s = "cyl",
+	z = Vector3.new(0.12, 4.6, 4.6),
+	p = Vector3.new(0, 0.1, 0),
+	r = Vector3.new(0, 0, 90),
+	c = Ui.YELLOW,
+	m = Enum.Material.Neon,
+	t = 0.35,
+	shadow = false,
+}
 
 local folder: Folder
 local plots: Instance
@@ -85,7 +95,13 @@ local function bodyOf(key: number, x: number, z: number): Body
 			top = Store.get("top") or top
 		end
 	end
-	local model, root = Make.rig("Bowl" .. key, TopArt.pieces(top), if key == 0 then BOSS_SCALE else SCALE)
+	local pieces = TopArt.pieces(top)
+	if key == Store.get("plot") then
+		-- aro amarillo: «ésta es la tuya»
+		pieces = table.clone(pieces)
+		table.insert(pieces, OWN_RING)
+	end
+	local model, root = Make.rig("Bowl" .. key, pieces, if key == 0 then BOSS_SCALE else SCALE)
 	model.Parent = folder
 	local fresh: Body = {
 		model = model,
@@ -310,14 +326,15 @@ local function build()
 	gui.Enabled = false
 	bar = Ui.bar({
 		parent = gui,
-		size = UDim2.fromScale(0.44, 0.085),
-		position = UDim2.fromScale(0.5, 0.02),
+		-- a la derecha de las gemas y a la izquierda de los botones redondos
+		size = UDim2.fromScale(0.36, 0.085),
+		position = UDim2.fromScale(0.58, 0.02),
 		anchor = Vector2.new(0.5, 0),
 		color = Ui.RED,
 	})
 	clockText = Ui.text({
 		Size = UDim2.fromScale(0.1, 0.06),
-		Position = UDim2.fromScale(0.5, 0.115),
+		Position = UDim2.fromScale(0.58, 0.115),
 		AnchorPoint = Vector2.new(0.5, 0),
 		maxText = 30,
 		Parent = gui,
