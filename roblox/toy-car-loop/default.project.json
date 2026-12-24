@@ -1,0 +1,51 @@
+{
+  "name": "Toy Car Loop",
+  "globIgnorePaths": ["**/*.spec.luau"],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "$properties": {
+        "CameraMaxZoomDistance": 90,
+        "CharacterWalkSpeed": 30,
+        "CharacterUseJumpPower": false,
+        "CharacterJumpHeight": 10,
+        "EnableMouseLockOption": false
+      },
+      "StarterPlayerScripts": { "Client": { "$path": "src/client" } }
+    },
+    "StarterGui": {
+      "$properties": { "ScreenOrientation": "LandscapeSensor", "ShowDevelopmentGui": false }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false,
+        "SignalBehavior": "Deferred",
+        "FallenPartsDestroyHeight": -200,
+        "Gravity": 150,
+        "GlobalWind": [0, 0, 0]
+      }
+    },
+    "Players": {
+      "$properties": { "CharacterAutoLoads": true, "RespawnTime": 1 }
+    },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [0.52, 0.48, 0.5],
+        "OutdoorAmbient": [0.66, 0.62, 0.66],
+        "Brightness": 2.3,
+        "ClockTime": 13.4,
+        "GeographicLatitude": 24,
+        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentSpecularScale": 0.4,
+        "ExposureCompensation": 0.05,
+        "ShadowSoftness": 0.35,
+        "GlobalShadows": true,
+        "Technology": "ShadowMap"
+      }
+    },
+    "SoundService": { "$properties": { "RespectFilteringEnabled": true } },
+    "TextChatService": { "$properties": { "ChatVersion": "TextChatService" } }
+  }
+}

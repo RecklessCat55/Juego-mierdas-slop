@@ -1,0 +1,102 @@
+{
+	"nombre": "Spin Tops For Animals 🌀🐶",
+	"descripcion": {
+		"en-us": [
+			"Launch spinning tops into a field full of animals, make them dizzy and take them home! Every dizzy animal in your pen earns you cash, even while you are away.",
+			"",
+			"🌀 Stop the needle in the green for a PERFECT launch and chain combos",
+			"🐶 Find 54 animals in 12 zones, from the Meadow to The Void",
+			"🌈 Watch the sky: the weather can turn animals Golden, Frozen, Candy, Rainbow or Shadow",
+			"🧱 Break the walls to open new zones, and unlock tops with new tricks",
+			"👑 Every 10 minutes Nyx and her giant top take over the stadium. Beat her together with the whole server!",
+			"🔁 Rebirth and start over, but stronger",
+			"",
+			"Up to 8 players per server, and playing with friends earns extra cash. Play on computer, phone and tablet, in English, Spanish and Portuguese. The shop is optional and nothing in it is random.",
+			"",
+			"Made by RecklessCat55"
+		],
+		"es-es": [
+			"¡Lanza peonzas a un campo lleno de animales, maréalos y llévatelos a casa! Cada animal mareado de tu corral te da dinero, incluso cuando no estás.",
+			"",
+			"🌀 Para la aguja en lo verde para clavar un lanzamiento PERFECTO y encadena combos",
+			"🐶 Descubre 54 animales en 12 zonas, de la Pradera a El Vacío",
+			"🌈 Mira el cielo: según el tiempo, los animales salen de Oro, de Hielo, de Caramelo, Arcoíris o de Sombra",
+			"🧱 Rompe los muros para abrir zonas y consigue peonzas con trucos nuevos",
+			"👑 Cada 10 minutos, Nyx y su peonza gigante toman el estadio. ¡Vencedla entre todo el servidor!",
+			"🔁 Renace y empieza otra vez, pero más fuerte",
+			"",
+			"Hasta 8 jugadores por servidor, y con amigos ganas más dinero. En ordenador, móvil y tableta, en español, inglés y portugués. La tienda es opcional y no vende nada al azar.",
+			"",
+			"Creado por RecklessCat55"
+		],
+		"pt-br": [
+			"Lance piões em um campo cheio de animais, deixe todos tontos e leve para casa! Cada animal tonto do seu curral rende dinheiro, até quando você não está.",
+			"",
+			"🌀 Pare a agulha no verde para um lançamento PERFEITO e encadeie combos",
+			"🐶 Descubra 54 animais em 12 zonas, da Campina até O Vazio",
+			"🌈 Olhe o céu: conforme o tempo, os animais ficam de Ouro, de Gelo, de Doce, Arco-íris ou das Sombras",
+			"🧱 Quebre os muros para abrir zonas e consiga piões com truques novos",
+			"👑 A cada 10 minutos, a Nyx e seu pião gigante tomam o estádio. Vença com o servidor inteiro!",
+			"🔁 Renasça e comece de novo, mas mais forte",
+			"",
+			"Até 8 jogadores por servidor, e com amigos você ganha mais dinheiro. No computador, celular e tablet, em português, inglês e espanhol. A loja é opcional e não vende nada aleatório.",
+			"",
+			"Criado por RecklessCat55"
+		]
+	},
+	"parrafo_es": "🇪🇸 También en español: lanza peonzas, marea animales y llena tu corral. Hasta 8 jugadores por servidor.",
+	"nombre_traducido": {
+		"es-es": "Spin Tops For Animals 🌀🐶",
+		"pt-br": "Spin Tops For Animals 🌀🐶"
+	},
+	"jugadores_maximos": 8,
+	"dispositivos": {
+		"ordenador": true,
+		"movil": true,
+		"tableta": true,
+		"consola": false,
+		"realidad_virtual": false
+	},
+	"servidor_privado_robux": 0,
+	"genero": {
+		"genero": "Simulation",
+		"subgenero": "Incremental Simulator"
+	},
+	"icono": "marketing/icono.png",
+	"miniaturas": [
+		{
+			"fichero": "marketing/miniatura-1.png",
+			"texto": "A spinning top knocking dizzy animals around the field"
+		},
+		{
+			"fichero": "marketing/miniatura-2.png",
+			"texto": "The whole server fighting the giant top of Nyx"
+		},
+		{
+			"fichero": "marketing/miniatura-3.png",
+			"texto": "A pen full of golden, frozen and candy animals"
+		}
+	],
+	"audio": {
+		"sfx": {
+			"fichero": "audio/efectos.ogg",
+			"titulo": "Spin Tops For Animals Sound Effects"
+		},
+		"music": {
+			"fichero": "audio/musica.ogg",
+			"titulo": "Spin Tops For Animals Theme"
+		},
+		"nyx": {
+			"fichero": "audio/nyx.ogg",
+			"titulo": "Spin Tops For Animals Nyx Battle"
+		}
+	},
+	"tienda": {
+		"textos": {
+			"prod_ad_x2": "x2 Cash 10 min",
+			"prod_ad_x2_d": "Double cash for 10 minutes"
+		},
+		"iconos": "marketing/tienda"
+	},
+	"ids": {}
+}

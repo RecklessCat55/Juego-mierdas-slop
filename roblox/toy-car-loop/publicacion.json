@@ -1,0 +1,102 @@
+{
+	"nombre": "Toy Car Loop 🏎️",
+	"descripcion": {
+		"en-us": [
+			"Build a toy car track inside a giant bedroom! Your cars drive laps on their own and cross gates like +5 and ×2, and the ORDER of the gates changes how much every lap pays.",
+			"",
+			"🚪 First + and then ×, or the other way round? Move your gates and discover combos",
+			"🔥 Hold the turbo and let go in the green for a PERFECT bonus",
+			"🚗 Collect 36 toy cars: a duck, a pizza, a shark, even a toilet. Buy them as the parade rolls by, and look out for giant, golden and candy ones",
+			"➰ 6 tracks with loops and corkscrews: a new one with each rebirth",
+			"🏁 Every 10 minutes, race Nyx around the room. Grab boosts and dodge the oil!",
+			"💤 Your track keeps earning while you are away",
+			"",
+			"Up to 6 players per server, and playing with friends earns extra cash. Play on computer, phone and tablet, in English, Spanish and Portuguese. The shop is optional and nothing in it is random.",
+			"",
+			"Made by RecklessCat55"
+		],
+		"es-es": [
+			"¡Monta una pista de coches de juguete en un dormitorio gigante! Los coches dan vueltas solos y cruzan puertas como +5 y ×2, y el ORDEN de las puertas cambia lo que paga cada vuelta.",
+			"",
+			"🚪 ¿Primero + y luego ×, o al revés? Cambia las puertas de sitio y descubre combinaciones",
+			"🔥 Mantén el turbo y suéltalo en lo verde para llevarte un premio PERFECTO",
+			"🚗 Colecciona 36 coches: un pato, una pizza, un tiburón… ¡y hasta un váter! Cómpralos en el desfile y busca los gigantes, los de oro y los de caramelo",
+			"➰ 6 circuitos con rizos y sacacorchos: uno nuevo con cada renacer",
+			"🏁 Cada 10 minutos, corre contra Nyx por toda la habitación. ¡Pilla impulsos y esquiva el aceite!",
+			"💤 Tu pista sigue ganando dinero cuando no estás",
+			"",
+			"Hasta 6 jugadores por servidor, y con amigos ganas más dinero. En ordenador, móvil y tableta, en español, inglés y portugués. La tienda es opcional y no vende nada al azar.",
+			"",
+			"Creado por RecklessCat55"
+		],
+		"pt-br": [
+			"Monte uma pista de carrinhos de brinquedo em um quarto gigante! Os carros dão voltas sozinhos e passam por portões como +5 e ×2, e a ORDEM dos portões muda quanto cada volta paga.",
+			"",
+			"🚪 Primeiro + e depois ×, ou o contrário? Mude os portões de lugar e descubra combinações",
+			"🔥 Segure o turbo e solte no verde para ganhar um bônus PERFEITO",
+			"🚗 Colecione 36 carros: um pato, uma pizza, um tubarão… e até uma privada! Compre no desfile e procure os gigantes, os de ouro e os de doce",
+			"➰ 6 circuitos com loopings e saca-rolhas: um novo a cada renascimento",
+			"🏁 A cada 10 minutos, corra contra a Nyx pelo quarto inteiro. Pegue impulsos e desvie do óleo!",
+			"💤 Sua pista continua rendendo quando você não está",
+			"",
+			"Até 6 jogadores por servidor, e com amigos você ganha mais dinheiro. No computador, celular e tablet, em português, inglês e espanhol. A loja é opcional e não vende nada aleatório.",
+			"",
+			"Criado por RecklessCat55"
+		]
+	},
+	"parrafo_es": "🇪🇸 También en español: monta tu pista, ordena las puertas y corre contra Nyx.",
+	"nombre_traducido": {
+		"es-es": "Toy Car Loop 🏎️",
+		"pt-br": "Toy Car Loop 🏎️"
+	},
+	"jugadores_maximos": 6,
+	"dispositivos": {
+		"ordenador": true,
+		"movil": true,
+		"tableta": true,
+		"consola": false,
+		"realidad_virtual": false
+	},
+	"servidor_privado_robux": 0,
+	"genero": {
+		"genero": "Simulation",
+		"subgenero": "Incremental Simulator"
+	},
+	"icono": "marketing/icono.png",
+	"miniaturas": [
+		{
+			"fichero": "marketing/miniatura-1.png",
+			"texto": "Toy cars crossing number gates on a track in a giant bedroom"
+		},
+		{
+			"fichero": "marketing/miniatura-2.png",
+			"texto": "A toy car going through a loop at full turbo"
+		},
+		{
+			"fichero": "marketing/miniatura-3.png",
+			"texto": "Players racing the limousine of Nyx around the room"
+		}
+	],
+	"audio": {
+		"sfx": {
+			"fichero": "audio/efectos.ogg",
+			"titulo": "Toy Car Loop Sound Effects"
+		},
+		"music": {
+			"fichero": "audio/musica.ogg",
+			"titulo": "Toy Car Loop Theme"
+		},
+		"nyx": {
+			"fichero": "audio/nyx.ogg",
+			"titulo": "Toy Car Loop Nyx Battle"
+		}
+	},
+	"tienda": {
+		"textos": {
+			"prod_ad_x2": "x2 Cash 10 min",
+			"prod_ad_x2_d": "Double cash for 10 minutes"
+		},
+		"iconos": "marketing/tienda"
+	},
+	"ids": {}
+}

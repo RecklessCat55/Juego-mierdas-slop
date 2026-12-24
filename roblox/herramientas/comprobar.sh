@@ -5,11 +5,11 @@ set -u
 cd "$(dirname "$0")/../$1" || exit 2
 types="${RBX_TYPES:-/opt/rbxtools/types2.d.luau}"
 map="$(mktemp --suffix=.json)"; out="$(mktemp -d)"
-std=0
-[ -f roblox.yml ] || { python3 ../herramientas/selene-std.py roblox.yml; std=1; }
+# (roblox.yml está en .gitignore: se genera una vez y se queda)
+[ -f roblox.yml ] || { python3 ../herramientas/selene-std.py "$out/std.yml" && mv "$out/std.yml" roblox.yml; }
 # las pruebas (*.spec.luau) no van en el juego compilado, pero sí se analizan
-todo=".todo.project.json"; grep -v globIgnorePaths default.project.json > "$todo"
-trap 'rm -rf "$map" "$out" "$todo"; [ $std = 1 ] && rm -f roblox.yml' EXIT
+todo=".todo.$$.project.json"; grep -v globIgnorePaths default.project.json > "$todo"
+trap 'rm -rf "$map" "$out" "$todo"' EXIT
 # dos pasadas: la primera puede dejar líneas que la segunda todavía junta
 [ "${2:-}" = "--arregla" ] && { stylua src; stylua src; }
 rojo sourcemap "$todo" -o "$map" >/dev/null || exit 1

@@ -1,0 +1,180 @@
+--!strict
+--[[
+	Los circuitos: uno nuevo con cada renacer. Son listas de puntos vistas desde
+	arriba (x = a lo ancho, z = hacia el fondo, y = altura); Util/TrackPath las
+	convierte en una curva suave. El primer punto es la meta y se sale hacia +x.
+
+	`loop` y `roll` sustituyen el tramo hasta el punto siguiente por un rizo o un
+	sacacorchos: sólo dan premio si se pasa a la velocidad que piden.
+]]
+
+export type Stunt = {
+	--- km/h que hacen falta y lo que multiplica la vuelta si se llega
+	need: number,
+	bonus: number,
+	--- radio
+	r: number,
+}
+export type Node = { x: number, z: number, y: number?, loop: Stunt?, roll: Stunt? }
+export type Track = {
+	id: string,
+	icon: string,
+	--- color del asfalto de juguete, de los bordillos y de la alfombra
+	road: string,
+	rail: string,
+	rug: string,
+	nodes: { Node },
+}
+
+local Tracks: { Track } = {
+	{
+		id = "oval",
+		icon = "🥚",
+		road = "FF7A2F",
+		rail = "FFD23B",
+		rug = "7FD6FF",
+		nodes = {
+			{ x = 0, z = -26 },
+			{ x = 21, z = -26 },
+			{ x = 37, z = -14 },
+			{ x = 40, z = 6 },
+			{ x = 30, z = 27, y = 3 },
+			{ x = 11, z = 35, y = 8 },
+			{ x = -11, z = 35, y = 8 },
+			{ x = -30, z = 27, y = 3 },
+			{ x = -40, z = 6 },
+			{ x = -37, z = -14 },
+			{ x = -21, z = -26 },
+		},
+	},
+	{
+		id = "eight",
+		icon = "🥨",
+		road = "38A2FF",
+		rail = "FFFFFF",
+		rug = "FFB86B",
+		nodes = {
+			{ x = 0, z = -26 },
+			{ x = 23, z = -26 },
+			{ x = 38, z = -15 },
+			{ x = 30, z = -1 },
+			{ x = 0, z = 8 },
+			{ x = -29, z = 16 },
+			{ x = -38, z = 28 },
+			{ x = -22, z = 38, y = 1 },
+			{ x = 2, z = 38, y = 5 },
+			{ x = 24, z = 38, y = 10 },
+			{ x = 39, z = 28, y = 12 },
+			{ x = 29, z = 15, y = 12 },
+			{ x = 0, z = 6, y = 12 },
+			{ x = -27, z = -2, y = 8 },
+			{ x = -39, z = -13, y = 3 },
+			{ x = -24, z = -26 },
+		},
+	},
+	{
+		id = "loop",
+		icon = "➰",
+		road = "8A5CFF",
+		rail = "FFE14C",
+		rug = "8EE6A8",
+		nodes = {
+			{ x = 0, z = -26 },
+			{ x = 21, z = -26 },
+			{ x = 38, z = -15 },
+			{ x = 40, z = 8 },
+			{ x = 37, z = 28 },
+			{ x = 24, z = 38 },
+			{ x = 7, z = 38, loop = { need = 120, bonus = 1.3, r = 11.5 } },
+			{ x = 7, z = 26 },
+			{ x = -12, z = 26 },
+			{ x = -32, z = 21 },
+			{ x = -40, z = 3 },
+			{ x = -37, z = -15 },
+			{ x = -21, z = -26 },
+		},
+	},
+	{
+		id = "corkscrew",
+		icon = "🌀",
+		road = "FF5A7A",
+		rail = "7DF0D8",
+		rug = "FFD98A",
+		nodes = {
+			{ x = 0, z = -26 },
+			{ x = 22, z = -26 },
+			{ x = 39, z = -17 },
+			{ x = 33, z = 2, y = 3 },
+			{ x = 40, z = 21, y = 5 },
+			{ x = 27, z = 36, y = 5 },
+			{ x = 21, z = 36, y = 5, roll = { need = 160, bonus = 1.4, r = 7 } },
+			{ x = -21, z = 36, y = 5 },
+			{ x = -28, z = 36, y = 5 },
+			{ x = -40, z = 23, y = 4 },
+			{ x = -29, z = 5, y = 2 },
+			{ x = -39, z = -14 },
+			{ x = -23, z = -26 },
+		},
+	},
+	{
+		id = "pretzel",
+		icon = "🎢",
+		road = "20C997",
+		rail = "FF9F2E",
+		rug = "D9B3FF",
+		nodes = {
+			{ x = 0, z = -26 },
+			{ x = 24, z = -26 },
+			{ x = 39, z = -15 },
+			{ x = 30, z = -2, y = 0 },
+			{ x = 2, z = 5 },
+			{ x = -27, z = 12 },
+			{ x = -39, z = 25 },
+			{ x = -26, z = 38, y = 1 },
+			{ x = -10, z = 38, y = 2, loop = { need = 150, bonus = 1.35, r = 11 } },
+			{ x = -10, z = 26.5, y = 2 },
+			{ x = 8, z = 26.5, y = 5 },
+			{ x = 27, z = 33, y = 9 },
+			{ x = 40, z = 22, y = 12 },
+			{ x = 27, z = 10, y = 13 },
+			{ x = -2, z = 2, y = 13 },
+			{ x = -29, z = -5, y = 8 },
+			{ x = -39, z = -15, y = 3 },
+			{ x = -24, z = -26 },
+		},
+	},
+	{
+		id = "grand",
+		icon = "🏆",
+		road = "33264F",
+		rail = "FFD23B",
+		rug = "FF9EC4",
+		nodes = {
+			{ x = 0, z = -26 },
+			{ x = 12, z = -26 },
+			{ x = 26, z = -26, y = 1 },
+			{ x = 40, z = -14, y = 4 },
+			{ x = 40, z = 12, y = 9 },
+			{ x = 32, z = 30, y = 12 },
+			{ x = 22, z = 38, y = 12 },
+			{ x = 17, z = 38, y = 12, roll = { need = 190, bonus = 1.4, r = 6.5 } },
+			{ x = -21, z = 38, y = 12 },
+			{ x = -28, z = 37, y = 11 },
+			{ x = -40, z = 24, y = 7 },
+			{ x = -30, z = 11, y = 2 },
+			{ x = -20, z = 9 },
+			{ x = -8, z = 9, loop = { need = 220, bonus = 1.45, r = 12 } },
+			{ x = -8, z = 21 },
+			{ x = 6, z = 21 },
+			{ x = 21, z = 14 },
+			{ x = 18, z = -5 },
+			{ x = 0, z = -9 },
+			{ x = -24, z = -6 },
+			{ x = -39, z = -14 },
+			{ x = -26, z = -26 },
+			{ x = -12, z = -26 },
+		},
+	},
+}
+
+return Tracks
