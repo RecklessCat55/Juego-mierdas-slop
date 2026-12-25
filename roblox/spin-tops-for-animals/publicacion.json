@@ -111,6 +111,38 @@
 				"huella": "d07f070a179c24e2",
 				"estado": "Reviewing"
 			}
-		}
+		},
+		"subido": {
+			"version": "2",
+			"huella": "42a3459fa8ed1187"
+		},
+		"imagenes": {
+			"marketing/icono.png": {
+				"id": 74660688184322,
+				"huella": "1e84b6ff8f236230",
+				"estado": "Reviewing"
+			},
+			"marketing/miniatura-1.png": {
+				"id": 106617851964784,
+				"huella": "7724e2189219a295",
+				"estado": "Reviewing"
+			},
+			"marketing/miniatura-2.png": {
+				"id": 98605934402804,
+				"huella": "1169e93e393a6d2f",
+				"estado": "Reviewing"
+			},
+			"marketing/miniatura-3.png": {
+				"id": 83459233932763,
+				"huella": "2ec9744faab57b59",
+				"estado": "Reviewing"
+			},
+			"marketing/miniatura-4.png": {
+				"id": 87097412083574,
+				"huella": "344d05337eaf2900",
+				"estado": "Reviewing"
+			}
+		},
+		"traducido": "5c936a46dcfbdc60"
 	}
 }
