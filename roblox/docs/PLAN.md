@@ -1,0 +1,31 @@
+# Plan
+
+Opus piensa y revisa, Sonnet programa, Haiku explora. **Sin prisa y gastando poco**: un programador por
+juego a la vez, y cada fase termina con una versión que se puede probar.
+
+## Peonzas (Spin Tops For Animals) — `docs/PARTIDA.md`
+
+| Fase | Qué trae | Estado |
+|---|---|---|
+| 1 | Conducir la peonza, placajes, golpes de verdad, letras y sonidos, música, botón «TODO» (§1-8, 11) | en marcha |
+| 2 | Apuntar, racha, especial de cada peonza, copiloto, último tirón (§12) | diseñada |
+| 3 | Doce mundos distintos con portal (§13) | diseñada |
+| 4 | PvP y Coliseo (§14) | diseñada |
+| 5 | Rondas con cartas y jefe, momentos de zona (§9-10) | diseñada |
+
+## Coches (Toy Car Loop) — `docs/COCHES.md`, `docs/CARRERAS.md`
+
+| Fase | Qué trae | Estado |
+|---|---|---|
+| 1 | Repaso de luz, cámara y menús; botón «TODO»; base y 9 coches de muestra | en marcha |
+| 2 | Los otros 27 coches y los arreglos de la auditoría | esperando la muestra |
+| 3 | Carreras conducidas con el coche que elijas | diseñada |
+| 4 | Más circuitos de carreras | por diseñar |
+
+## Reglas para gastar poco
+
+- El encargo lleva el diseño hecho y los ficheros exactos: quien programa no explora ni decide.
+- Ficheros con un solo dueño. Nadie empieza algo que dependa de un trabajo a medias.
+- Pruebas del trozo tocado mientras se trabaja; la batería completa, una vez al cerrar la fase.
+- Fotos: sólo las que alguien vaya a mirar. Informes de 15 líneas como mucho.
+- Al cerrar cada fase: revisar, `todo.sh`, guardar y subir, reconstruir los `.rbxl` y avisar.

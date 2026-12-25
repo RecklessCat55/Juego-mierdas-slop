@@ -277,3 +277,86 @@ ingresos). Se anuncian con 3 s de aviso.
 - **Música conocida que pegue con cada juego**, del acuerdo de Monstercat con Roblox: «Crab Rave»
   en el campo, «EPIC» contra Nyx y los jefes, «PLAY» en Toy Car Loop. Si una no carga, suena la
   siguiente de su lista.
+
+## 12. Tirar la peonza (fase 2)
+
+Pedido: «que tuviese más mecánicas el hecho de tirar la peonza» y «que pudieses apuntar tú». El
+corral sigue siendo el farmeo AFK; aquí es donde se juega.
+
+1. **Apuntar.** Un solo gesto: mantener y arrastrar mueve la flecha del suelo (rumbo ±45° y sitio de
+   salida); la aguja de fuerza va y viene mientras tanto; al soltar, sale. Teclado: mantener E y girar
+   con A/D. El remoto pasa a `Launch(fuerza, rumbo, salida)`, todo acotado también en el servidor.
+2. **Racha de perfectos.** Tres seguidos: **LANZAMIENTO DE ORO** (peonza ×1,4 y +50 % de fuerza).
+3. **Especial de cada peonza.** Un botón que se llena con 8 de combo:
+
+| Peonza | Especial |
+|---|---|
+| wood | Remolino: 1 s golpeando todo a 10 studs |
+| rubber | Superbote: salta y aplasta 16 studs |
+| saw | Sierra: 2 s atravesando sin frenar |
+| hammer | Martillazo: el golpe siguiente ×6, y tiembla el suelo |
+| magnet | Imantar: junta delante a todos los que haya a 40 studs |
+| drill | Topo: va bajo tierra y sale 30 studs después reventando caparazones |
+| comet | Cometa: embestida gratis hasta el fondo, dejando fuego |
+| storm | Tormenta: seis rayos a los más cercanos |
+| twin | Gemelas: 5 s con dos peonzas más a los lados |
+| gravity | Agujero: 2 s tragando y dañando lo que hay delante |
+| phoenix | Renacer: +40 % de giro y una ola de llamas |
+| star | Lluvia de estrellas: ocho, delante |
+| crown | Decreto: 4 s en que todo paga ×3 |
+| lanegra | Zarpazo: tres garras a lo ancho del campo |
+
+4. **Copiloto.** Se elige una mascota del corral para que vaya montada en la peonza. Sigue ganando dinero
+   en el corral. Ayuda según su rasgo: `dodge` +1 embestida, `shell` ni el barro ni los pinchos la
+   frenan, `bouncy` saltos dobles, `boom` cada 5 vencidos explota uno, `heavy` empuja +40 %, sin rasgo
+   +15 % de dinero. Un poco más cuanto más rara.
+5. **Último tirón.** Al acabarse el giro se cierra un aro en 0,9 s: pulsar a tiempo devuelve un 30 %. Una
+   vez por tirada. El automático no lo hace.
+
+Se abren de una en una, para no marear: apuntar y girar desde la primera; embestida, a la 3.ª tirada;
+último tirón, a la 6.ª; especial, con la segunda peonza; copiloto, con 5 mascotas; PvP, en el mundo 3.
+
+## 13. Mundos con portal (fase 3)
+
+Pedido: «que no sea todo uniforme, que sean mundos con un portal». Hoy son doce rectángulos iguales de
+120 × 130 en fila. Pasan a ser doce islas separadas, cada una con su forma, su cielo y **su regla**.
+
+- En la plaza, un arco por mundo: encendido si está abierto, y con cuánta gente hay dentro.
+- Al fondo de cada mundo, en vez de muro, un **portal sellado** (misma vida y misma lógica). Se rompe a
+  placajes. Si ya está abierto, la peonza **lo cruza sin parar** y sigue en el mundo siguiente.
+- La simulación no se entera: sigue con `x` y una `z` continua. Sólo `Layout.place(zona, x, z)` sabe en qué
+  isla cae cada cosa; nadie más convierte coordenadas. El cliente construye sólo el mundo donde está y
+  prepara el siguiente, así que además va más ligero.
+- Las reglas son datos (`shared/Worlds.luau`) hechos con seis piezas: `posts` (obstáculos redondos que
+  desvían), `wind` (empujón lateral), `grip` (cuánto se gira), `vents` (chorros a su hora), `belt` (suelo
+  que arrastra) y `gravity` (saltos). Todo sale del reloj y la semilla: igual para todos.
+
+| Mundo | Forma | Su regla |
+|---|---|---|
+| Pradera | ancha y limpia | balas de paja que se empujan |
+| Bosque | camino con curvas | árboles: eslalon |
+| Playa | media luna | una ola cruza cada 6 s y empuja de lado |
+| Desierto | dunas | tornado que se mueve y arenas movedizas |
+| Jungla | dos orillas | río con corriente y rampas de tronco |
+| Sabana | enorme | estampidas a menudo |
+| Tierra Helada | cuesta abajo | resbala: más deprisa y gira menos |
+| Pantano | islotes | géiseres que lanzan por los aires |
+| Caramelo | circuito de tarta | paredes y setas de gelatina que aceleran |
+| Volcán | grieta central | la lava quema giro; caen rocas con aviso |
+| Espacio | pasarelas | poca gravedad: saltos enormes, meteoritos |
+| Vacío | trozos sueltos | portales dentro del campo que cambian de carril |
+
+## 14. PvP (fase 4)
+
+Pedido: «que pudieses dañar a otras gentes si te activas el PvP».
+
+- **Apagado de serie.** Botón ⚔️ desde el mundo 3. Encendido, la peonza lleva aro rojo; sólo choca con quien
+  también lo lleve, en el mismo mundo. No se cambia a mitad de tirada.
+- **Choque de peonzas:** quien va embistiendo gana el golpe: quita giro y desvía al otro. Si embisten los
+  dos, manda quien pulsó más cerca del contacto. El daño es en % de giro y las mejoras cuentan como
+  mucho un ±20 %: gana quien conduce mejor, no quien lleva más horas.
+- **Qué se gana:** un 25 % del botín de esa tirada de quien pierde. Nunca se pierde dinero guardado, animales
+  ni gemas. Tras caer, 10 s de escudo.
+- **Coliseo:** portal propio en la plaza. Hasta 8 peonzas en un cuenco, girando en redondo, con fuerzas
+  igualadas y bots para rellenar. Gana la última que gira. Reutiliza el estadio de Nyx.
+- Lo decide todo el servidor. Clasificación semanal de placajes.
