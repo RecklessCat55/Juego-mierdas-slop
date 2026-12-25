@@ -88,7 +88,7 @@ function CarArt.pieces(id: string, mutation: number, light: boolean?): { Piece }
 		local paint = if finish.color then repaint(model.paint, finish) else model.paint
 		local rarity = ((Cars.indexOf[id] or 1) - 1) // 6 + 1
 		-- del Mítico en adelante las llantas brillan
-		local all = P.join(paint, model.trim, P.wheels(model, rarity >= 5, light == true))
+		local all = P.join(paint, model.trim, P.wheels(model, rarity >= 5))
 		local list: { Piece } = {}
 		for _, piece in all do
 			if not (light and piece.d) then

@@ -13,6 +13,12 @@ Layout.PEN_COLUMNS = 5
 --- parcelas de otros jugadores: sólo se dibujan sus mejores animales
 Layout.OTHERS_SHOWN = 8
 
+--- Único paso de las coordenadas de la simulación (x, z de una zona) al mundo.
+--- (Cuando cada zona sea una isla, sólo cambia esto.)
+function Layout.place(_zone: number, x: number, z: number): Vector3
+	return Vector3.new(x, 0, z)
+end
+
 function Layout.plotCenter(index: number): Vector3
 	return Vector3.new((index - (W.plots + 1) / 2) * W.plotWidth, 0, W.plotDepth / 2)
 end

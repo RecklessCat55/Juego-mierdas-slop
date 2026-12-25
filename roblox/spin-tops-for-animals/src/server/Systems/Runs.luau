@@ -1,10 +1,11 @@
 --!strict
 --[[
-	Lanzamientos en vivo. El cliente sólo dice «lanzo con esta fuerza y apuntando a
-	esto» y, durante la tirada, «embiste hacia aquí». El servidor calcula todas las
-	tiradas a 10 Hz un poco por delante de lo que se ve (RunSim), difunde lo nuevo
-	en un solo envío y paga cada cosa cuando la peonza SE VE llegar (Due). Si el
-	jugador se va, relanza o renace a mitad, la tirada se termina de golpe y se paga.
+	Lanzamientos en vivo. El cliente sólo dice «lanzo con esta fuerza» y, durante la
+	tirada, por dónde gira y adónde embiste. El servidor calcula todas las tiradas
+	con Config.Run.lag de retraso (para que cada volante caiga en su paso), difunde
+	lo nuevo 10 veces por segundo en un solo envío y paga cada cosa cuando toca
+	(Due). Si el jugador se va, relanza o renace a mitad, la tirada se termina de
+	golpe y se paga.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +14,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
+local Layout = require(Shared.Util.Layout)
 local Net = require(Shared.Kit.Net)
 local Pickups = require(Shared.Util.Pickups)
 local Rng = require(Shared.Kit.Rng)
@@ -55,9 +57,9 @@ type Live = {
 
 local live: { [Player]: Live } = {}
 --- recargas cogidas por cada persona (clave → turno), aunque salga y vuelva
-local taken: { [number]: { [number]: number } } = {}
+local taken: { [number]: { [number]: number? } } = {}
 local batch: { { any } } = {}
-local rng = Rng.new(os.time() * 31 + math.random(1, 1e6))
+local seeds = Rng.new(os.time() * 31 + math.random(1, 1e6))
 
 local function catch(player: Player, animal: Types.Animal, combo: number)
 	local species = Species.list[animal.species]
@@ -110,7 +112,10 @@ local function digest(run: Live, events: { Types.RunEvent })
 				addDue(run, event.t, function()
 					catch(player, animal, combo)
 				end)
-				Herd.refillAfter(animal.zone, event.t + rng:range(Config.Animals.respawn[1], Config.Animals.respawn[2]))
+				Herd.refillAfter(
+					animal.zone,
+					event.t + seeds:range(Config.Animals.respawn[1], Config.Animals.respawn[2])
+				)
 			end
 		elseif event.kind == KIND.Break then
 			addDue(run, event.t, function()
@@ -134,6 +139,7 @@ local function digest(run: Live, events: { Types.RunEvent })
 			Stats.add(player, "cracks", result.cracks)
 			Stats.add(player, "pickups", result.pickups)
 			Stats.add(player, "strikes", result.strikes)
+			Stats.add(player, "tackles", result.tackles)
 		end)
 	end
 end
@@ -175,6 +181,8 @@ local function settle(player: Player)
 	live[player] = nil
 	if not run.state.done then
 		run.state.wanted = nil
+		table.clear(run.state.wheels)
+		run.state.wheel = nil
 		advance(run, math.huge)
 		-- que los demás lo vean antes de que desaparezca quien lanzaba
 		flush()
@@ -209,7 +217,7 @@ local function worldFor(player: Player, fallen: { [number]: Types.Animal }): Run
 			end
 			local turn = Pickups.turnAt(workspace:GetServerTimeNow())
 			for old, when in mine do
-				if when < turn - 1 then
+				if when and when < turn - 1 then
 					mine[old] = nil
 				end
 			end
@@ -242,11 +250,21 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local startX = 0
 	if root and root:IsA("BasePart") then
-		startX = math.clamp(root.Position.X, -42, 42)
+		startX = math.clamp(root.Position.X - Layout.place(data.start, 0, 0).X, -42, 42)
 	end
 	local mult, perfect = RunSim.launchMult(power)
 	local startedAt = workspace:GetServerTimeNow()
 	local fallen: { [number]: Types.Animal } = {}
+	local seed = math.floor(seeds:range(1, 2 ^ 31))
+	-- lo que la vista de quien conduce necesita para calcular lo mismo
+	local sim = {
+		stats = stats,
+		launch = mult,
+		unlocked = data.zone,
+		wallHp = data.wall,
+		focus = focus,
+		mods = mods,
+	}
 	local state = RunSim.begin({
 		stats = stats,
 		mods = mods,
@@ -260,27 +278,51 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 		wallHp = data.wall,
 		wallHpOf = Economy.wallHp,
 		focus = focus,
-		rng = rng,
+		rng = Rng.new(seed),
 	})
 	local run: Live = { player = player, state = state, clock = clock, dues = {}, fallen = fallen, closed = false }
 	live[player] = run
-	RunSim.step(state, Config.Run.ahead)
 	local events = RunSim.drain(state)
-	digest(run, events)
 
 	Stats.add(player, "launches", 1)
 	if perfect then
 		Stats.add(player, "perfects", 1)
 	end
 	Pub.set(player, "launches", data.stats.launches)
-	Net.sendAll("Run", player.UserId, data.top, startedAt, data.start, state.x, perfect, Timeline.encode(events))
+	local first = Timeline.encode(events)
+	Net.sendAll("Run", player.UserId, data.top, startedAt, data.start, state.x, perfect, first, seed, sim)
 	return true
 end
 
---- Pide una embestida en la tirada en curso.
-function Runs.dash(player: Player, x: number, z: number): boolean
+--- La tirada en curso, si el paso que pide el cliente es creíble: ni viejo ni del
+--- futuro. Lo que llega algo tarde entra en el siguiente paso.
+local function reachable(player: Player, step: number?): Live?
 	local run = live[player]
-	return run ~= nil and RunSim.dash(run.state, x, z)
+	if not run or run.state.done or Nyx.isFighting(player) then
+		return nil
+	end
+	if step then
+		local elapsed = os.clock() - run.clock
+		local t = step * RunSim.STEP
+		if t > elapsed + 0.5 or t < elapsed - 2 * Config.Run.lag then
+			return nil
+		end
+	end
+	return run
+end
+
+--- Volante de quien conduce (-16…16; nil = que siga el piloto).
+function Runs.steer(player: Player, step: number, wire: number?)
+	local run = reachable(player, step)
+	if run then
+		RunSim.steer(run.state, step, RunSim.wheel(wire))
+	end
+end
+
+--- Pide una embestida en la tirada en curso.
+function Runs.dash(player: Player, x: number, z: number, step: number?): boolean
+	local run = reachable(player, step)
+	return run ~= nil and RunSim.dash(run.state, x, z, step)
 end
 
 --- Órdenes de prueba (Meta las registra con la misma puerta que las demás).
@@ -319,8 +361,9 @@ function Runs.init()
 			Runs.launch(player, power, focus)
 		end
 	end)
-	Net.handle("Dash", function(player: Player, x: number, z: number)
-		Runs.dash(player, x, z)
+	Net.handle("Steer", Runs.steer)
+	Net.handle("Dash", function(player: Player, x: number, z: number, step: number?)
+		Runs.dash(player, x, z, step)
 	end)
 	-- quien se va a mitad de tirada no pierde nada: se paga antes de guardar
 	Data.onLeave(settle)
@@ -335,10 +378,11 @@ function Runs.start()
 			since = 0
 		end
 		local clock = os.clock()
-		for player, run in live do
+		for player in live do
+			local run = live[player] :: Live
 			local elapsed = clock - run.clock
 			if tick and not run.state.done then
-				advance(run, elapsed + Config.Run.ahead)
+				advance(run, elapsed - Config.Run.lag)
 			end
 			pay(run, elapsed)
 			if live[player] == run and run.state.done and #run.dues == 0 then

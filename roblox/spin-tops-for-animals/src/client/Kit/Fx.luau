@@ -46,6 +46,8 @@ type NumberSlot = {
 	crit: boolean,
 	tilt: number,
 	cell: number,
+	--- cuánto se abre el abanico: más si hay un crítico (grande) en medio
+	spread: number,
 	live: boolean,
 }
 type BurstSlot = { anchor: Attachment, emitter: ParticleEmitter }
@@ -127,6 +129,7 @@ local function newNumber(): NumberSlot
 		crit = false,
 		tilt = 0,
 		cell = 1,
+		spread = 1,
 		live = false,
 	}
 end
@@ -147,10 +150,10 @@ local function pose(slot: NumberSlot): boolean
 	local punch = 1
 	if not calm then
 		if age < 0.09 then
-			punch = 0.4 + age / 0.09 * (if slot.crit then 1.35 else 0.95)
+			punch = 0.4 + age / 0.09 * (if slot.crit then 1.2 else 0.95)
 		elseif age < 0.22 then
 			local t = (age - 0.09) / 0.13
-			punch = (if slot.crit then 1.75 else 1.35) * (1 - t) + 0.9 * t
+			punch = (if slot.crit then 1.6 else 1.35) * (1 - t) + 0.9 * t
 		elseif age < 0.3 then
 			punch = 0.9 + (age - 0.22) / 0.08 * 0.1
 		end
@@ -163,7 +166,8 @@ local function pose(slot: NumberSlot): boolean
 	slot.gui.Size = UDim2.fromOffset(tall * 4.5, tall)
 	local rise = 1 - (1 - math.min(1, age / life)) ^ 3
 	local cell = CELLS[slot.cell]
-	slot.gui.StudsOffset = Vector3.new(cell.X, cell.Y + rise * (if calm then 1.5 else 3.5), 0)
+	slot.gui.StudsOffset =
+		Vector3.new(cell.X * slot.spread, cell.Y * slot.spread + rise * (if calm then 1.5 else 3.5), 0)
 	slot.back.Position = UDim2.new(0.5, tall * 0.035, 0.5, tall * 0.1)
 	slot.edge.Thickness = math.max(1.5, tall * 0.075)
 	slot.backEdge.Thickness = slot.edge.Thickness
@@ -196,11 +200,14 @@ function Fx.number(position: Vector3, text: string, color: Color3, size: number?
 	local at = position + Vector3.new(0, 1, 0)
 	-- hueco libre entre los números recientes de ese mismo sitio
 	local used: { [number]: boolean } = {}
+	local spread = if crit then 1.5 else 1.1
 	for _, other in numbers do
 		if other ~= slot and other.live and other.age < 0.55 and (other.anchor.WorldPosition - at).Magnitude < 6 then
 			used[other.cell] = true
+			spread = math.max(spread, if other.crit then 1.5 else 1.1)
 		end
 	end
+	slot.spread = spread
 	local cell = 1
 	while used[cell] and cell < #CELLS do
 		cell += 1
@@ -209,7 +216,7 @@ function Fx.number(position: Vector3, text: string, color: Color3, size: number?
 	slot.age = 0
 	slot.live = true
 	slot.crit = crit
-	slot.scale = if crit then scale * 1.3 else scale
+	slot.scale = if crit then scale * 1.15 else scale
 	slot.life = if crit then 1.1 else 0.8
 	-- alternan hacia un lado y otro para que no parezcan una columna
 	slot.tilt = (if numberAt % 2 == 0 then 1 else -1) * (if crit then 11 else 3)

@@ -15,7 +15,8 @@ local list: Net.RemoteList = {
 	Spawn = { dir = "S2C" },
 	Mutate = { dir = "S2C" },
 	Heal = { dir = "S2C" },
-	--- (userId, peonza, startedAt, zona, startX, perfecto, buffer con el primer lote)
+	--- (userId, peonza, startedAt, zona, startX, perfecto, primer lote, semilla,
+	--- { stats, launch, unlocked, wallHp, focus, mods } para que quien conduce la calcule)
 	Run = { dir = "S2C" },
 	--- { { userId, buffer }, … }: lo nuevo de todas las tiradas; 10 por segundo como mucho
 	RunMore = { dir = "S2C" },
@@ -27,11 +28,18 @@ local list: Net.RemoteList = {
 	-- cliente → servidor
 	Launch = { dir = "C2S", args = { V.number(0, 1), V.integer(-1, 2 ^ 31) }, rate = { perSecond = 3, burst = 4 } },
 	--- embestida hacia un punto del campo (x, z)
+	--- volante de quien conduce: (paso, -16…16); sin volante = que siga el piloto
+	Steer = {
+		dir = "C2S",
+		args = { V.integer(0, 2000), V.optional(V.integer(-16, 16)) },
+		rate = { perSecond = 10, burst = 10 },
+	},
 	Dash = {
 		dir = "C2S",
 		args = {
 			V.number(-Config.World.laneWidth / 2, Config.World.laneWidth / 2),
 			V.number(Config.World.laneStart, Config.World.laneStart + Config.World.zones * Config.World.zoneLength),
+			V.optional(V.integer(0, 2000)),
 		},
 		rate = { perSecond = 5, burst = 5 },
 	},

@@ -47,7 +47,8 @@ Config.Run = {
 	autoAfter = 12,
 	autoPower = 0.7,
 	--- el servidor calcula este margen por delante de lo que se ve, cada `tick` s
-	ahead = 0.25,
+	--- el servidor calcula con este retraso, para que quepa el volante de quien juega
+	lag = 0.25,
 	tick = 0.1,
 	--- duración máxima de una tirada, pase lo que pase
 	maxTime = 25,
@@ -72,7 +73,29 @@ Config.Run = {
 }
 
 --- La embestida: lo que hace el jugador durante la tirada
+--- Conducir (docs/PARTIDA.md §3)
+Config.Drive = {
+	--- paso fijo de la simulación (s)
+	step = 1 / 20,
+	--- giro del volante (grados por segundo)
+	turnRate = 200,
+	--- sin tocar este rato, el cliente devuelve el volante al piloto
+	release = 1.2,
+	--- ayuda del imán con las manos puestas: studs antes de tocar y margen de roce
+	assist = 4,
+	assistPerMagnet = 0.2,
+	graze = 1,
+	grazePerMagnet = 0.04,
+	assistRate = 70,
+	--- corrección de la peonza propia: por debajo nada; por encima de `snap` salta
+	tolerance = 1,
+	snap = 10,
+}
+
 Config.Dash = {
+	--- ¡PLACAJE!: golpe y ventana (s antes de tocar)
+	tackle = 3,
+	tackleWindow = 0.25,
 	start = 2,
 	max = 3,
 	--- +1 carga cada tantos animales de combo
@@ -108,6 +131,13 @@ Config.Traits = {
 
 --- Recargas y champiñones (Util/Pickups)
 Config.Pickups = {
+	mud = 2,
+	mudRadius = 7,
+	mudSlow = 0.5,
+	rampRadius = 4,
+	jumpTime = 1,
+	crushRadius = 14,
+	crushPower = 3,
 	turn = 25,
 	perZone = 3,
 	--- batería: fracción del giro máximo

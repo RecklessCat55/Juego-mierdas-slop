@@ -38,9 +38,25 @@ RunState.KIND = {
 	Boom = 17,
 	Roll = 18,
 	Charge = 19,
-	Push = 20,
+	Tackle = 20,
+	Mud = 21,
+	Jump = 22,
+	--- empujón a un animal (value = Herding.pack)
+	Push = 23,
 	--- golpe que da el animal empujado a otro (no la peonza): id = el otro, value = daño
-	Carom = 21,
+	Carom = 24,
+}
+
+--- salto (champiñón, saltarín o rampa): va por encima de todo
+export type Flight = { vx: number, vz: number, left: number, ramp: boolean }
+--- embestida en marcha
+export type Lunge = {
+	left: number,
+	travelled: number,
+	passed: { [number]: boolean },
+	jumped: { [number]: boolean },
+	combo: number,
+	first: boolean,
 }
 
 export type World = {
@@ -52,6 +68,10 @@ export type World = {
 	--- ¿puede coger este jugador esa recarga? (la marca como cogida)
 	take: (key: number) -> boolean,
 }
+
+--- Cómo está el suelo (el clima), fijo durante la tirada. `grip` < 1 gira menos;
+--- `wind` empuja de lado (studs/s).
+export type Rules = { grip: number, spinCost: number, speed: number, wind: number }
 
 export type Input = {
 	stats: Types.RunStats,
@@ -74,6 +94,7 @@ export type Input = {
 	top: string?,
 	--- cartas de la ronda
 	mods: Types.Mods?,
+	rules: Rules?,
 }
 
 export type Result = {
@@ -93,6 +114,7 @@ export type Result = {
 	smashes: number,
 	cracks: number,
 	strikes: number,
+	tackles: number,
 	pickups: number,
 	dashes: number,
 }
@@ -100,6 +122,7 @@ export type Result = {
 export type State = {
 	input: Input,
 	mods: Types.Mods,
+	rules: Rules,
 	events: { Types.RunEvent },
 	--- cuántos sucesos se han entregado ya con `drain`
 	sent: number,
@@ -117,6 +140,11 @@ export type State = {
 	wallHp: number,
 	wallDamage: number,
 	ramming: boolean,
+	--- siguiente paso fijo por calcular
+	tick: number,
+	--- volante puesto a mano (nil = piloto automático) y cambios aún por llegar
+	wheel: number?,
+	wheels: { [number]: number | boolean },
 	damage: { [number]: number },
 	knocked: { { id: number, t: number, combo: number } },
 	broken: { { zone: number, t: number } },
@@ -124,14 +152,21 @@ export type State = {
 	combo: number,
 	charges: number,
 	--- embestida pedida y aún sin salir
-	wanted: { x: number, z: number }?,
-	dashing: boolean,
-	--- el animal al que va placando y cuántas veces seguidas
+	wanted: { x: number, z: number, tick: number }?,
+	lunge: Lunge?,
+	flight: Flight?,
+	--- hasta cuándo no se puede volver a golpear a cada animal (y al muro)
+	hitAt: { [number]: number },
+	wallAt: number,
+	backAt: number,
+	--- golpes seguidos al mismo animal
 	engaged: number,
-	tackles: number,
+	presses: number,
 	skipped: { [number]: boolean },
 	dodged: { [number]: boolean },
+	--- recargas y rampas ya usadas en esta tirada
 	taken: { [number]: boolean },
+	mud: boolean,
 	--- animales caídos por procesar (explosiones y rodadas en cadena)
 	fallen: { { animal: Types.Animal, x: number, z: number, angle: number } },
 	revived: boolean,
@@ -145,6 +180,7 @@ export type State = {
 	smashes: number,
 	cracks: number,
 	strikes: number,
+	tackles: number,
 	pickups: number,
 	dashes: number,
 }
@@ -216,7 +252,8 @@ end
 
 --- Un suceso en el sitio y el instante actuales.
 function RunState.emit(state: State, kind: number, id: number, value: number)
-	if not state.dashing then
+	-- embistiendo o por el aire pasa por encima
+	if not state.lunge and not state.flight then
 		clear(state)
 	end
 	insert(state, kind, id, value)

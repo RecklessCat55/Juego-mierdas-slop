@@ -123,6 +123,9 @@ export type RunStats = {
 ---   Charge    cargas que hay ahora      0
 ---   Push      animal                    empujón (Herding.pack): ver Util/Herding
 ---   Carom     animal                    daño     se lo da el animal empujado a otro
+---   Tackle    animal                    daño     ¡PLACAJE!
+---   Mud       0                         1 / 0    entra o sale del barro
+---   Jump      0                         segundos salta la rampa (al caer, Boom)
 ---
 --- La peonza sólo avanza (±45°). Tras un Bumper, o tras golpear a un `bouncy`, el
 --- tramo siguiente es un SALTO por encima (en planta lo cruza).

@@ -1,19 +1,29 @@
 --!strict
 --[[
-	Una tirada, calculada por el SERVIDOR sobre la marcha (docs/PARTIDA.md §1-6).
+	La tirada, a pasos fijos de 1/20 s (docs/PARTIDA.md §1-6). La MISMA función
+	calcula en el servidor (con Config.Run.lag de retraso; sólo él paga) y en el
+	cliente que conduce (al momento, con su propio World).
 
-	Rollo rugby: la peonza SÓLO avanza (rumbo a ±45°). El imán curva su trayectoria,
-	cada golpe empuja al animal hacia delante y ella lo sigue hasta que cae. Al final
-	de la zona carga contra el muro. El jugador interviene embistiendo.
+	PARA LA VISTA (peonza propia):
+		-- `Run` trae (userId, peonza, startedAt, zona, startX, perfecto, lote,
+		--  semilla, { stats, launch, unlocked, wallHp, focus, mods })
+		local state = RunSim.begin({ ... , now = startedAt, startZone = zona,
+			startX = startX, rng = Rng.new(semilla), top = peonza, world = miMundo })
+		RunSim.step(state, hora - startedAt)          -- cada fotograma
+		RunSim.steer(state, state.tick, wheel)        -- al tocar; nil = piloto
+		Net.fire("Steer", paso, RunSim.wire(wheel))   -- paso = state.tick de antes
+		RunSim.dash(state, x, z, state.tick)          -- y Net.fire("Dash", x, z, paso)
+		RunSim.drain(state)                           -- sucesos para pintar y sonar
+		RunSim.at(state, t)                           -- dónde está en el instante t
+		RunSim.correct(state, ev.t, ev.x, ev.z)       -- con cada suceso confirmado
+	El que no conduce no calcula nada: pinta lo que llega por `RunMore`.
+	El mundo del cliente necesita: inZone, get, hurt (vida del servidor menos sus
+	golpes sin confirmar) y take (true si no la tiene cogida). El simulador empuja
+	los animales con Herding.push: de la peonza propia NO apliques los sucesos Push
+	que confirme el servidor (ya están aplicados). El volante lo suelta el cliente
+	(nil) tras Config.Drive.release s sin tocar.
 
-		local state = RunSim.begin(input)
-		RunSim.step(state, t)          -- calcula hasta pasar del instante t
-		RunSim.dash(state, x, z)       -- pide embestida (sale en el siguiente tramo)
-		local fresh = RunSim.drain(state)
-		RunSim.run(input, pilot?)      -- entera de una vez, para bots y pruebas
-
-	Pura y repetible: recibe el mundo, el reloj y el azar. El daño se aplica en el
-	momento de calcularlo (World.hurt); el empujón, en Util/Herding.
+	Determinista: mismo mundo + mismo volante + misma semilla = mismos sucesos.
 ]]
 
 local Shared = script.Parent.Parent
@@ -25,12 +35,14 @@ local Contact = require(script.Parent.Contact)
 local Herding = require(script.Parent.Herding)
 local Pickups = require(script.Parent.Pickups)
 local RunBlows = require(script.Parent.RunBlows)
+local RunPilot = require(script.Parent.RunPilot)
 local RunState = require(script.Parent.RunState)
 
 export type World = RunState.World
 export type Input = RunState.Input
 export type Result = RunState.Result
 export type State = RunState.State
+export type Rules = RunState.Rules
 
 local RunSim = {}
 
@@ -38,28 +50,28 @@ RunSim.KIND = RunState.KIND
 --- Objetivos especiales que puede elegir el jugador
 RunSim.FOCUS_AUTO = 0
 RunSim.FOCUS_WALL = -1
+--- Segundos de cada paso
+RunSim.STEP = Config.Drive.step
 
 local KIND = RunState.KIND
 local cfg = Config.Run
+local DT = Config.Drive.step
 local CONE = math.rad(cfg.cone)
---- cada cuántos studs corrige el rumbo
-local STEP = 4
 --- cuánto puede desviar la dirección un golpe
 local GLANCE = math.rad(30)
 
 local emit, where, radiusOf, animalRadius = RunState.emit, RunState.where, RunState.radius, RunState.animalRadius
 
 local function speedOf(state: State): number
-	return cfg.moveSpeed * state.input.stats.speed
+	return cfg.moveSpeed
+		* state.input.stats.speed
+		* state.rules.speed
+		* (if state.mud then Config.Pickups.mudSlow else 1)
 end
 
 --- Lo que tarda un golpe: el ritmo sube con la tirada.
 local function pace(state: State): number
 	return math.max(cfg.hitTimeMin, cfg.hitTime - state.hits * 0.0035) / state.input.stats.speed
-end
-
-local function magnetOf(state: State): number
-	return state.input.stats.magnet * (1 + (state.mods.magnet or 0))
 end
 
 local function wallUp(state: State): boolean
@@ -70,20 +82,38 @@ local function lengthOf(dx: number, dz: number): number
 	return math.sqrt(dx * dx + dz * dz)
 end
 
---- Recorta un destino a lo que hay: vallas y muro, sin pasar nunca del cono.
-local function fit(state: State, x1: number, z1: number): (number, number)
+--- Adónde llega avanzando `length` con el rumbo actual: las vallas la devuelven
+--- hacia dentro sin perder avance y el muro la para.
+local function ahead(state: State, length: number): (number, number)
+	local r = radiusOf(state)
 	local wall = wallUp(state)
-	local maxX, _, maxZ = Contact.bounds(state.zone, z1, radiusOf(state), wall)
+	local x1 = state.x + math.sin(state.heading) * length
+	local z1 = state.z + math.cos(state.heading) * length
+	local wind = state.rules.wind
+	if wind ~= 0 then
+		-- el viento la empuja de lado, pero sin sacarla del cono
+		local forward = z1 - state.z
+		x1 = state.x + math.clamp(x1 - state.x + wind * length / speedOf(state), -forward, forward)
+	end
+	local maxX, _, maxZ = Contact.bounds(state.zone, z1, r, wall)
+	if math.abs(x1) > maxX then
+		state.heading = -math.sign(x1) * math.abs(state.heading)
+		x1 = state.x + math.sin(state.heading) * length
+		if math.abs(x1) > maxX then
+			local forward = z1 - state.z
+			x1 = state.x + math.clamp(math.clamp(x1, -maxX, maxX) - state.x, -forward, forward)
+		end
+	end
 	if wall and z1 > maxZ then
 		local z = math.max(state.z, maxZ)
 		x1 = state.x + (x1 - state.x) * (if z1 > state.z then (z - state.z) / (z1 - state.z) else 0)
 		z1 = z
 	end
-	if math.abs(x1) > maxX then
-		local ahead = z1 - state.z
-		x1 = state.x + math.clamp(math.clamp(x1, -maxX, maxX) - state.x, -ahead, ahead)
-	end
 	return x1, z1
+end
+
+local function atWall(state: State): boolean
+	return wallUp(state) and state.z >= Contact.wallFace(state.zone) - radiusOf(state) - 0.05
 end
 
 --- Ha cruzado a otra zona (muro ya roto).
@@ -117,7 +147,14 @@ local function waypoint(state: State)
 	emit(state, KIND.Move, 0, 0)
 end
 
------ recargas y champiñones -----
+local function finish(state: State)
+	state.flight, state.lunge = nil, nil
+	emit(state, KIND.End, 0, 0)
+	state.done = true
+	state.duration = state.t + cfg.endTime
+end
+
+----- recargas -----
 
 local function apply(state: State, class: number, key: number)
 	local p = Config.Pickups
@@ -146,8 +183,6 @@ local function collect(state: State, x1: number, z1: number, time: number, upto:
 		table.insert(list, Pickups.extra(state.zone, turn))
 	end
 	local reach = radiusOf(state) + Contact.PICKUP_RADIUS + (state.mods.pull or 0)
-	type Found = { key: number, class: number, f: number }
-	local found: { Found } = {}
 	for _, pickup in list do
 		if not state.taken[pickup.key] then
 			local f: number? = 0
@@ -156,22 +191,18 @@ local function collect(state: State, x1: number, z1: number, time: number, upto:
 				f = hit
 			end
 			if f and f <= upto then
-				table.insert(found, { key = pickup.key, class = pickup.class, f = f })
+				state.taken[pickup.key] = true
+				if state.input.world.take(pickup.key) then
+					state.x, state.z, state.t = x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, t0 + time * f
+					apply(state, pickup.class, pickup.key)
+					state.x, state.z, state.t = x0, z0, t0
+				end
 			end
 		end
 	end
-	table.sort(found, function(a: Found, b: Found)
-		return a.f < b.f
-	end)
-	for _, entry in found do
-		state.taken[entry.key] = true
-		if state.input.world.take(entry.key) then
-			state.x, state.z, state.t = x0 + (x1 - x0) * entry.f, z0 + (z1 - z0) * entry.f, t0 + time * entry.f
-			apply(state, entry.class, entry.key)
-		end
-	end
-	state.x, state.z, state.t = x0, z0, t0
 end
+
+----- choques -----
 
 --- Fracción del tramo en la que toca a ese animal (que también se mueve), o nil.
 local function meets(state: State, animal: Types.Animal, x1: number, z1: number, time: number): number?
@@ -186,54 +217,64 @@ local function meets(state: State, animal: Types.Animal, x1: number, z1: number,
 	return nil
 end
 
---- Va en línea recta hasta (x1, z1) en `time` s y se para en lo primero que toque.
-local function go(state: State, x1: number, z1: number, time: number): (Types.Animal?, Types.Bumper?)
-	local animal: Types.Animal? = nil
-	local bumper: Types.Bumper? = nil
+--- Cuánto puede avanzar un animal empujado, y con quién choca si choca con otro.
+local function room(state: State, animal: Types.Animal, angle: number, want: number): (number, Types.Animal?)
+	if want <= 0 then
+		return 0, nil
+	end
+	local x, z = where(state, animal)
+	local ar = animalRadius(animal)
+	local dx, dz = math.sin(angle) * want, math.cos(angle) * want
 	local upto: number = 1
-	for _, other in state.input.world.inZone(state.zone) do
-		if not state.skipped[other.id] then
-			local f = meets(state, other, x1, z1, time)
+	local other: Types.Animal? = nil
+	for _, near in state.input.world.inZone(state.zone) do
+		if near.id ~= animal.id then
+			local ox, oz = where(state, near)
+			local _, _, f = Contact.sweep(x, z, x + dx, z + dz, ox, oz, ar + animalRadius(near))
 			if f and f < upto then
-				animal, upto = other, f
+				other = near
+				upto = f :: number
 			end
 		end
 	end
-	local reach = radiusOf(state) + Contact.BUMPER_RADIUS
-	for _, other in Pickups.bumpers(state.zone) do
-		local _, _, f = Contact.sweep(state.x, state.z, x1, z1, other.x, other.z, reach)
-		if f and f <= upto then
-			animal, bumper, upto = nil, other, f
+	for _, bumper in Pickups.bumpers(state.zone) do
+		local _, _, f = Contact.sweep(x, z, x + dx, z + dz, bumper.x, bumper.z, ar + Contact.BUMPER_RADIUS)
+		if f and f < upto then
+			other = nil
+			upto = f :: number
 		end
 	end
-	collect(state, x1, z1, time, upto)
-	local dx, dz = (x1 - state.x) * upto, (z1 - state.z) * upto
-	state.x += dx
-	state.z += dz
-	state.t += time * upto
-	state.spin -= lengthOf(dx, dz) * cfg.travelCost
-	return animal, bumper
+	local face = if wallUp(state) then Contact.wallFace(state.zone) else Herding.zoneStart(state.zone + 1) - 4
+	local side = Contact.FENCE_X - ar
+	if dz > 0 and z + dz * upto > face - ar then
+		other = nil
+		upto = math.max(0, (face - ar - z) / dz)
+	end
+	if dx ~= 0 and math.abs(x + dx * upto) > side then
+		other = nil
+		upto = math.max(0, (math.sign(dx) * side - x) / dx)
+	end
+	return want * upto, other
 end
 
---- Salta hacia delante por encima de lo que haya (champiñón o saltarín).
-local function hop(state: State, angle: number, length: number, rush: number)
-	local x1, z1 = fit(state, state.x + math.sin(angle) * length, state.z + math.cos(angle) * length)
-	local distance = lengthOf(x1 - state.x, z1 - state.z)
-	if distance < 0.1 then
-		return
-	end
-	state.heading = math.atan2(x1 - state.x, z1 - state.z)
-	state.x, state.z = x1, z1
-	state.t += distance / (speedOf(state) * rush)
-	state.spin -= distance * cfg.travelCost
-	waypoint(state)
-	enterZone(state)
+local function shove(state: State, animal: Types.Animal, angle: number, distance: number)
+	RunState.push(state, animal, math.sin(angle) * distance, math.cos(angle) * distance)
+end
+
+local function fly(state: State, angle: number, length: number, speed: number, ramp: boolean)
+	state.heading = angle
+	state.flight = {
+		vx = math.sin(angle) * speed,
+		vz = math.cos(angle) * speed,
+		left = length / speed,
+		ramp = ramp,
+	}
+	state.engaged = 0
 end
 
 local function bounce(state: State, bumper: Types.Bumper)
 	local p = Config.Pickups
 	emit(state, KIND.Bumper, bumper.id, 0)
-	state.engaged = 0
 	state.boost = p.bumperBoost
 	if state.bumps < p.bumperMax then
 		state.bumps += 1
@@ -245,106 +286,10 @@ local function bounce(state: State, bumper: Types.Bumper)
 		elseif state.input.rng:chance(0.5) then 1
 		else -1
 	local length = math.max(p.bumperReach, 2 * (radiusOf(state) + Contact.BUMPER_RADIUS) + 3)
-	hop(state, side * math.rad(cfg.exit), length, 1.6)
+	fly(state, side * math.rad(cfg.exit), length, speedOf(state) * 1.6, false)
 end
 
------ objetivos -----
-
-local function needed(state: State, animal: Types.Animal): number
-	local each = state.power * (1 + state.input.stats.multi)
-	local hits = animal.hp / each
-	if Traits.of(animal.species) == "shell" and (animal.shell or 1) > 0 then
-		hits += 2
-	end
-	return hits
-end
-
---- El mejor animal que queda POR DELANTE: cerca, casi en línea, en manada y vencible.
-local function target(state: State): Types.Animal?
-	local focus = state.input.focus
-	if focus == RunSim.FOCUS_WALL then
-		return nil
-	end
-	local list = state.input.world.inZone(state.zone)
-	local xs: { number }, zs: { number } = {}, {}
-	for index, animal in list do
-		xs[index], zs[index] = where(state, animal, state.t + 0.15)
-	end
-	local r = radiusOf(state)
-	local reach = cfg.reach + magnetOf(state)
-	local limit = math.min(cfg.patience, state.spin / state.input.stats.hitCost + 1)
-	local best: Types.Animal? = nil
-	local bestScore = math.huge
-	for index, animal in list do
-		if not state.skipped[animal.id] then
-			local dx, dz = xs[index] - state.x, zs[index] - state.z
-			local size = r + animalRadius(animal)
-			if dz > size * 0.5 and math.abs(dx) <= dz + size * 0.6 then
-				if animal.id == focus then
-					return animal
-				end
-				local distance = lengthOf(dx, dz)
-				if distance - size <= reach and needed(state, animal) <= limit then
-					local company = 0
-					for other = 1, #list do
-						if (xs[other] - xs[index]) ^ 2 + (zs[other] - zs[index]) ^ 2 < 144 then
-							company += 1
-						end
-					end
-					local score = distance + math.abs(math.atan2(dx, dz) - state.heading) * 16 - company * 5
-					if score < bestScore then
-						best, bestScore = animal, score
-					end
-				end
-			end
-		end
-	end
-	return best
-end
-
------ placaje -----
-
---- Cuánto puede avanzar un animal empujado, y con quién choca si choca con otro.
-local function room(state: State, animal: Types.Animal, angle: number, want: number): (number, Types.Animal?)
-	if want <= 0 then
-		return 0, nil
-	end
-	local x, z = where(state, animal)
-	local ar = animalRadius(animal)
-	local x1, z1 = x + math.sin(angle) * want, z + math.cos(angle) * want
-	local upto: number = 1
-	local other: Types.Animal? = nil
-	for _, near in state.input.world.inZone(state.zone) do
-		if near.id ~= animal.id then
-			local ox, oz = where(state, near)
-			local _, _, f = Contact.sweep(x, z, x1, z1, ox, oz, ar + animalRadius(near))
-			if f and f < upto then
-				other, upto = near, f
-			end
-		end
-	end
-	for _, bumper in Pickups.bumpers(state.zone) do
-		local _, _, f = Contact.sweep(x, z, x1, z1, bumper.x, bumper.z, ar + Contact.BUMPER_RADIUS)
-		if f and f < upto then
-			other, upto = nil, f
-		end
-	end
-	local face = if wallUp(state) then Contact.wallFace(state.zone) else Herding.zoneStart(state.zone + 1) - 4
-	local side = Contact.FENCE_X - ar
-	if z1 > z and z + (z1 - z) * upto > face - ar then
-		other, upto = nil, math.max(0, (face - ar - z) / (z1 - z))
-	end
-	if x1 ~= x and math.abs(x + (x1 - x) * upto) > side then
-		other, upto = nil, math.max(0, (math.sign(x1 - x) * side - x) / (x1 - x))
-	end
-	return want * upto, other
-end
-
-local function shoveAlong(state: State, animal: Types.Animal, angle: number, distance: number)
-	RunState.push(state, animal, math.sin(angle) * distance, math.cos(angle) * distance)
-end
-
---- Los bordes se han tocado: golpea, empuja y, si hay alguien detrás, carambola.
+--- Los bordes se tocan: golpea, empuja y, si hay alguien detrás, carambola.
 local function tackle(state: State, animal: Types.Animal)
 	local world = state.input.world
 	local stats = state.input.stats
@@ -357,13 +302,13 @@ local function tackle(state: State, animal: Types.Animal)
 	end
 	local toward = math.atan2(ax - state.x, az - state.z)
 	local angle = math.clamp(state.heading + math.clamp(toward - state.heading, -GLANCE, GLANCE), -CONE, CONE)
-	state.heading = angle
 	if state.engaged ~= animal.id then
-		state.engaged, state.tackles = animal.id, 0
+		state.engaged, state.presses = animal.id, 0
 	end
-	state.tackles += 1
+	state.presses += 1
 	state.hits += 1
-	state.spin -= stats.hitCost
+	state.spin -= stats.hitCost * state.rules.spinCost
+	state.hitAt[animal.id] = state.t + pace(state)
 	local trait = Traits.of(animal.species)
 	local want = 0
 	if trait ~= "bouncy" then
@@ -374,128 +319,122 @@ local function tackle(state: State, animal: Types.Animal)
 	local landed = RunBlows.strike(state, animal, angle, if squashed then 1 + cfg.squash else 1, false)
 	if not landed then
 		-- esquiva de un salto hacia un lado
-		local side = if ax >= state.x then 1 else -1
-		RunState.push(state, animal, side * 4.5, 1.5)
+		RunState.push(state, animal, (if ax >= state.x then 1 else -1) * 4.5, 1.5)
 		state.engaged = 0
 	elseif world.get(animal.id) then
-		shoveAlong(state, animal, angle, free)
+		shove(state, animal, angle, free)
 		if other then
 			local scale = cfg.caromDamage * (1 + (state.mods.carom or 0))
 			if RunBlows.strike(state, other, angle, scale, true) and world.get(other.id) then
-				shoveAlong(state, other, angle, (room(state, other, angle, (want - free) * 0.7 + 1)))
+				shove(state, other, angle, (room(state, other, angle, (want - free) * 0.7 + 1)))
 			end
 		end
 	end
 	if trait == "bouncy" and landed then
 		local t = Config.Traits
-		state.engaged = 0
 		if state.bounces < t.bouncyMax then
 			state.bounces += 1
 			state.spin += t.bouncySpin
 		end
-		hop(state, angle, reach * 2 + 14, t.bouncyReach)
+		fly(state, angle, reach * 2 + 14, speedOf(state) * t.bouncyReach, false)
 	end
-	if state.engaged == animal.id and state.tackles >= cfg.patience + 2 and state.input.focus ~= animal.id then
-		-- se da por vencida: la siguiente vez se lo quita de encima sin golpearlo
+	if state.engaged == animal.id and state.presses >= cfg.patience + 2 and state.input.focus ~= animal.id then
+		-- no hay manera: se lo quita de encima
 		state.skipped[animal.id] = true
 		state.engaged = 0
+		if world.get(animal.id) then
+			RunState.push(state, animal, (if ax >= state.x then 1 else -1) * (reach + 1), 0)
+		end
 	end
 	RunBlows.settle(state)
-	if not world.get(animal.id) or state.engaged ~= animal.id then
+	if not world.get(animal.id) then
 		-- sale desviada hacia delante, buscando al siguiente
 		local exit = math.rad(cfg.exit)
-		local nextOne = target(state)
+		local nextOne = RunPilot.target(state)
 		local turn = state.input.rng:range(-exit, exit)
 		if nextOne then
 			local nx, nz = where(state, nextOne)
 			turn = math.clamp(math.atan2(nx - state.x, nz - state.z), -exit, exit)
 		end
 		state.heading = turn
-		state.t += pace(state) / 2
 	end
 end
 
---- Sigue al animal que va empujando hasta volver a tocarlo, un golpe después.
-local function follow(state: State, animal: Types.Animal)
-	local beat = pace(state)
+----- los pasos -----
+
+--- Barro y rampa bajo los pies.
+local function ground(state: State)
+	local p = Config.Pickups
+	local turn = Pickups.turnAt(state.input.now + state.t)
+	local mud = false
+	for _, spot in Pickups.mud(state.zone, turn) do
+		mud = mud or lengthOf(spot.x - state.x, spot.z - state.z) < p.mudRadius
+	end
+	if mud ~= state.mud then
+		state.mud = mud
+		emit(state, KIND.Mud, 0, if mud then 1 else 0)
+	end
+	local ramp = Pickups.ramp(state.zone, turn)
+	if not state.taken[ramp.key] and lengthOf(ramp.x - state.x, ramp.z - state.z) < p.rampRadius + radiusOf(state) then
+		state.taken[ramp.key] = true
+		emit(state, KIND.Jump, 0, p.jumpTime)
+		fly(state, state.heading, speedOf(state) * p.jumpTime, speedOf(state), true)
+	end
+end
+
+--- Rodando por el suelo: gira, avanza y para en lo primero que toque.
+local function roll(state: State)
 	local t0 = state.t
-	local reach = radiusOf(state) + animalRadius(animal)
-	local ax, az = where(state, animal, t0 + beat)
-	local dx, dz = ax - state.x, az - state.z
-	local distance = lengthOf(dx, dz)
-	local angle = math.atan2(dx, dz)
-	if dz <= 0 or math.abs(angle) > CONE or distance > reach + 14 then
-		state.engaged = 0
-		return
-	end
-	if distance > reach + 0.05 then
-		state.heading = angle
-		local k = (distance - reach) / distance
-		local x1, z1 = fit(state, state.x + dx * k, state.z + dz * k)
-		local other, bumper = go(state, x1, z1, beat)
-		if bumper then
-			bounce(state, bumper)
-			return
-		elseif other and other ~= animal then
-			tackle(state, other)
-			return
-		end
-		enterZone(state)
-	end
-	state.t = math.max(state.t, t0 + beat)
-	tackle(state, animal)
-end
-
---- Sin nadie entre manos: corrige el rumbo un poco y avanza un tramo.
-local function drive(state: State)
-	local goal = target(state)
-	local length = STEP
-	local desired = math.atan2(-state.x * 0.5, 30)
-	if goal then
-		local ax, az = where(state, goal)
-		local distance = lengthOf(ax - state.x, az - state.z)
-		ax, az = where(state, goal, state.t + distance / speedOf(state))
-		desired = math.atan2(ax - state.x, az - state.z)
-		length = math.clamp(distance, 1.5, STEP)
-	end
-	-- gira poco a poco: tope por stud
-	local turn = math.rad(cfg.turn + cfg.turnPerMagnet * magnetOf(state)) * length
-	state.heading = math.clamp(state.heading + math.clamp(desired - state.heading, -turn, turn), -CONE, CONE)
-	local x1 = state.x + math.sin(state.heading) * length
-	local z1 = state.z + math.cos(state.heading) * length
-	local maxX = Contact.bounds(state.zone, z1, radiusOf(state), wallUp(state))
-	if math.abs(x1) > maxX then
-		-- la valla la devuelve hacia dentro sin perder avance
-		state.heading = -math.sign(x1) * math.abs(state.heading)
-	end
-	x1, z1 = fit(state, x1, z1)
+	local speed = speedOf(state)
+	RunPilot.steer(state, DT, speed)
+	local x1, z1 = ahead(state, speed * DT)
 	local distance = lengthOf(x1 - state.x, z1 - state.z)
-	if distance > 0.05 then
-		local animal, bumper = go(state, x1, z1, distance / speedOf(state))
+	if distance > 0.01 then
+		local time = DT * distance / (speed * DT)
+		local animal: Types.Animal? = nil
+		local bumper: Types.Bumper? = nil
+		local upto: number = 1
+		for _, other in state.input.world.inZone(state.zone) do
+			local f = meets(state, other, x1, z1, time)
+			if f and f < upto then
+				animal, upto = other, f
+			end
+		end
+		for _, other in Pickups.bumpers(state.zone) do
+			local _, _, f =
+				Contact.sweep(state.x, state.z, x1, z1, other.x, other.z, radiusOf(state) + Contact.BUMPER_RADIUS)
+			if f and f <= upto then
+				animal, bumper, upto = nil, other, f
+			end
+		end
+		collect(state, x1, z1, time, upto)
+		local dx, dz = (x1 - state.x) * upto, (z1 - state.z) * upto
+		state.x += dx
+		state.z += dz
+		state.t = t0 + time * upto
+		state.spin -= lengthOf(dx, dz) * cfg.travelCost * state.rules.spinCost
 		if animal then
-			tackle(state, animal)
-			return
+			-- hasta que toque otro golpe, se queda pegada a él
+			if state.t >= (state.hitAt[animal.id] or 0) then
+				tackle(state, animal)
+			end
 		elseif bumper then
 			bounce(state, bumper)
-			return
+		else
+			waypoint(state)
 		end
-		waypoint(state)
 		enterZone(state)
+		if not state.flight and not state.done then
+			ground(state)
+		end
 	end
-	if wallUp(state) and state.z >= Contact.wallFace(state.zone) - radiusOf(state) - 0.05 then
+	if atWall(state) then
 		state.ramming = true
+		state.wallAt = math.max(state.wallAt, state.t)
+		state.backAt = math.huge
 	elseif not wallUp(state) and state.zone >= Config.World.zones and state.z >= Contact.wallFace(state.zone) then
-		state.spin = 0
-		state.revived, state.revivedCard = true, true
+		finish(state)
 	end
-end
-
------ muro -----
-
-local function finish(state: State)
-	emit(state, KIND.End, 0, 0)
-	state.done = true
-	state.duration = state.t + cfg.endTime
 end
 
 local function broke(state: State)
@@ -513,124 +452,155 @@ end
 
 --- Carga como un carnero: golpe, un paso atrás y otra vez.
 local function ram(state: State)
-	local beat = pace(state)
-	state.engaged = 0
-	state.hits += 1
-	state.spin -= state.input.stats.hitCost
-	if RunBlows.wall(state, 1) then
-		broke(state)
-		state.t += beat
-		return
+	local face = Contact.wallFace(state.zone) - radiusOf(state)
+	if state.t >= state.wallAt then
+		state.z = face
+		state.engaged = 0
+		state.hits += 1
+		state.spin -= state.input.stats.hitCost * state.rules.spinCost
+		state.wallAt = state.t + pace(state)
+		state.backAt = state.t + pace(state) / 2
+		if RunBlows.wall(state, 1) then
+			broke(state)
+		end
+	elseif state.t >= state.backAt then
+		state.backAt = math.huge
+		state.z = face - cfg.ramBack
+		emit(state, KIND.Move, 0, 0)
 	end
-	local z = state.z
-	state.t += beat / 2
-	state.z = z - cfg.ramBack
-	emit(state, KIND.Move, 0, 0)
-	state.t += beat / 2
-	state.z = z
+end
+
+--- Por el aire: recto y por encima de todo.
+local function glide(state: State, flight: RunState.Flight)
+	local time = math.min(DT, flight.left)
+	flight.left -= time
+	state.heading = math.atan2(flight.vx, flight.vz)
+	local x1, z1 = ahead(state, lengthOf(flight.vx, flight.vz) * time)
+	flight.vx = math.sin(state.heading) * lengthOf(flight.vx, flight.vz)
+	collect(state, x1, z1, time, 1)
+	state.spin -= lengthOf(x1 - state.x, z1 - state.z) * cfg.travelCost * state.rules.spinCost
+	state.x, state.z = x1, z1
+	state.t += time
+	waypoint(state)
+	enterZone(state)
+	if flight.left <= 0.001 then
+		state.flight = nil
+		if flight.ramp then
+			local p = Config.Pickups
+			RunBlows.boom(state, 0, state.x, state.z, p.crushRadius, p.crushPower)
+		end
+		waypoint(state)
+	end
 end
 
 ----- embestida -----
 
-local function braking(animal: Types.Animal): boolean
-	return animal.size >= 3 or (Traits.of(animal.species) == "shell" and (animal.shell or Config.Traits.shellHits) > 0)
-end
-
---- La embestida: recta, atravesando. La frenan los enormes, los caparazones y el muro.
-local function lunge(state: State, wanted: { x: number, z: number })
+local function launch(state: State, wanted: { x: number, z: number })
 	local d = Config.Dash
-	local world = state.input.world
 	state.charges -= 1
 	state.dashes += 1
 	state.engaged = 0
 	state.ramming = false
+	state.flight = nil
 	local dx, dz = wanted.x - state.x, wanted.z - state.z
 	-- detrás o al lado sale por el borde del cono
-	local angle = math.clamp(math.atan2(dx, math.max(0, dz)), -CONE, CONE)
-	local left = math.clamp(lengthOf(dx, dz) + d.follow, d.min, d.reach)
+	state.heading = math.clamp(math.atan2(dx, math.max(0, dz)), -CONE, CONE)
+	emit(state, KIND.Dash, state.charges, state.heading)
+	state.lunge = {
+		left = math.clamp(lengthOf(dx, dz) + d.follow, d.min, d.reach),
+		travelled = 0,
+		passed = {},
+		jumped = {},
+		combo = state.combo,
+		first = true,
+	}
+end
+
+--- Un paso embistiendo: atraviesa; la frenan los enormes, los caparazones y el muro.
+local function lunge(state: State, dash: RunState.Lunge)
+	local d = Config.Dash
+	local world = state.input.world
 	local speed = speedOf(state) * d.speed
-	state.heading = angle
-	emit(state, KIND.Dash, state.charges, angle)
-	state.dashing = true
-	local before = state.combo
-	local passed: { [number]: boolean } = {}
-	local jumped: { [number]: boolean } = {}
-	while left > 0.1 and not state.done do
-		local r = radiusOf(state)
-		local length = math.min(left, 6)
-		left -= length
-		local x1 = state.x + math.sin(state.heading) * length
-		local z1 = state.z + math.cos(state.heading) * length
-		local maxX = Contact.bounds(state.zone, z1, r, wallUp(state))
-		if math.abs(x1) > maxX then
-			state.heading = -math.sign(x1) * math.abs(state.heading)
-		end
-		x1, z1 = fit(state, x1, z1)
-		local x0, z0, t0 = state.x, state.z, state.t
-		local time = lengthOf(x1 - x0, z1 - z0) / speed
-		type Met = { animal: Types.Animal?, bumper: Types.Bumper?, f: number }
-		local met: { Met } = {}
-		for _, animal in world.inZone(state.zone) do
-			if not passed[animal.id] then
-				local f = meets(state, animal, x1, z1, time)
-				if f then
-					table.insert(met, { animal = animal, f = f })
-				end
+	local length = math.min(dash.left, speed * DT)
+	dash.left -= length
+	local x1, z1 = ahead(state, length)
+	local x0, z0, t0 = state.x, state.z, state.t
+	local time = lengthOf(x1 - x0, z1 - z0) / speed
+	type Met = { animal: Types.Animal?, bumper: Types.Bumper?, f: number }
+	local met: { Met } = {}
+	for _, animal in world.inZone(state.zone) do
+		if not dash.passed[animal.id] then
+			local f = meets(state, animal, x1, z1, time)
+			if f then
+				table.insert(met, { animal = animal, f = f })
 			end
-		end
-		for _, bumper in Pickups.bumpers(state.zone) do
-			if not jumped[bumper.id] then
-				local _, _, f = Contact.sweep(x0, z0, x1, z1, bumper.x, bumper.z, r + Contact.BUMPER_RADIUS)
-				if f then
-					table.insert(met, { bumper = bumper, f = f })
-				end
-			end
-		end
-		table.sort(met, function(a: Met, b: Met)
-			return a.f < b.f
-		end)
-		local upto: number = 1
-		for _, entry in met do
-			state.x, state.z, state.t = x0 + (x1 - x0) * entry.f, z0 + (z1 - z0) * entry.f, t0 + time * entry.f
-			local animal = entry.animal
-			if entry.bumper then
-				-- pasa por encima
-				jumped[entry.bumper.id] = true
-				emit(state, KIND.Bumper, entry.bumper.id, 0)
-				state.boost = Config.Pickups.bumperBoost
-			elseif animal and world.get(animal.id) then
-				passed[animal.id] = true
-				local stops = braking(animal)
-				RunBlows.smash(state, animal, state.heading)
-				RunBlows.settle(state)
-				if world.get(animal.id) then
-					shoveAlong(state, animal, state.heading, (room(state, animal, state.heading, 4)))
-				end
-				if stops then
-					upto, left = entry.f, 0
-					break
-				end
-			end
-		end
-		state.x, state.z, state.t = x0, z0, t0
-		collect(state, x1, z1, time, upto)
-		state.x, state.z, state.t = x0 + (x1 - x0) * upto, z0 + (z1 - z0) * upto, t0 + time * upto
-		RunBlows.settle(state)
-		if upto == 1 and wallUp(state) and state.z >= Contact.wallFace(state.zone) - radiusOf(state) - 0.05 then
-			left = 0
-			if RunBlows.wall(state, d.wall * (1 + (state.mods.dashDamage or 0))) then
-				broke(state)
-			end
-		end
-		if not state.done then
-			enterZone(state)
 		end
 	end
-	if state.combo - before >= d.strike then
-		state.strikes += 1
+	local r = radiusOf(state)
+	for _, bumper in Pickups.bumpers(state.zone) do
+		if not dash.jumped[bumper.id] then
+			local _, _, f = Contact.sweep(x0, z0, x1, z1, bumper.x, bumper.z, r + Contact.BUMPER_RADIUS)
+			if f then
+				table.insert(met, { bumper = bumper, f = f })
+			end
+		end
 	end
-	state.dashing = false
-	if not state.done then
+	table.sort(met, function(a: Met, b: Met)
+		return a.f < b.f
+	end)
+	local upto: number = 1
+	for _, entry in met do
+		state.x, state.z, state.t = x0 + (x1 - x0) * entry.f, z0 + (z1 - z0) * entry.f, t0 + time * entry.f
+		local animal = entry.animal
+		if entry.bumper then
+			-- pasa por encima
+			dash.jumped[entry.bumper.id] = true
+			emit(state, KIND.Bumper, entry.bumper.id, 0)
+			state.boost = Config.Pickups.bumperBoost
+		elseif animal and world.get(animal.id) then
+			dash.passed[animal.id] = true
+			local stops = RunPilot.braking(animal)
+			-- ¡PLACAJE!: estaba a punto de tocarlo por primera vez
+			local perfect = dash.first
+				and state.damage[animal.id] == nil
+				and dash.travelled + length * entry.f <= speedOf(state) * d.tackleWindow
+			dash.first = false
+			RunBlows.smash(state, animal, state.heading, perfect)
+			if perfect and state.charges < d.max + (state.mods.charges or 0) then
+				state.charges += 1
+				emit(state, KIND.Charge, state.charges, 0)
+			end
+			RunBlows.settle(state)
+			if world.get(animal.id) then
+				shove(state, animal, state.heading, (room(state, animal, state.heading, 4)))
+			end
+			if stops then
+				upto, dash.left = entry.f, 0
+				break
+			end
+		end
+	end
+	state.x, state.z, state.t = x0, z0, t0
+	collect(state, x1, z1, time, upto)
+	state.x, state.z, state.t = x0 + (x1 - x0) * upto, z0 + (z1 - z0) * upto, t0 + time * upto
+	dash.travelled += length
+	RunBlows.settle(state)
+	if upto == 1 and atWall(state) then
+		dash.left = 0
+		if RunBlows.wall(state, d.wall * (1 + (state.mods.dashDamage or 0))) then
+			broke(state)
+		end
+	end
+	if state.done then
+		return
+	end
+	enterZone(state)
+	waypoint(state)
+	if dash.left <= 0.1 then
+		if state.combo - dash.combo >= d.strike then
+			state.strikes += 1
+		end
+		state.lunge = nil
 		emit(state, KIND.Move, 0, 0)
 	end
 end
@@ -649,42 +619,53 @@ local function revive(state: State): boolean
 		return false
 	end
 	state.spin = state.input.stats.spin * part
-	state.t += 0.3
 	emit(state, KIND.Revive, 0, 0)
 	return true
 end
 
---- Un paso de la tirada: siempre deja el reloj más adelante.
-local function act(state: State)
-	local t0 = state.t
+--- Un paso fijo.
+local function tick(state: State)
+	local n = state.tick
+	state.t = math.max(state.t, n * DT)
+	local wheel = state.wheels[n]
+	if wheel ~= nil then
+		state.wheel = if type(wheel) == "number" then wheel else nil
+		state.wheels[n] = nil
+	end
 	local wanted = state.wanted
-	if state.t >= cfg.maxTime - cfg.endTime or #state.events >= cfg.maxEvents then
-		finish(state)
-	elseif wanted then
+	if wanted and wanted.tick <= n and not state.lunge then
 		state.wanted = nil
-		lunge(state, wanted)
-	elseif state.spin <= 0 then
-		if not revive(state) then
-			finish(state)
+		if state.charges > 0 and n * DT >= cfg.launchTime / state.input.stats.speed then
+			launch(state, wanted)
 		end
-	elseif state.ramming and wallUp(state) then
-		ram(state)
-	else
-		local animal = if state.engaged > 0 then state.input.world.get(state.engaged) else nil
-		if animal and animal.zone == state.zone then
-			follow(state, animal)
+	end
+	if n * DT >= cfg.maxTime - cfg.endTime or #state.events >= cfg.maxEvents then
+		finish(state)
+	elseif n * DT >= cfg.launchTime / state.input.stats.speed then
+		local dash, flight = state.lunge, state.flight
+		if dash then
+			lunge(state, dash)
+		elseif flight then
+			glide(state, flight)
+		elseif state.spin <= 0 then
+			if not revive(state) then
+				finish(state)
+			end
+		elseif state.ramming and wallUp(state) then
+			ram(state)
 		else
-			state.engaged = 0
-			drive(state)
+			roll(state)
 		end
 	end
 	if not state.done then
 		RunBlows.settle(state)
-		if state.t - t0 < 0.005 then
-			state.t = t0 + 0.02
-		end
 	end
+	state.tick = n + 1
 end
+
+----- API -----
+
+local NEUTRAL: RunState.Rules = { grip = 1, spinCost = 1, speed = 1, wind = 0 }
 
 function RunSim.begin(input: Input): State
 	local mods: Types.Mods = input.mods or {}
@@ -692,11 +673,12 @@ function RunSim.begin(input: Input): State
 	local state: State = {
 		input = input,
 		mods = mods,
+		rules = input.rules or NEUTRAL,
 		events = {},
 		sent = 0,
 		done = false,
 		duration = 0,
-		t = cfg.launchTime / input.stats.speed,
+		t = 0,
 		x = 0,
 		z = Herding.zoneStart(zone) + 6,
 		heading = 0,
@@ -707,6 +689,9 @@ function RunSim.begin(input: Input): State
 		wallHp = input.wallHp,
 		wallDamage = 0,
 		ramming = false,
+		tick = 0,
+		wheel = nil,
+		wheels = {},
 		damage = {},
 		knocked = {},
 		broken = {},
@@ -714,12 +699,17 @@ function RunSim.begin(input: Input): State
 		combo = 0,
 		charges = Config.Dash.start + (mods.charges or 0),
 		wanted = nil,
-		dashing = false,
+		lunge = nil,
+		flight = nil,
+		hitAt = {},
+		wallAt = 0,
+		backAt = math.huge,
 		engaged = 0,
-		tackles = 0,
+		presses = 0,
 		skipped = {},
 		dodged = {},
 		taken = {},
+		mud = false,
 		fallen = {},
 		revived = false,
 		revivedCard = false,
@@ -731,6 +721,7 @@ function RunSim.begin(input: Input): State
 		smashes = 0,
 		cracks = 0,
 		strikes = 0,
+		tackles = 0,
 		pickups = 0,
 		dashes = 0,
 	}
@@ -740,20 +731,42 @@ function RunSim.begin(input: Input): State
 	return state
 end
 
---- Calcula tramos enteros hasta pasar de `untilT` (o hasta que la peonza cae).
+--- Calcula los pasos que empiezan antes de `untilT` (o hasta que la peonza cae).
 function RunSim.step(state: State, untilT: number)
-	while not state.done and state.t < untilT do
-		act(state)
+	while not state.done and state.tick * DT < untilT do
+		tick(state)
 	end
 end
 
---- Pide una embestida hacia (x, z). Sale al empezar el siguiente tramo.
-function RunSim.dash(state: State, x: number, z: number): boolean
+--- Volante -1…1 desde ese paso; nil = piloto automático. Si el paso ya se calculó,
+--- entra en el siguiente. Devuelve el paso en el que entra.
+function RunSim.steer(state: State, at: number, wheel: number?): number
+	local when = math.max(state.tick, math.floor(at))
+	if wheel == nil then
+		state.wheels[when] = false
+	elseif wheel == wheel then
+		-- cuantizado igual que por la red, para que todos calculen lo mismo
+		state.wheels[when] = math.clamp(math.round(wheel * 16), -16, 16) / 16
+	end
+	return when
+end
+
+--- Volante tal como viaja (-16…16) y vuelta.
+function RunSim.wire(wheel: number?): number?
+	return if wheel then math.clamp(math.round(wheel * 16), -16, 16) else nil
+end
+
+function RunSim.wheel(wire: number?): number?
+	return if wire then wire / 16 else nil
+end
+
+--- Pide una embestida hacia (x, z) en ese paso (o el siguiente si no se dice).
+function RunSim.dash(state: State, x: number, z: number, at: number?): boolean
 	-- x ~= x sólo si es NaN
 	if state.done or state.wanted or state.charges <= 0 or x ~= x or z ~= z then
 		return false
 	end
-	state.wanted = { x = x, z = z }
+	state.wanted = { x = x, z = z, tick = math.max(state.tick, math.floor(at or state.tick)) }
 	return true
 end
 
@@ -763,6 +776,46 @@ function RunSim.drain(state: State): { Types.RunEvent }
 	table.move(state.events, state.sent + 1, #state.events, 1, fresh)
 	state.sent = #state.events
 	return fresh
+end
+
+--- Dónde estaba (o está) la peonza en el instante `t`, según sus sucesos.
+function RunSim.at(state: State, t: number): (number, number)
+	local events = state.events
+	local index = #events
+	while index > 1 and events[index].t > t do
+		index -= 1
+	end
+	local a, b = events[index], events[index + 1]
+	local bx, bz, bt = state.x, state.z, state.t
+	if b then
+		bx, bz, bt = b.x, b.z, b.t
+	end
+	local k = if bt > a.t then math.clamp((t - a.t) / (bt - a.t), 0, 1) else 1
+	return a.x + (bx - a.x) * k, a.z + (bz - a.z) * k
+end
+
+--- Corrige la peonza propia con un punto confirmado por el servidor. Devuelve el
+--- error en studs: con menos de `Config.Drive.tolerance` no toca nada; por encima
+--- de `snap`, la vista debería saltar en vez de fundir.
+function RunSim.correct(state: State, t: number, x: number, z: number): number
+	if t > state.t then
+		return 0
+	end
+	local mx, mz = RunSim.at(state, t)
+	local ex, ez = x - mx, z - mz
+	local err = lengthOf(ex, ez)
+	if err >= Config.Drive.tolerance then
+		for _, event in state.events do
+			if event.t >= t then
+				event.x += ex
+				event.z += ez
+			end
+		end
+		state.x += ex
+		state.z += ez
+		state.zone = math.max(state.zone, Herding.zoneAt(state.z))
+	end
+	return err
 end
 
 function RunSim.result(state: State): Result
@@ -781,54 +834,25 @@ function RunSim.result(state: State): Result
 		smashes = state.smashes,
 		cracks = state.cracks,
 		strikes = state.strikes,
+		tackles = state.tackles,
 		pickups = state.pickups,
 		dashes = state.dashes,
 	}
 end
 
---- La tirada entera. `pilot` puede pedir embestidas por el camino.
+--- La tirada entera. `pilot` se llama antes de cada paso (para conducir o embestir).
 function RunSim.run(input: Input, pilot: ((state: State) -> ())?): Result
 	local state = RunSim.begin(input)
 	while not state.done do
 		if pilot then
 			pilot(state)
 		end
-		RunSim.step(state, state.t + 0.2)
+		RunSim.step(state, state.tick * DT + DT / 2)
 	end
 	return RunSim.result(state)
 end
 
---- A qué embestiría alguien con buen ojo: recarga > manada > caparazón > recto.
---- (Para bots y órdenes de prueba.)
-function RunSim.aim(state: State): (number, number)
-	local function ahead(x: number, z: number): boolean
-		local dx, dz = x - state.x, z - state.z
-		return dz > 4 and math.abs(dx) <= dz and lengthOf(dx, dz) <= Config.Dash.reach - 6
-	end
-	for _, pickup in Pickups.at(state.zone, Pickups.turnAt(state.input.now + state.t)) do
-		if not state.taken[pickup.key] and ahead(pickup.x, pickup.z) then
-			return pickup.x, pickup.z
-		end
-	end
-	local bestX, bestZ, bestScore = state.x, state.z + 40, 0
-	local list = state.input.world.inZone(state.zone)
-	for _, animal in list do
-		local x, z = where(state, animal)
-		if ahead(x, z) then
-			local score = if braking(animal) then 1.5 else 1
-			for _, other in list do
-				local ox, oz = where(state, other)
-				if (ox - x) ^ 2 + (oz - z) ^ 2 < 100 then
-					score += 1
-				end
-			end
-			if score > bestScore then
-				bestX, bestZ, bestScore = x, z, score
-			end
-		end
-	end
-	return bestX, bestZ
-end
+RunSim.aim = RunPilot.aim
 
 --- Órdenes de prueba: cargas de más y forzar una recarga donde esté.
 function RunSim.give(state: State, charges: number)

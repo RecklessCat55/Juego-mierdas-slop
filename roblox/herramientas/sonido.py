@@ -666,7 +666,7 @@ def golpe(k, r, v):
     if v == 2:  # cachete
         return mezcla(0.16, (0, seco(r, 0.07, 700, 3_800), 1.0), (0, bombo(330, 130, 0.1, 0.02), 0.8), (0.004, nota, 0.25))
     if v == 3:  # porrazo gordo
-        return mezcla(0.22, (0, bombo(230, 78, 0.18, 0.025), 1.0), (0, toque(r, 1_700, 1.0, 0.014), 0.6), (0, marimba(k / 2, 0.16, 2.0), 0.55))
+        return mezcla(0.22, (0, bombo(230, 78, 0.18, 0.025), 1.0), (0, toque(r, 1_700, 1.0, 0.014), 0.8), (0, marimba(k / 2, 0.16, 2.0), 0.55), (0, seco(r, 0.03, 1_500, 5_000), 0.5))
     if v == 4:  # «plop»
         t = eje(0.11)
         plop = osc(glis(t, (0, 260), (0.07, 980), (0.11, 1_050)), len(t), [1, 0.1]) * perc(t, 0.002, 0.1)
@@ -684,7 +684,9 @@ def golpe_caparazon(k, r, v):
     hueco = modos(f, 0.14, [(1, 1, 0.085), (1.58, 0.75, 0.055), (2.43, 0.5, 0.035), (3.61, 0.3, 0.02)], 0.0007)
     capas = [(0, hueco, 0.9), (0, toque(r, 3_600 - 400 * v, 1.6, 0.009), 0.55), (0, bombo(280, 160, 0.05, 0.008), 0.35)]
     if v == 1:
-        capas.append((0.042, modos(f * 1.19, 0.07, [(1, 1, 0.045), (1.58, 0.6, 0.03)], 0.0007), 0.5))
+        capas.append((0.042, modos(f * 1.33, 0.07, [(1, 1, 0.045), (1.58, 0.6, 0.03)], 0.0007), 0.85))
+    if v == 2:  # más hueco: coco
+        capas.append((0, modos(f * 0.47, 0.12, [(1, 1, 0.08), (2.9, 0.4, 0.03)], 0.0007), 0.7))
     return sala(mezcla(0.18, *capas), 0.05, 0.3)
 
 
@@ -749,6 +751,9 @@ def golpazo(k, r, v):
     capas = [(0, bombo((340, 280)[v], (48, 40)[v], 0.5, 0.045), 1.0), (0, crujido, 0.42), (0, toque(r, 2_500, 0.7, 0.03), 0.55)]
     capas.append((0.012, modos((410, 300)[v], 0.45, [(1, 1, 0.3), (2.76, 0.6, 0.18), (5.4, 0.3, 0.1)]), 0.32))
     capas.append((0.02, desliza(0.3, [(0, (900, 1_500)[v]), (0.3, 140)], [1, 0.3, 0.1], 0.003, 0.15), 0.18))
+    capas.append((0, seco(r, 0.06, 1_800, 6_000), 0.6))
+    if v == 1:  # cristales
+        capas += [(0.03 + 0.028 * i, toque(r, r.uniform(2_000, 4_000), 4.0, 0.03), 0.6, r.uniform(-0.6, 0.6)) for i in range(6)]
     return sala(mezcla(0.62, *capas), 0.11, 0.7)
 
 
@@ -846,7 +851,7 @@ def embestida(k, r, v):
 def explosion(k, r, v):
     n = round(1.0 * SR)
     masa = filtra(r.standard_normal((n, 2)), biquad("alto", 60), biquad("bajo", (1_100, 2_000)[v])) * perc(eje(1.0), 0.003, (0.7, 0.55)[v])[:, None]
-    capas = [(0, bombo((170, 240)[v], (36, 45)[v], (0.7, 0.55)[v], 0.06), 1.1), (0, masa, 0.6), (0, toque(r, 1_900, 0.6, 0.04), 0.8)]
+    capas = [(0, bombo((170, 240)[v], (36, 45)[v], (0.7, 0.55)[v], 0.06), 1.1), (0, masa, 0.6), (0, toque(r, 1_900, 0.6, 0.04), 0.8), (0, seco(r, 0.08, 1_200, 5_000), 0.7)]
     # el «pum» de dibujos: un tubo que se hincha
     capas.append((0, desliza(0.22, [(0, 320), (0.22, 60)], [1, 0.4, 0.2], 0.004, 0.1), 0.45))
     for i in range(12):
@@ -931,6 +936,11 @@ def boss_in(k, r):
 def golpe_jefe(k, r, v):
     capas = [(0, bombo((210, 170, 260)[v], (50, 42, 60)[v], 0.3, 0.035), 1.0), (0, toque(r, (1_300, 2_100, 900)[v], 0.8, 0.03), 0.65)]
     capas.append((0, modos((150, 205, 118)[v], 0.3, [(1, 1, 0.2), (1.73, 0.7, 0.12), (2.9, 0.4, 0.08), (4.6, 0.3, 0.05)]), 0.6))
+    capas.append((0, seco(r, 0.05, (1_200, 2_000, 700)[v], (4_500, 6_000, 3_000)[v]), 0.7))
+    if v == 1:  # suena a corona
+        capas.append((0.02, modos(930, 0.25, [(1, 1, 0.18), (2.76, 0.5, 0.1)]), 0.4))
+    if v == 2:
+        capas.append((0.06, bombo(330, 110, 0.14, 0.03), 0.7))
     return sala(mezcla(0.38, *capas), 0.08, 0.5)
 
 

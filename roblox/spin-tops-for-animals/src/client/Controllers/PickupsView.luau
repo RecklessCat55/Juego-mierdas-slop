@@ -54,15 +54,16 @@ local COLORS: { [string]: Color3 } = {
 local ICONS: { [string]: string } = { battery = "🔋", giant = "⏫", bomb = "💣", coins = "💰", clones = "👥" }
 
 local neon = Enum.Material.Neon
+local BALL: Make.Shape, CYL: Make.Shape, WEDGE: Make.Shape = "ball", "cyl", "wedge"
 
 --- Las siluetas (y = 0 es el suelo; flotan alrededor de y = 2,6).
 local function pieces(kind: string): { Make.Piece }
 	local color = COLORS[kind]
 	if kind == "battery" then
 		return {
-			{ s = "cyl", z = Vector3.new(3.4, 2.6, 2.6), p = Vector3.new(0, 2.7, 0), r = FLAT, c = color },
-			{ s = "cyl", z = Vector3.new(0.7, 1.2, 1.2), p = Vector3.new(0, 4.7, 0), r = FLAT, c = Ui.WHITE },
-			{ s = "cyl", z = Vector3.new(0.5, 2.8, 2.8), p = Vector3.new(0, 1.5, 0), r = FLAT, c = rgb(40, 60, 45) },
+			{ s = CYL, z = Vector3.new(3.4, 2.6, 2.6), p = Vector3.new(0, 2.7, 0), r = FLAT, c = color },
+			{ s = CYL, z = Vector3.new(0.7, 1.2, 1.2), p = Vector3.new(0, 4.7, 0), r = FLAT, c = Ui.WHITE },
+			{ s = CYL, z = Vector3.new(0.5, 2.8, 2.8), p = Vector3.new(0, 1.5, 0), r = FLAT, c = rgb(40, 60, 45) },
 			{
 				z = Vector3.new(0.5, 1.5, 0.3),
 				p = Vector3.new(0.2, 3.2, -1.35),
@@ -83,7 +84,7 @@ local function pieces(kind: string): { Make.Piece }
 		return {
 			{ z = Vector3.new(1.5, 2, 1.2), p = Vector3.new(0, 2, 0), c = color, m = neon },
 			{
-				s = "wedge",
+				s = WEDGE,
 				z = Vector3.new(1.2, 2.2, 2.2),
 				p = Vector3.new(-1.1, 4.1, 0),
 				r = Vector3.new(0, 90, 0),
@@ -91,7 +92,7 @@ local function pieces(kind: string): { Make.Piece }
 				m = neon,
 			},
 			{
-				s = "wedge",
+				s = WEDGE,
 				z = Vector3.new(1.2, 2.2, 2.2),
 				p = Vector3.new(1.1, 4.1, 0),
 				r = Vector3.new(0, -90, 0),
@@ -101,29 +102,29 @@ local function pieces(kind: string): { Make.Piece }
 		}
 	elseif kind == "bomb" then
 		return {
-			{ s = "ball", z = Vector3.one * 3.6, p = Vector3.new(0, 2.7, 0), c = rgb(35, 30, 45) },
-			{ s = "cyl", z = Vector3.new(0.7, 1.4, 1.4), p = Vector3.new(0, 4.6, 0), r = FLAT, c = rgb(150, 150, 165) },
+			{ s = BALL, z = Vector3.one * 3.6, p = Vector3.new(0, 2.7, 0), c = rgb(35, 30, 45) },
+			{ s = CYL, z = Vector3.new(0.7, 1.4, 1.4), p = Vector3.new(0, 4.6, 0), r = FLAT, c = rgb(150, 150, 165) },
 			{
 				z = Vector3.new(0.3, 1.2, 0.3),
 				p = Vector3.new(0.3, 5.4, 0),
 				r = Vector3.new(0, 0, -30),
 				c = rgb(190, 150, 90),
 			},
-			{ s = "ball", z = Vector3.one * 0.9, p = Vector3.new(0.65, 6, 0), c = Ui.ORANGE, m = neon },
-			{ s = "ball", z = Vector3.one * 0.8, p = Vector3.new(-0.7, 3.4, -1.45), c = color, m = neon },
+			{ s = BALL, z = Vector3.one * 0.9, p = Vector3.new(0.65, 6, 0), c = Ui.ORANGE, m = neon },
+			{ s = BALL, z = Vector3.one * 0.8, p = Vector3.new(-0.7, 3.4, -1.45), c = color, m = neon },
 		}
 	elseif kind == "coins" then
 		local gold = rgb(255, 245, 160)
 		return {
 			{
-				s = "cyl",
+				s = CYL,
 				z = Vector3.new(0.6, 3.6, 3.6),
 				p = Vector3.new(0, 2.8, 0),
 				r = Vector3.new(0, 90, 0),
 				c = color,
 			},
 			{
-				s = "cyl",
+				s = CYL,
 				z = Vector3.new(0.8, 2.4, 2.4),
 				p = Vector3.new(0, 2.8, 0),
 				r = Vector3.new(0, 90, 0),
@@ -131,7 +132,7 @@ local function pieces(kind: string): { Make.Piece }
 				m = neon,
 			},
 			{ z = Vector3.new(0.5, 1.6, 0.9), p = Vector3.new(0, 2.8, 0), c = color },
-			{ s = "cyl", z = Vector3.new(0.4, 2.6, 2.6), p = Vector3.new(0.6, 1, 0.3), r = FLAT, c = color },
+			{ s = CYL, z = Vector3.new(0.4, 2.6, 2.6), p = Vector3.new(0.6, 1, 0.3), r = FLAT, c = color },
 		}
 	end
 	-- clones: tres peonzas pequeñas
@@ -141,9 +142,9 @@ local function pieces(kind: string): { Make.Piece }
 		local x, z = math.sin(angle) * 1.4, math.cos(angle) * 1.4
 		table.insert(
 			list,
-			{ s = "cyl", z = Vector3.new(0.7, 1.7, 1.7), p = Vector3.new(x, 2.9, z), r = FLAT, c = color, m = neon }
+			{ s = CYL, z = Vector3.new(0.7, 1.7, 1.7), p = Vector3.new(x, 2.9, z), r = FLAT, c = color, m = neon }
 		)
-		table.insert(list, { s = "ball", z = Vector3.one * 0.9, p = Vector3.new(x, 2.3, z), c = Ui.WHITE })
+		table.insert(list, { s = BALL, z = Vector3.one * 0.9, p = Vector3.new(x, 2.3, z), c = Ui.WHITE })
 		table.insert(list, { z = Vector3.new(0.3, 0.9, 0.3), p = Vector3.new(x, 3.6, z), c = Ui.WHITE })
 	end
 	return list
@@ -152,11 +153,11 @@ end
 local function mushroom(): { Make.Piece }
 	local red, cream = rgb(240, 60, 75), rgb(255, 242, 220)
 	local list: { Make.Piece } = {
-		{ s = "cyl", z = Vector3.new(2.4, B * 1.1, B * 1.1), p = Vector3.new(0, 1.2, 0), r = FLAT, c = cream },
-		{ s = "cyl", z = Vector3.new(0.5, B * 2, B * 2), p = Vector3.new(0, 2.6, 0), r = FLAT, c = cream, n = "Cap" },
-		{ s = "cyl", z = Vector3.new(1, B * 1.96, B * 1.96), p = Vector3.new(0, 3.3, 0), r = FLAT, c = red, n = "Cap" },
+		{ s = CYL, z = Vector3.new(2.4, B * 1.1, B * 1.1), p = Vector3.new(0, 1.2, 0), r = FLAT, c = cream },
+		{ s = CYL, z = Vector3.new(0.5, B * 2, B * 2), p = Vector3.new(0, 2.6, 0), r = FLAT, c = cream, n = "Cap" },
+		{ s = CYL, z = Vector3.new(1, B * 1.96, B * 1.96), p = Vector3.new(0, 3.3, 0), r = FLAT, c = red, n = "Cap" },
 		{
-			s = "cyl",
+			s = CYL,
 			z = Vector3.new(0.8, B * 1.45, B * 1.45),
 			p = Vector3.new(0, 4.1, 0),
 			r = FLAT,
@@ -164,19 +165,19 @@ local function mushroom(): { Make.Piece }
 			n = "Cap",
 		},
 		{
-			s = "cyl",
+			s = CYL,
 			z = Vector3.new(0.5, B * 0.8, B * 0.8),
 			p = Vector3.new(0, 4.65, 0),
 			r = FLAT,
 			c = red,
 			n = "Cap",
 		},
-		{ s = "ball", z = Vector3.one * 1.1, p = Vector3.new(0, 4.75, 0), c = cream, n = "Cap" },
+		{ s = BALL, z = Vector3.one * 1.1, p = Vector3.new(0, 4.75, 0), c = cream, n = "Cap" },
 	}
 	for index = 0, 4 do
 		local angle = index / 5 * math.pi * 2 + 0.3
 		table.insert(list, {
-			s = "ball",
+			s = BALL,
 			z = Vector3.one * 0.95,
 			p = Vector3.new(math.sin(angle) * B * 0.73, 3.85, math.cos(angle) * B * 0.73),
 			c = cream,

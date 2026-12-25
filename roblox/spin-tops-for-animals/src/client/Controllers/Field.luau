@@ -95,6 +95,8 @@ local Field = {}
 
 --- Animales conocidos (copia local de lo que manda el servidor)
 Field.animals = {} :: { [number]: Types.Animal }
+--- cambia cada vez que entra o sale uno
+Field.version = 0
 --- Objetivo elegido: 0 automático, -1 muro, >0 animal
 Field.focus = 0
 Field.FocusChanged = Signal.new() :: Signal.Signal<number>
@@ -254,7 +256,7 @@ local function buildView(animal: Types.Animal): View
 	local height = AnimalArt.height(species) * scale
 	local radius = Contact.animalRadius(animal.species, animal.size)
 	local color = Ui.RARITY[species.rarity]
-	local trait = Traits.of(animal.species)
+	local trait: Types.Trait? = Traits.of(animal.species)
 	local gui: BillboardGui = Ui.new("BillboardGui", {
 		Size = SIGN_WALK,
 		StudsOffsetWorldSpace = Vector3.new(0, math.max(height, radius * 2) + 1.8, 0),
@@ -312,7 +314,7 @@ local function buildView(animal: Types.Animal): View
 	model.Parent = folder
 	local view: View = {
 		model = model,
-		root = root,
+		root = root :: BasePart,
 		gui = gui,
 		title = title,
 		icon = icon,
@@ -467,11 +469,11 @@ local function pinned(animal: Types.Animal, x: number, z: number, dx: number, dz
 	return false
 end
 
---- Sólo quita vida (sin golpe a la vista).
+--- Sólo quita vida (sin golpe a la vista); negativa, la devuelve.
 function Field.hurt(id: number, amount: number)
 	local animal = Field.animals[id]
 	if animal then
-		animal.hp = math.max(0, animal.hp - amount)
+		animal.hp = math.clamp(animal.hp - amount, 0, animal.maxHp)
 		paintHp(id)
 	end
 end
@@ -496,26 +498,30 @@ function Field.hit(id: number, amount: number, dx: number, dz: number, power: nu
 	end
 end
 
---- El placaje: el animal resbala hacia delante (posición real, la de Herding),
---- levantando polvo, dejando surco y echado hacia atrás.
-function Field.push(id: number, value: number)
+--- El derrape a la vista de un empujón que ya está en Herding: polvo, surco y
+--- cuerpo echado hacia atrás.
+function Field.skid(id: number, value: number)
 	local animal = Field.animals[id]
-	if not animal then
-		return
-	end
-	local now = workspace:GetServerTimeNow()
-	local x, z = Herding.at(animal.seed, animal.zone, now)
-	Herding.push(animal.seed, animal.zone, value, now)
 	local view = views[id]
 	local dx, dz, instant = Herding.unpack(value)
 	local length = math.sqrt(dx * dx + dz * dz)
 	-- apartarse para hacer sitio (instantáneo) o esquivar por el aire no deja surco
-	if not view or instant or view.jump > 0 or length < 0.3 then
+	if not animal or not view or instant or view.jump > 0 or length < 0.3 then
 		return
 	end
+	local x, z = view.root.Position.X, view.root.Position.Z
 	view.skid, view.sx, view.sz = 1, dx / length, dz / length
 	Stage.skid(Vector3.new(x, 0, z), Vector3.new(x + dx, 0, z + dz), view.radius * 1.5)
 	Fx.burst(Vector3.new(x, 0.5, z), DUST, 3, 0.6 * view.scale)
+end
+
+--- El placaje de otra peonza: se empuja (posición real) y derrapa.
+function Field.push(id: number, value: number)
+	local animal = Field.animals[id]
+	if animal then
+		Herding.push(animal.seed, animal.zone, value, workspace:GetServerTimeNow())
+		Field.skid(id, value)
+	end
 end
 
 --- Esquiva de un salto.
@@ -545,6 +551,7 @@ local function forget(animal: Types.Animal): View?
 	local id = animal.id
 	Herding.forget(animal.seed, animal.zone)
 	Field.animals[id] = nil
+	Field.version += 1
 	cracked[id] = nil
 	if Field.focus == id then
 		Field.setFocus(0)
@@ -563,6 +570,13 @@ function Field.drop(id: number)
 			view.model:Destroy()
 		end
 	end
+end
+
+--- Vuelve sin efectos uno que se dio por vencido antes de tiempo.
+function Field.restore(animal: Types.Animal)
+	animal.hp = math.max(1, animal.hp)
+	Field.animals[animal.id] = animal
+	Field.version += 1
 end
 
 --- Cae: sale despedido hacia donde lo empujaban. Devuelve dónde estaba.
@@ -785,9 +799,11 @@ function Field.start()
 		for _, row in rows do
 			Field.animals[row[1]] = toAnimal(row)
 		end
+		Field.version += 1
 	end)
 	Net.on("Spawn", function(row: { number })
 		Field.animals[row[1]] = toAnimal(row)
+		Field.version += 1
 	end)
 	Net.on("Mutate", function(id: number, mutation: number, hp: number, maxHp: number)
 		local animal = Field.animals[id]

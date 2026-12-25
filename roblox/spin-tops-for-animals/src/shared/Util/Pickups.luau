@@ -153,4 +153,34 @@ function Pickups.extra(zone: number, turn: number): Pickup
 	return all(zone, turn)[Config.Pickups.perZone + 1]
 end
 
+export type Spot = { key: number, x: number, z: number }
+
+local ground: { [number]: { Spot } } = {}
+
+--- Charcos de barro (1…n) y, el último, la rampa de una zona en un turno.
+local function spots(zone: number, turn: number): { Spot }
+	local id = turn * 16 + zone
+	local list: { Spot }? = ground[id]
+	if list then
+		return list
+	end
+	local rng = Rng.new((turn % 1000003) * 577 + zone * 31)
+	local made: { Spot } = {}
+	for index = 1, Config.Pickups.mud + 1 do
+		local x, z = place(rng, zone, (index - 1) % 3 + 1)
+		table.insert(made, { key = -(id * 8 + index), x = x, z = z })
+	end
+	ground[id] = made
+	return made
+end
+
+function Pickups.mud(zone: number, turn: number): { Spot }
+	local list = spots(zone, turn)
+	return table.move(list, 1, Config.Pickups.mud, 1, {})
+end
+
+function Pickups.ramp(zone: number, turn: number): Spot
+	return spots(zone, turn)[Config.Pickups.mud + 1]
+end
+
 return Pickups

@@ -212,28 +212,34 @@ function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scal
 end
 
 --- El golpazo de la embestida: no se esquiva y parte caparazones de una vez.
-function RunBlows.smash(state: State, animal: Types.Animal, angle: number)
+--- `tackle` = ¡PLACAJE!, la embestida dada justo antes de tocar.
+function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackle: boolean)
 	if not alive(state, animal) then
 		return
 	end
-	local times = Config.Dash.damage
+	local times = if tackle then Config.Dash.tackle else Config.Dash.damage
 	local cracked = false
 	if Traits.of(animal.species) == "shell" and (animal.shell or Config.Traits.shellHits) > 0 then
 		animal.shell = 0
 		cracked = true
-		times = Config.Dash.shell
+		times = math.max(times, Config.Dash.shell)
 	end
 	state.dodged[animal.id] = true
 	local amount = math.floor(
 		state.power * times * (1 + (state.mods.dashDamage or 0)) * strength(state) * state.input.rng:range(0.92, 1.08)
 			+ 0.5
 	)
-	state.smashes += 1
 	if cracked then
 		state.cracks += 1
 		RunState.emit(state, KIND.Crack, animal.id, 0)
 	end
-	RunState.emit(state, KIND.Smash, animal.id, amount)
+	if tackle then
+		state.tackles += 1
+		RunState.emit(state, KIND.Tackle, animal.id, amount)
+	else
+		state.smashes += 1
+		RunState.emit(state, KIND.Smash, animal.id, amount)
+	end
 	wound(state, animal, amount, angle)
 end
 

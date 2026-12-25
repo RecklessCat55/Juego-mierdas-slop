@@ -10,9 +10,10 @@
 
 	Las ruedas las pone el montaje; el modelo sólo les hace las aletas.
 
-	Presupuesto sin ruedas (ellas gastan 12 piezas; 6 en el ligero): 18 en Común y
-	Raro, 26 en Épico y Legendario, 34 en Mítico y Secreto; y 8 en el ligero, que es
-	lo que queda tras quitar las piezas `d`. Lo comprueba CarArt.spec.
+	Presupuesto sin ruedas (ellas gastan 12 piezas, 10 con `through`; 4 en el
+	ligero): 18 en Común y Raro, 26 en Épico y Legendario, 34 en Mítico y Secreto
+	(2 más con `through`); y 10 en el ligero, que es lo que queda tras quitar las
+	piezas `d`. Lo comprueba CarArt.spec.
 
 	Trucos: una pieza que atraviesa el coche de lado a lado se ve en los dos costados
 	y cuenta una vez; un óvalo (E) grande redondea morros y techos; dos piezas en el
@@ -32,8 +33,9 @@ export type Model = {
 	tire: string?,
 	rim: string?,
 	spoke: string?,
-	--- une las dos ruedas de cada eje con la llanta (sólo lo usa P.legacy)
-	axles: boolean?,
+	--- llanta pasante: una pieza por eje en vez de dos. Sólo si la carrocería baja
+	--- hasta y ≈ 0,75 y tapa el centro, para que no se vea un eje
+	through: boolean?,
 }
 
 local P = {}
@@ -68,16 +70,7 @@ end
 local B = P.B
 
 --- óvalo: capós, techos, aletas, ojos. Nunca Neon.
-function P.E(
-	x: number,
-	y: number,
-	z: number,
-	sx: number,
-	sy: number,
-	sz: number,
-	color: string,
-	turn: Vector3?
-): Piece
+function P.E(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string, turn: Vector3?): Piece
 	local piece = B(x, y, z, sx, sy, sz, color, turn)
 	piece.s = "egg"
 	return piece
@@ -85,16 +78,7 @@ end
 local E = P.E
 
 --- cuña: alta por detrás (+Z)
-function P.W(
-	x: number,
-	y: number,
-	z: number,
-	sx: number,
-	sy: number,
-	sz: number,
-	color: string,
-	turn: Vector3?
-): Piece
+function P.W(x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string, turn: Vector3?): Piece
 	local piece = B(x, y, z, sx, sy, sz, color, turn)
 	piece.s = "wedge"
 	return piece
@@ -240,15 +224,15 @@ function P.eyes(e: Eyes): { Piece }
 			else E(x - side * e.w * 0.07, e.y - e.h * 0.07, front + 0.04, e.w * 0.56, e.h * 0.62, 0.26, P.BLACK)
 		table.insert(list, P.named(pupil, "Pupil"))
 		if e.glint then
-			local shine =
-				P.ball(x - side * e.w * 0.07 - 0.12, e.y + e.h * 0.1, front - 0.11, e.w * 0.17, P.WHITE, NEON)
+			local shine = P.ball(x - side * e.w * 0.07 - 0.12, e.y + e.h * 0.1, front - 0.11, e.w * 0.17, P.WHITE, NEON)
 			shine.d = true
 			table.insert(list, shine)
 		end
 		local turn = Vector3.new(0, 0, side * (e.tilt or 0))
 		if e.lid then
+			-- un óvalo algo mayor que el ojo, del que sólo asoma el borde de abajo
 			local shut = e.shut or 0.28
-			local lid = B(x, e.y + e.h * (0.62 - shut), front + depth * 0.22, e.w * 1.08, e.h * 0.34, depth * 0.8, e.lid, turn)
+			local lid = E(x, e.y + e.h * (0.62 - shut), e.z - 0.04, e.w * 1.14, e.h * 0.58, depth * 1.3, e.lid, turn)
 			lid.d = true
 			table.insert(list, lid)
 		end
@@ -283,25 +267,29 @@ function P.fender(wheel: Wheel, side: number, color: string, grow: number?): Pie
 	)
 end
 
---- Un solo óvalo que hace los dos arcos de un eje: de lado a lado del coche.
+--- Un solo óvalo que hace los dos arcos de un eje: de lado a lado del coche. Gasta
+--- la mitad que dos `fender`, pero la carrocería tiene que taparle el centro y
+--- llegar hasta wheel.z ∓ 0,6·d, o asoma por el morro o la culata.
 function P.arch(wheel: Wheel, color: string, grow: number?): Piece
 	local g = grow or 1
-	return E(0, wheel.d * 0.86, wheel.z, 2 * wheel.x + wheel.w + 0.1, wheel.d * 0.5 * g, wheel.d * 1.12 * g, color)
+	return E(0, wheel.d * 0.93, wheel.z, 2 * wheel.x + wheel.w + 0.55, wheel.d * 0.54 * g, wheel.d * 1.2 * g, color)
 end
 
 -- ---------------------------------------------------------------- ruedas
---- Goma, llanta y radio. El radio va cruzado, distinto en cada rueda.
-function P.wheels(model: Model, shine: boolean, light: boolean): { Piece }
+--- Goma, llanta y radio. El radio va cruzado, distinto en cada rueda. En el modelo
+--- ligero quedan sólo las gomas.
+function P.wheels(model: Model, shine: boolean): { Piece }
 	local list: { Piece } = {}
 	local tire, rim = model.tire or TIRE, model.rim or P.CHROME
-	local through = light or model.axles == true
 	local lit = if shine then NEON else nil
 	for i, wheel in { model.front or P.FRONT, model.rear or P.REAR } do
-		local y, cap = wheel.d / 2, wheel.d * 0.56
+		local y, cap = wheel.d / 2, wheel.d * (if model.through then 0.48 else 0.56)
 		for side = -1, 1, 2 do
 			table.insert(list, P.named(CX(wheel.w, wheel.d, side * wheel.x, y, wheel.z, tire), "Wheel"))
-			if not through then
-				table.insert(list, CX(wheel.w + 0.14, cap, side * wheel.x, y, wheel.z, rim, lit))
+			if not model.through then
+				local disc = CX(wheel.w + 0.14, cap, side * wheel.x, y, wheel.z, rim, lit)
+				disc.d = true
+				table.insert(list, disc)
 			end
 			local face = side * (wheel.x + wheel.w / 2 + 0.11)
 			local turn = Vector3.new(side * 25 + i * 40, 0, 0)
@@ -309,8 +297,10 @@ function P.wheels(model: Model, shine: boolean, light: boolean): { Piece }
 			spoke.d = true
 			table.insert(list, spoke)
 		end
-		if through then
-			table.insert(list, CX(2 * wheel.x + wheel.w + 0.14, cap, 0, y, wheel.z, rim, lit))
+		if model.through then
+			local disc = CX(2 * wheel.x + wheel.w + 0.14, cap, 0, y, wheel.z, rim, lit)
+			disc.d = true
+			table.insert(list, disc)
 		end
 	end
 	return list
@@ -324,7 +314,10 @@ function P.oldEyes(half: number, y: number, z: number, d: number, glint: boolean
 		table.insert(list, P.named(P.ball(side * half, y, z, d, P.WHITE), "Eye"))
 		table.insert(list, P.named(P.ball(side * half * 0.94, y - d * 0.03, z - d * 0.34, d * 0.6, P.BLACK), "Pupil"))
 		if glint then
-			table.insert(list, P.ball(side * half * 0.94 - d * 0.12, y + d * 0.13, z - d * 0.62, d * 0.2, P.WHITE, NEON))
+			table.insert(
+				list,
+				P.ball(side * half * 0.94 - d * 0.12, y + d * 0.13, z - d * 0.62, d * 0.2, P.WHITE, NEON)
+			)
 		end
 	end
 	return list
@@ -337,7 +330,7 @@ function P.legacy(model: Model, axle: number?): Model
 	local z = axle or 2.5
 	model.front = { d = 2.1, w = 1.1, x = 2.2, z = -z }
 	model.rear = { d = 2.5, w = 1.2, x = 2.25, z = z }
-	model.axles = true
+	model.through = true
 	local face, rest = 0, {} :: { Piece }
 	for _, piece in P.join(model.paint, model.trim) do
 		if piece.n == "Eye" or piece.n == "Pupil" or piece.n == "Mouth" then
@@ -349,7 +342,7 @@ function P.legacy(model: Model, axle: number?): Model
 	table.sort(rest, function(a, b)
 		return a.z.X * a.z.Y * a.z.Z > b.z.X * b.z.Y * b.z.Z
 	end)
-	for i = math.max(1, 9 - face), #rest do
+	for i = math.max(1, 11 - face), #rest do
 		rest[i].d = true
 	end
 	return model

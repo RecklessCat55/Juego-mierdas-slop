@@ -575,6 +575,11 @@ local function puffDecor(rig: Rig, x: number, y: number, at: number, color: Colo
 	end
 end
 
+--- Cuánto se aprietan las entradas letra a letra (1 hasta 9 letras).
+local function pace(rig: Rig): number
+	return math.min(1, 9 / math.max(1, rig.used))
+end
+
 --- Las piezas que acompañan a cada estilo.
 local function decorate(rig: Rig, style: string, l: Look)
 	local w, h = rig.width, rig.height
@@ -647,7 +652,7 @@ local function decorate(rig: Rig, style: string, l: Look)
 	elseif style == "giant" then
 		for index = 1, rig.used do
 			local glyph = rig.glyphs[index]
-			puffDecor(rig, glyph.x, glyph.y + 44, (index - 1) * 0.08 + 0.14, hex("#E9DCC8"))
+			puffDecor(rig, glyph.x, glyph.y + 44, (index - 1) * pace(rig) * 0.08 + 0.14, hex("#E9DCC8"))
 		end
 	elseif style == "weak" then
 		for index = 1, rig.used, 2 do
@@ -793,6 +798,8 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 	local x, y, rotation, size, alpha = g.x, g.y, 0, 1, 1
 	local calm = Fx.isCalm()
 	local i = index - 1
+	--- turno de entrada: en las palabras largas se aprietan para que lleguen todas a tiempo
+	local late = i * pace(word.rig)
 	--- salida de 0 a 1 en los últimos `seconds`, con las letras algo escalonadas
 	local function leave(seconds: number, stagger: number): number
 		return unit((t - (life - seconds) - g.n * stagger) / (seconds - stagger))
@@ -804,7 +811,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		return x, y, 0, 0.9 + 0.1 * out(t / 0.2), out(t / 0.15) * (1 - e)
 	end
 	if style == "perfect" then
-		local a = t - i * 0.035
+		local a = t - late * 0.035
 		size = stamp(math.max(0, a), 2.6, 0.13)
 		y -= (1 - out(a / 0.13)) * 70
 		rotation = side * 12 * (1 - unit(a / 0.4)) + math.sin(t * 6 - i * 0.7) * 2.5
@@ -817,7 +824,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		size *= 1 - e * 0.55
 		alpha *= 1 - e * e
 	elseif style == "good" then
-		local a = t - i * 0.028
+		local a = t - late * 0.028
 		y += (1 - back(a / 0.24)) * 62
 		size = 0.5 + 0.5 * back(a / 0.24)
 		rotation = side * 9 + math.sin(t * 8 - i) * 2
@@ -826,7 +833,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		y -= e * e * 58
 		alpha *= 1 - e
 	elseif style == "weak" then
-		local a = t - i * 0.02
+		local a = t - late * 0.02
 		size = 0.7 + 0.3 * back(a / 0.3)
 		alpha = unit(a / 0.12)
 		-- primero se desinfla y después se cae, letra a letra
@@ -873,7 +880,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		size = 1 - e * 0.35
 		alpha *= 1 - e
 	elseif style == "boing" then
-		local a = t - i * 0.045
+		local a = t - late * 0.045
 		local decay = math.max(0.12, 1 - a * 0.85)
 		local hop = math.abs(math.sin(a * 8.5))
 		y -= (if a > 0 then hop * 52 * decay else 0)
@@ -895,7 +902,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		size *= 1 + out(e) * 0.3
 		alpha *= 1 - e * e
 	elseif style == "strike" then
-		local a = t - i * 0.045
+		local a = t - late * 0.045
 		local roll = out(a / 0.3)
 		x -= (1 - roll) * 420
 		rotation = -(1 - roll) * 360
@@ -910,7 +917,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		end
 		alpha *= 1 - leave(0.3, 0)
 	elseif style == "giant" then
-		local a = t - i * 0.08
+		local a = t - late * 0.08
 		local fall = unit(a / 0.14)
 		y -= (1 - fall * fall) * 230
 		local squash = math.max(0, a - 0.14)
@@ -922,7 +929,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		size *= 1 - e * 0.6
 		alpha *= 1 - e
 	elseif style == "reward" then
-		local a = t - i * 0.03
+		local a = t - late * 0.03
 		size = stamp(math.max(0, a), 0.2, 0.14)
 		y += (1 - back(a / 0.2)) * 50 + math.sin(t * 9 - i * 0.8) * 4
 		rotation = side * 8
@@ -934,7 +941,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		size *= 1 - e * 0.75
 		alpha *= 1 - e * e * e
 	elseif style == "boss" then
-		local a = t - i * 0.06
+		local a = t - late * 0.06
 		size = stamp(math.max(0, a), 3.2, 0.14)
 		rotation = (if i % 2 == 0 then -3 else 3)
 		y += math.sin(t * 3 - i * 0.6) * 3
@@ -944,7 +951,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		size *= 1 + e * 0.6
 		alpha *= 1 - e
 	elseif style == "round" then
-		local a = t - i * 0.03
+		local a = t - late * 0.03
 		local come = back(a / 0.26)
 		x -= (1 - come) * 560
 		rotation = (1 - unit(a / 0.3)) * -20
@@ -955,7 +962,7 @@ local function poseGlyph(word: Word, g: Glyph, index: number, t: number): (numbe
 		rotation += e * 18
 		alpha *= 1 - e
 	else
-		local a = t - i * 0.03
+		local a = t - late * 0.03
 		size = stamp(math.max(0, a), 2.2, 0.1)
 		rotation = side * 8
 		alpha = unit(a / 0.05)
@@ -1462,7 +1469,7 @@ function Pop.combo(count: number, best: number?, quiet: boolean?)
 	local view = viewport()
 	c.k = view.Y * (if c.quiet then 0.068 else 0.125) / 100
 	-- a la derecha del centro, sin tapar la peonza ni las mejoras
-	c.x = view.X * (if c.quiet then 0.64 else 0.625)
+	c.x = view.X * (if c.quiet then 0.63 else 0.595)
 	c.y = view.Y * (if c.quiet then 0.31 else 0.43)
 	local style = LOOKS["combo" .. tier]
 	write(c.number, "×" .. count, style, 1, 0.55)
