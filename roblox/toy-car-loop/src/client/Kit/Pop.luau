@@ -1469,7 +1469,7 @@ function Pop.combo(count: number, best: number?, quiet: boolean?)
 	local view = viewport()
 	c.k = view.Y * (if c.quiet then 0.068 else 0.125) / 100
 	-- a la derecha del centro, sin tapar la peonza ni las mejoras
-	c.x = view.X * (if c.quiet then 0.63 else 0.595)
+	c.x = view.X * (if c.quiet then 0.63 else 0.635)
 	c.y = view.Y * (if c.quiet then 0.31 else 0.43)
 	local style = LOOKS["combo" .. tier]
 	write(c.number, "×" .. count, style, 1, 0.55)

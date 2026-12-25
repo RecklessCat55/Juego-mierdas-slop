@@ -22,8 +22,13 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 | 1 | Repaso de luz, cámara y menús; botón «TODO»; base y 9 coches de muestra | en marcha |
 | **1b** | **El subidón**: Fiebre, el circuito que suena, valor a la vista (`docs/DOPAMINA.md`) | diseñada; espera al kit de las peonzas |
 | 2 | Los otros 27 coches y los arreglos de la auditoría | esperando la muestra |
+| **2b** | **Fusionar coches**: 12 características, mezclas de mezclas y 12 recetas secretas (`docs/FUSION.md`) | diseñada; los modelos ya se hacen preparados |
 | 3 | Carreras conducidas con el coche que elijas, y clima que cambia el agarre | diseñada |
 | 4 | Más circuitos de carreras | por diseñar |
+
+## Los dos juegos
+
+**Sonido** con grabaciones reales y gratis (CC0), y reserva que nunca deja el juego mudo: `docs/SONIDO.md`. En marcha.
 
 ## Reglas para gastar poco
 

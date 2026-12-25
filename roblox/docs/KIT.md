@@ -131,4 +131,16 @@ exacto de luces y materiales. Antes de publicar hay que probar en Studio.
 - **Extras** `perks(lista, coste) offline(diario)` · **BoardView** `list(pieza, título, n) ranking(pieza, id, título, fn)`
 - **Fx** `number(pos, texto, color, tamaño?) burst(pos, color, n?, tamaño?) confetti fly(icono, desdeVector2, objeto, n?) shake isCalm` · **Toast** `show(texto, "good|bad|info|gold|epic", icono?)` · **Sfx** `play(id, tono?, volumen?)`
 - **Guide** (tutorial) `point(objeto, texto) say clear` · **Tips** (consejos de una vez) `offer(id, texto, objeto?) seen dismiss` · **Preview** `new(piezas, {parent, size, position, anchor, yaw, spin, shadow, z})` · **Counter** `new(pinta, segs)`
-- Orden de pantallas: Hud 10, evento 15, acción 20, avisos 25, ventanas 40, Toasts 60, Fx 70, Guide 80.
+- Orden de pantallas: Hud 10, evento 15, acción 20, avisos 25, Pop 30, ventanas 40, Toasts 60, Fx 70, Guide 80.
+- **Ui.outline(etiqueta, grosor, color?)** borde de texto que se va con el texto (`UIStroke.Transparency` es aparte de `TextTransparency`: sin esto quedan letras fantasma). `jugar.luau` falla si ve un texto invisible con borde.
+- **Fx.number**: tamaño en píxeles (no crece sin límite junto a la cámara); `tamaño >= 1.45` es crítico.
+
+### Pop: letras con vida
+Sólo para momentos (veredictos, golpes, combo); la información sigue con `Ui.text`. Todo sale de reservas y se anima en un `Heartbeat`; con `Fx.isCalm()` no hay temblores ni destellos.
+- `Pop.start()` crea las reservas al arrancar.
+- `Pop.word(texto, estilo, {at?: UDim2, size?: number, quiet?: boolean})` cartel en pantalla; `quiet` = pequeño y apartado (automático).
+- `Pop.world(posición, texto, estilo, tamaño?)` cartel de cómic en el mundo.
+- `Pop.combo(cuenta, mejor?, quiet?)` contador vivo (a partir de 2; tramos 2, 4, 7, 11, 16).
+- `Pop.comboEnd(total, {mult?, target?: GuiObject, onArrive?})` recuento y vuelo al dinero.
+- `Pop.clear()` quita todo al cambiar de escena.
+- Estilos: `perfect good weak smash crack dodge boing boom strike giant reward boss round` (uno desconocido sale como `good`).
