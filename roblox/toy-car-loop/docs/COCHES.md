@@ -13,7 +13,7 @@ seguir pareciendo un coche de juguete; tapadas las ruedas, tiene que seguir reco
 - **Aletas:** cada rueda tiene su arco (óvalo o cilindro del color de la carrocería, o una pieza del
   tema: lechuga, espuma, garra). Se acabó el eje a la vista de lado a lado.
 - **Ruedas de verdad:** goma gorda, llanta metida hacia dentro y un tapacubos con algo asimétrico
-  (radios, aspa, dibujo del tema) para que se note que giran.
+  (radios, aspa, dibujo del tema). Hoy ningún código hace girar las ruedas.
 - **Cara de coche:** ojos, que son los faros, con párpado o ceja según su carácter; una boca o
   parrilla; parachoques. Ninguna cara igual a otra.
 - **Trasera:** dos pilotos rojos y un escape. Es lo que más se ve en la carrera.
@@ -32,7 +32,13 @@ seguir pareciendo un coche de juguete; tapadas las ruedas, tiene que seguir reco
   - Entero: hasta 30 piezas en Común y Raro, 38 en Épico y Legendario, 46 en Mítico y Secreto.
     Para tus coches, el desfile, la carrera, el álbum y las miniaturas.
   - Ligero: hasta 14 piezas. Para los coches de los demás en sus pistas. Misma silueta y colores.
-- Medidas: hasta 6,9 de ancho, 7,35 de alto y unos 8 de largo. Pisa en y = 0 y mira a −Z.
+    Quedan las 4 gomas (sin llanta ni radio) y 10 piezas de carrocería y cara.
+- Las ruedas gastan 12 del entero (10 con `through`, llanta pasante), así que para el coche
+  quedan 18 en Común y Raro, 26 en Épico y Legendario y 34 en Mítico y Secreto. `through` sólo
+  vale si la carrocería baja hasta y ≈ 0,75 y tapa el centro: si no, se ve el eje.
+- **Fusiones:** cada pieza lleva grupo (`body`, `face`, `crown`, `tail`, `side`, `wheel`) y cada
+  modelo declara `mount` (roof, rear, flank, nose, width). La cara nunca va apoyada en la corona.
+- Medidas: hasta 6,9 de ancho, 7,35 de alto y unos 8 de largo (colas y llamas, hasta z = ±5,3). Pisa en y = 0 y mira a −Z.
 - `paint` y `trim` siguen igual: el acabado tiñe `paint`, y la cara no cambia nunca.
 
 ## 3. Subir de rareza se tiene que ver de lejos
@@ -94,3 +100,16 @@ que lo curva todo: disco encendido e inclinado, y trozos de coche cayendo hacia 
 Una hoja con los 36, en tres cuartos y por detrás, al lado de la de antes. De cada coche: se reconoce a
 120 px, se distingue de los demás en negro sobre blanco, no hay piezas que parpadeen por estar en el
 mismo plano, nada flota sin querer (salvo la rareza 6) y con los seis acabados sigue teniendo cara.
+
+## 6. Muestra aprobada (25-12): lo que vale para los otros 27
+
+Los 9 de muestra (woody, sneaker, duck, burger, shark, melon, rocket, dragon, nyx) son el nivel. Se copian de ahí: el
+bulto redondo como cuerpo, las cejas, las ruedas grandes detrás y el dibujo del tapacubos.
+
+- Falta en el kit: ayudantes de boca, parachoques y escape. Hacerlos lo primero, que se repiten 27 veces.
+- La boca, siempre clara y más grande de lo que parece necesario; se ve a 120 px.
+- Corona, cola y ruedas propias en todos: se acaba `P.legacy`. Las ruedas `through` sólo si la carrocería tapa el eje.
+- Ligero: conserva el color de los tapacubos (con ruedas todas negras queda soso).
+- Retoques: `nyx` cambia la cúpula de bulto por una cabina baja y afilada y la cola en curva de tres tramos; `burger` ondula la lechuga;
+  `sneaker` sonríe.
+- **Las ruedas tienen que girar** en la pista y en la carrera (hoy no las mueve nadie).

@@ -77,6 +77,11 @@ end
 
 local cache: { [string]: { Piece } } = {}
 
+--- Dónde apoya cada grupo de piezas en la carrocería de un modelo.
+function CarArt.mount(id: string): P.Mount
+	return (MODELS[id] or MODELS.woody)().mount :: P.Mount
+end
+
 --- Piezas de un modelo con su acabado (índice de Cars.MUTATIONS). Con `light`, el
 --- modelo ligero para verlo de lejos: sin las piezas de detalle.
 function CarArt.pieces(id: string, mutation: number, light: boolean?): { Piece }

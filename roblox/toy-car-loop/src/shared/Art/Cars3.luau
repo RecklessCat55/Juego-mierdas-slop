@@ -14,15 +14,8 @@ local ball = P.ball
 local CY = P.CY
 local CZ = P.CZ
 local join = P.join
+local E = P.E
 local named = P.named
-
---- Orejas triangulares vistas de frente.
-local function ears(half: number, y: number, z: number, w: number, h: number, t: number, color: string): { Piece }
-	return {
-		W(-half, y, z, t, h, w, color, Vector3.new(0, -90, 0)),
-		W(half, y, z, t, h, w, color, Vector3.new(0, 90, 0)),
-	}
-end
 
 --- Corre piezas a un lado (la cara de la luna va en su parte gorda).
 local function shift(list: { Piece }, x: number): { Piece }
@@ -35,34 +28,76 @@ end
 local MODELS: { [string]: () -> P.Model } = {}
 
 MODELS.dragon = function(): P.Model
-	-- alas en alto y echadas atrás: se ven de arriba sin salirse de los arcos
-	local wings: { Piece } = {}
-	for side = -1, 1, 2 do
-		table.insert(wings, W(side * 2.25, 5.3, 1, 0.35, 3.6, 2.5, "FF8420", Vector3.new(0, side * 64, 0)))
-		table.insert(wings, B(side * 2.25, 5.3, 0.95, 4, 0.45, 0.55, "FFD23B", Vector3.new(0, side * -26, side * 60)))
+	-- alas de murciélago abiertas, cuernos, cresta, humo en la nariz, cola con punta
+	-- y brasas bajo la panza
+	local red, deep, gold, bone = "DB2440", "9C1431", "FFC93B", "FFE9BC"
+	local function wing(side: number): Piece
+		return W(side * 1.9, 4.75, 1.25, 0.22, 2.8, 3, "FF8A1E", Vector3.new(0, side * 65, 0))
 	end
-	local slits: { Piece } = {}
-	for side = -1, 1, 2 do
-		table.insert(slits, named(ball(side * 0.85, 6.1, -3.65, 1.2, "FFF23C", NEON), "Eye"))
-		table.insert(slits, named(B(side * 0.82, 6.1, -4.22, 0.22, 0.8, 0.2, BLACK), "Pupil"))
+	local function arm(side: number): Piece
+		return P.rod(Vector3.new(side * 0.55, 3.35, 0.6), Vector3.new(side * 3.25, 6.3, 1.9), 0.34, deep)
 	end
-	return P.legacy({
-		paint = {
-			B(0, 2.75, 0.5, 3.4, 2.4, 5, "CE2438"),
-			B(0, 4.2, -1.6, 2.2, 2.4, 1.8, "CE2438"),
-			B(0, 5.6, -2.4, 3.1, 2.2, 2.6, "CE2438"),
-			B(0, 5.15, -4, 2.3, 1.2, 1, "CE2438"),
-			B(0, 2.9, 3.9, 1.6, 1.3, 2.4, "CE2438", Vector3.new(-14, 0, 0)),
+	local function horn(side: number): Piece
+		-- la barra da la dirección y el óvalo le saca punta
+		local piece = P.rod(Vector3.new(side * 0.7, 5.45, -2.15), Vector3.new(side * 1.45, 7, -0.95), 0.62, bone)
+		piece.s = "egg"
+		return piece
+	end
+	local function spike(y: number, z: number): Piece
+		return W(0, y, z, 0.34, 0.85, 1, gold)
+	end
+	local function tooth(side: number): Piece
+		return W(side * 0.66, 3.75, -4.72, 0.26, 0.55, 0.45, "FFFFFF", Vector3.new(0, side * 90, 180))
+	end
+	local function smoke(side: number): Piece
+		local puff = P.ball(side * 0.6, 5.15, -4.8, 0.46, "D8D3E4")
+		puff.t = 0.3
+		return puff
+	end
+	return {
+		paint = join(
+			{
+				E(0, 2.55, 0.45, 3.5, 2.4, 5.7, red),
+				E(0, 4.72, -2.55, 3.05, 2.3, 2.8, red),
+				E(0, 4.32, -3.9, 2.25, 1.3, 2.4, red),
+			},
+			P.group("tail", { E(0, 2.7, 3.35, 1.6, 1.35, 2.4, red) }),
+			P.group("tail", P.detail({ E(0, 3.2, 4.2, 0.9, 0.9, 1.9, red, Vector3.new(-32, 0, 0)) })),
+			P.detail({
+				E(0, 3.7, -1.75, 2.05, 2.8, 1.9, red),
+				E(0, 3.42, -3.5, 1.95, 0.62, 2.3, deep),
+				P.fender(P.FRONT, -1, deep),
+				P.fender(P.FRONT, 1, deep),
+				P.arch(P.REAR, deep, 0.85),
+			})
+		),
+		trim = join(
+			P.group("side", { wing(-1), wing(1) }),
+			P.group("side", P.detail({ arm(-1), arm(1) })),
+			P.detail({ E(0, 2.05, 0.15, 3.1, 1.9, 5.5, gold), spike(3.95, 0.9) }),
+			P.group("crown", P.detail({ horn(-1), horn(1), spike(6.1, -2) })),
+			P.group(
+				"tail",
+				P.detail({
+					B(0, 3.95, 4.55, 0.34, 1.05, 1.05, gold, Vector3.new(45, 0, 0)),
+					CZ(1.2, 0.7, -0.85, 1.6, 3.25, gold),
+				})
+			),
+			P.group("face", P.detail({ tooth(-1), tooth(1), smoke(-1), smoke(1) })),
+			P.detail({ B(0, 1.05, 0.3, 1.5, 0.14, 3.8, "FF7A14", nil, NEON) }),
+			P.eyes({ x = 0.8, y = 5.3, z = -3.62, w = 1.05, h = 1.05, iris = "FFF23C", brow = deep, tilt = 22 }),
+			P.tails(1, 2.85, 3.95, 0.55)
+		),
+		mount = {
+			roof = Vector3.new(0, 5.75, -2.3),
+			rear = Vector3.new(0, 2.7, 3.2),
+			flank = Vector3.new(1.7, 2.9, 0.8),
+			nose = Vector3.new(0, 4.2, -5),
+			width = 3.3,
 		},
-		trim = join(wings, slits, {
-			B(0, 1.85, 0.5, 3.48, 0.7, 4.6, "FFD23B"),
-			B(-1.05, 6.4, -1.45, 0.5, 1.6, 0.5, "FFEBB0", Vector3.new(34, 0, 0)),
-			B(1.05, 6.4, -1.45, 0.5, 1.6, 0.5, "FFEBB0", Vector3.new(34, 0, 0)),
-			B(0, 3.3, 5.2, 0.45, 1.6, 1.6, "FFD23B", Vector3.new(45, 0, 0)),
-			ball(0, 4.85, -5, 1, "FFA01F", NEON),
-		}),
-		rim = "FFA01F",
-	})
+		rim = "FF9414",
+		spoke = gold,
+	}
 end
 
 MODELS.kraken = function(): P.Model
@@ -277,27 +312,83 @@ MODELS.goldthrone = function(): P.Model
 end
 
 MODELS.nyx = function(): P.Model
-	local face: { Piece } = {}
-	for side = -1, 1, 2 do
-		table.insert(face, named(ball(side * 0.88, 4.2, -3.9, 1.35, "C6FF3C", NEON), "Eye"))
-		table.insert(face, named(B(side * 0.84, 4.2, -4.54, 0.24, 0.95, 0.2, "0B0712"), "Pupil"))
-		table.insert(face, B(side * 2.05, 3.05, -4.05, 1.7, 0.12, 0.12, "F1E9FF", Vector3.new(0, 0, side * 8)))
+	-- deportiva negra, baja y afilada, con cara de gata: orejas de toma de aire,
+	-- bigotes, garras, rabo en alto y esquirlas de neón flotando
+	local black, shine, purple, cream = "2A1F47", "47357A", "B64CFF", "F3EBFF"
+	local function ear(side: number): Piece
+		return W(side * 1.15, 4.05, -0.55, 0.55, 1.55, 1.35, black, Vector3.new(0, side * 90, 0))
 	end
-	return P.legacy({
-		paint = join({
-			B(0, 2.25, 0.5, 3.9, 2.1, 8.2, "241B38"),
-			B(0, 3.8, -2.85, 3.7, 2.8, 2.5, "241B38"),
-			B(0, 3.8, 1.7, 3.4, 1.2, 4.6, "241B38"),
-			CY(3.2, 0.85, 0, 4.7, 4.6, "241B38", nil, 0, 14),
-			CZ(1.5, 0.85, 0, 6.25, 4.45, "241B38", nil, 22),
-		}, ears(1.2, 5.85, -2.9, 1.3, 1.4, 0.8, "241B38")),
-		trim = join(face, ears(1.2, 5.65, -3.35, 0.75, 0.85, 0.15, "FF6FB8"), {
-			B(0, 3.85, 1.7, 3.5, 0.6, 4, "B64CFF", nil, NEON),
-			B(0, 1.1, 0.5, 3.1, 0.25, 7.2, "B64CFF", nil, NEON),
-			ball(0, 2.1, -4.1, 1.05, GOLD),
-		}),
-		rim = "B64CFF",
-	}, 3)
+	local function inner(side: number): Piece
+		return W(side * 1.17, 3.9, -0.87, 0.14, 0.95, 0.8, "FF6FC8", Vector3.new(0, side * 90, 0))
+	end
+	local function whisker(tilt: number): Piece
+		return B(0, 1.55, -4.62, 5.8, 0.09, 0.09, cream, Vector3.new(0, 0, tilt))
+	end
+	local function claw(side: number, z: number): Piece
+		return W(side * 2.2, 0.95, z, 0.32, 0.5, 0.95, cream, Vector3.new(0, 0, side * 14))
+	end
+	local function shard(x: number, y: number, z: number, d: number, color: string): Piece
+		return B(x, y, z, d, d, d, color, Vector3.new(45, 20, 45), NEON)
+	end
+	return {
+		paint = join(
+			{
+				B(0, 1.5, 0.2, 3.9, 1.25, 7.1, black),
+				W(0, 1.5, -3.95, 3.9, 1.25, 1.2, black),
+			},
+			P.group("crown", { ear(-1), ear(1) }),
+			P.group("tail", {
+				P.rod(Vector3.new(0, 2.4, 3.6), Vector3.new(0, 4.9, 4.75), 0.6, black),
+				P.rod(Vector3.new(0, 4.72, 4.78), Vector3.new(0, 5.85, 3.55), 0.6, shine),
+			}),
+			P.detail({
+				E(0, 2.05, -2.15, 3.8, 1.15, 3.9, shine),
+				P.arch(P.FRONT, shine, 0.9),
+				P.arch(P.REAR, shine, 1.05),
+			})
+		),
+		trim = join(
+			P.detail({
+				E(0, 2.7, 0.3, 2.9, 1.75, 3.8, "8C6CF0"),
+				B(0, 1.75, 0.2, 3.98, 0.22, 6.8, purple, nil, NEON),
+				B(0, 0.82, 0.2, 3, 0.16, 6.4, purple, nil, NEON),
+			}),
+			P.group("crown", P.detail({ inner(-1), inner(1) })),
+			P.group(
+				"face",
+				P.detail({
+					E(0, 1.75, -4.45, 0.55, 0.34, 0.35, "FF6FC8"),
+					whisker(7),
+					whisker(-7),
+				})
+			),
+			P.group("side", P.detail({ claw(-1, -1.3), claw(1, -1.3), claw(-1, -0.2), claw(1, -0.2) })),
+			P.group(
+				"tail",
+				P.detail({
+					CZ(1, 0.6, -0.9, 1.3, 3.9, purple, NEON),
+					CZ(1, 0.6, 0.9, 1.3, 3.9, purple, NEON),
+				})
+			),
+			-- imposible: flotan sin nada que las sujete
+			P.detail({
+				shard(-2.85, 4.7, -0.6, 0.55, purple),
+				shard(2.8, 5.35, 0.9, 0.45, "FFF23C"),
+				shard(-2.3, 6.1, 2.1, 0.38, "FFF23C"),
+			}),
+			P.eyes({ x = 1, y = 2.5, z = -3.65, w = 1.2, h = 1.05, iris = "EEFF3A", brow = shine, tilt = 22 }),
+			P.tails(1.45, 1.75, 3.82, 0.6)
+		),
+		mount = {
+			roof = Vector3.new(0, 3.5, -0.1),
+			rear = Vector3.new(0, 2.1, 3.75),
+			flank = Vector3.new(1.95, 1.7, -0.6),
+			nose = Vector3.new(0, 1.55, -4.5),
+			width = 3.6,
+		},
+		rim = purple,
+		spoke = "EEFF3A",
+	}
 end
 
 MODELS.galaxy = function(): P.Model

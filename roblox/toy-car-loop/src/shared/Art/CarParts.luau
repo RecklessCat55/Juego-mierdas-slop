@@ -25,9 +25,15 @@ local Make = require(script.Parent.Parent.Kit.Make)
 export type Piece = Make.Piece
 --- diámetro, ancho, distancia del centro a cada costado y sitio a lo largo
 export type Wheel = { d: number, w: number, x: number, z: number }
+--- A qué parte del coche pertenece una pieza; las fusiones cambian grupos enteros.
+export type Group = "body" | "face" | "crown" | "tail" | "side" | "wheel"
+--- Dónde apoya cada grupo en esta carrocería (`flank` es el costado derecho, +X) y lo
+--- ancha que es, para escalar lo que venga de otra.
+export type Mount = { roof: Vector3, rear: Vector3, flank: Vector3, nose: Vector3, width: number }
 export type Model = {
 	paint: { Piece },
 	trim: { Piece },
+	mount: Mount?,
 	front: Wheel?,
 	rear: Wheel?,
 	tire: string?,
@@ -104,7 +110,6 @@ local function cylinder(
 	piece.s = "cyl"
 	return piece
 end
-P.cylinder = cylinder
 
 --- cilindro tumbado de lado a lado
 function P.CX(length: number, d: number, x: number, y: number, z: number, color: string, m: Enum.Material?): Piece
@@ -175,6 +180,14 @@ function P.detail(list: { Piece }): { Piece }
 	return list
 end
 
+--- Marca el grupo de unas piezas. Sin marcar cuentan como "body".
+function P.group(name: Group, list: { Piece }): { Piece }
+	for _, piece in list do
+		piece.g = name
+	end
+	return list
+end
+
 --- La misma pieza en los dos costados: `make(-1)` y `make(1)`.
 function P.both(make: (side: number) -> Piece): { Piece }
 	return { make(-1), make(1) }
@@ -232,24 +245,27 @@ function P.eyes(e: Eyes): { Piece }
 		if e.lid then
 			-- un óvalo algo mayor que el ojo, del que sólo asoma el borde de abajo
 			local shut = e.shut or 0.28
-			local lid = E(x, e.y + e.h * (0.62 - shut), e.z - 0.04, e.w * 1.14, e.h * 0.58, depth * 1.3, e.lid, turn)
+			local lid = E(x, e.y + e.h * (0.56 - shut), e.z - 0.03, e.w * 1.08, e.h * 0.5, depth * 1.2, e.lid, turn)
 			lid.d = true
 			table.insert(list, lid)
 		end
 		if e.brow then
-			local brow = B(x, e.y + e.h * 0.64, front + 0.05, e.w * 1.15, e.h * 0.2, 0.4, e.brow, turn)
+			local brow = B(x, e.y + e.h * 0.52, front + 0.05, e.w * 1.15, e.h * 0.2, 0.4, e.brow, turn)
 			brow.d = true
 			table.insert(list, brow)
 		end
 	end
-	return list
+	return P.group("face", list)
 end
 
 --- Dos pilotos rojos, redondos, mirando atrás.
 function P.tails(x: number, y: number, z: number, d: number): { Piece }
-	return P.detail(P.both(function(side)
-		return P.named(CZ(0.24, d, side * x, y, z, P.RED, NEON), "Tail")
-	end))
+	return P.group(
+		"tail",
+		P.detail(P.both(function(side)
+			return P.named(CZ(0.24, d, side * x, y, z, P.RED, NEON), "Tail")
+		end))
+	)
 end
 
 -- ---------------------------------------------------------------- aletas
@@ -272,7 +288,7 @@ end
 --- llegar hasta wheel.z ∓ 0,6·d, o asoma por el morro o la culata.
 function P.arch(wheel: Wheel, color: string, grow: number?): Piece
 	local g = grow or 1
-	return E(0, wheel.d * 0.93, wheel.z, 2 * wheel.x + wheel.w + 0.55, wheel.d * 0.54 * g, wheel.d * 1.2 * g, color)
+	return E(0, wheel.d * 0.93, wheel.z, 2 * wheel.x + wheel.w + 0.34, wheel.d * 0.54 * g, wheel.d * 1.2 * g, color)
 end
 
 -- ---------------------------------------------------------------- ruedas
@@ -303,7 +319,7 @@ function P.wheels(model: Model, shine: boolean): { Piece }
 			table.insert(list, disc)
 		end
 	end
-	return list
+	return P.group("wheel", list)
 end
 
 -- ---------------------------------------------------------------- modelos sin rehacer
@@ -320,7 +336,7 @@ function P.oldEyes(half: number, y: number, z: number, d: number, glint: boolean
 			)
 		end
 	end
-	return list
+	return P.group("face", list)
 end
 
 --- Para los modelos que aún no se han rehecho: ruedas como antes (unidas por el eje)
@@ -331,6 +347,13 @@ function P.legacy(model: Model, axle: number?): Model
 	model.front = { d = 2.1, w = 1.1, x = 2.2, z = -z }
 	model.rear = { d = 2.5, w = 1.2, x = 2.25, z = z }
 	model.through = true
+	model.mount = {
+		roof = Vector3.new(0, 4.3, 0),
+		rear = Vector3.new(0, 2.5, 3.4),
+		flank = Vector3.new(1.9, 2.6, 0),
+		nose = Vector3.new(0, 2.5, -3.4),
+		width = 3.8,
+	}
 	local face, rest = 0, {} :: { Piece }
 	for _, piece in P.join(model.paint, model.trim) do
 		if piece.n == "Eye" or piece.n == "Pupil" or piece.n == "Mouth" then
@@ -339,7 +362,7 @@ function P.legacy(model: Model, axle: number?): Model
 			table.insert(rest, piece)
 		end
 	end
-	table.sort(rest, function(a, b)
+	table.sort(rest, function(a: Piece, b: Piece)
 		return a.z.X * a.z.Y * a.z.Z > b.z.X * b.z.Y * b.z.Z
 	end)
 	for i = math.max(1, 11 - face), #rest do

@@ -30,6 +30,8 @@ export type Piece = {
 	shadow: boolean?,
 	--- detalle: se puede quitar en una versión ligera del modelo
 	d: boolean?,
+	--- grupo de la pieza, para quien mezcle modelos (cara, cola, ruedas…)
+	g: string?,
 }
 
 local Make = {}

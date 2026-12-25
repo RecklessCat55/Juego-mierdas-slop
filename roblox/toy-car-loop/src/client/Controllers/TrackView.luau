@@ -556,7 +556,7 @@ local function makeCar(plot: Plot, key: string, slot: number): Car?
 		return nil
 	end
 	size = math.clamp(size, 1, #TRACK_SCALE)
-	local model, root = Make.rig("Car", CarArt.pieces(id, mutation), TRACK_SCALE[size])
+	local model, root = Make.rig("Car", CarArt.pieces(id, mutation, not plot.mine), TRACK_SCALE[size])
 	local top, rear = extents(model, root)
 	local car: Car = {
 		top = top,
