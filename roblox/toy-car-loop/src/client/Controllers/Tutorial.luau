@@ -5,6 +5,7 @@
 	pasos los guarda el servidor (analítica de embudo) y quien vuelve no repite.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
@@ -171,10 +172,51 @@ local function gateLesson(step: number)
 	end
 end
 
+--- El «cobrar» de la primera misión cumplida, ya dentro de su ventana. El kit no lo
+--- expone: se busca por su texto.
+local function claimButton(): GuiObject?
+	local player = Players.LocalPlayer :: Player
+	local screen = player:FindFirstChildOfClass("PlayerGui")
+	local layer = screen and screen:FindFirstChild("Panels")
+	local window = layer and layer:FindFirstChild("quests")
+	if not window then
+		return nil
+	end
+	local claim = Loc.t("claim")
+	local buttons: { GuiButton } = {}
+	for _, label in window:GetDescendants() do
+		if label:IsA("TextLabel") and label.Text == claim then
+			local button = label:FindFirstAncestorWhichIsA("GuiButton")
+			if button then
+				table.insert(buttons, button)
+			end
+		end
+	end
+	table.sort(buttons, function(a: GuiButton, b: GuiButton): boolean
+		return a.AbsolutePosition.Y < b.AbsolutePosition.Y
+	end)
+	for index, quest in Store.get("quests") or {} do
+		if quest.have >= quest.goal then
+			return buttons[index]
+		end
+	end
+	return nil
+end
+
 local function update()
 	check()
-	if done[DONE] or Panels.current() or Store.get("racing") == true then
+	if done[DONE] or Store.get("racing") == true then
 		hide()
+		return
+	end
+	local window = Panels.current()
+	if window then
+		local claim = if window == "quests" and Store.number("step") >= ORDER then claimButton() else nil
+		if claim then
+			point(claim, "tuto_quest")
+		else
+			hide()
+		end
 		return
 	end
 	local step = 1
