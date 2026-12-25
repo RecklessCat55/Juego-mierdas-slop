@@ -36,4 +36,5 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 - Ficheros con un solo dueño. Nadie empieza algo que dependa de un trabajo a medias.
 - Pruebas del trozo tocado mientras se trabaja; la batería completa, una vez al cerrar la fase.
 - Fotos: sólo las que alguien vaya a mirar. Informes de 15 líneas como mucho.
-- Al cerrar cada fase: revisar, `todo.sh`, guardar y subir, reconstruir los `.rbxl` y avisar.
+- Al cerrar cada fase: revisar, `todo.sh`, **pasar la prueba de diversión (`docs/PRUEBA.md`) y arreglar lo que falle**,
+  guardar y subir, reconstruir los `.rbxl` y avisar con el veredicto.
