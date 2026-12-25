@@ -594,7 +594,7 @@ class Juego:
 
         def manda() -> dict:
             # expectedPrice: si algún día cobraran por subirlo, que falle en vez de gastar Robux
-            contexto = {"creator": self.creador(), "expectedPrice": 0}
+            contexto = {"creator": creador, "expectedPrice": 0}
             if tipo.startswith("image"):
                 contexto["assetPrivacy"] = "OpenUse"  # sin esto no vale de icono ni de miniatura
             peticion = {
@@ -626,6 +626,7 @@ class Juego:
             def apunta(r: dict) -> None:
                 pendientes[hueco] = {"operacion": self.operacion_de(r), "huella": marca}
 
+            creador = self.creador()  # antes de la señal: cortarse aquí no deja ninguna duda
             self.una_vez(hueco, marca, manda, apunta, relativa, mirar)
         try:
             r = self.resultado(pendientes[hueco]["operacion"], "asset:write", {"assetId": "{recurso}"})

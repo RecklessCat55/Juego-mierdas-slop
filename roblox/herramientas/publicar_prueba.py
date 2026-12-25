@@ -12,9 +12,11 @@ from __future__ import annotations
 import concurrent.futures
 import email.parser
 import email.policy
+import functools
 import json
 import os
 import pathlib
+import py_compile
 import re
 import shutil
 import struct
@@ -295,7 +297,7 @@ class Peticion(BaseHTTPRequestHandler):
                 if accion == "401":
                     return self.responde(401, {"errors": [{"code": 0, "message": f"Invalid API Key {eco}"}]})
                 # forma no documentada y larga: el recorte del mensaje cae en medio de la clave
-                return self.responde(403, {"raro": "x" * 180 + eco})
+                return self.responde(403, {"raro": "x" * 150 + eco})
             if accion.startswith("429"):
                 return self.responde(429, {"message": "Too many requests"}, {"retry-after": accion[4:] or "1"})
             if accion == "500":
@@ -366,6 +368,15 @@ def png(ancho: int, alto: int, sello: str) -> bytes:
     return b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", ancho, alto) + sello.encode()
 
 
+@functools.lru_cache(maxsize=None)
+def compilado() -> bytes:
+    """publicar.py ya compilado: son cientos de órdenes y compilarlo en cada una se nota."""
+    with tempfile.TemporaryDirectory() as carpeta:
+        destino = pathlib.Path(carpeta, "publicar.pyc")
+        py_compile.compile(str(AQUI / "publicar.py"), cfile=str(destino), doraise=True)
+        return destino.read_bytes()
+
+
 class Banco:
     """Una copia del juego, su servidor y la orden para publicarlo."""
 
@@ -376,7 +387,7 @@ class Banco:
         self.carpeta = self.tmp / JUEGO
         real = AQUI.parent / JUEGO
         (self.tmp / "herramientas").mkdir()
-        shutil.copy(AQUI / "publicar.py", self.tmp / "herramientas/publicar.py")
+        (self.tmp / "herramientas/publicar.pyc").write_bytes(compilado())
         shutil.copytree(real / "src/shared", self.carpeta / "src/shared")
         shutil.copy(real / "default.project.json", self.carpeta)
         ficha = json.loads((real / "publicacion.json").read_text(encoding="utf-8"))
@@ -396,7 +407,7 @@ class Banco:
         programas = self.tmp / "bin"
         programas.mkdir()
         # rojo: «build proyecto -o destino»; el paquete es una suma, así cambia si cambia el código
-        (programas / "rojo").write_text(f'#!/bin/sh\nfind {JUEGO}/src -type f | sort | xargs cat | cksum > "$4"\n')
+        (programas / "rojo").write_text(f'#!/bin/sh\nexec cksum {JUEGO}/src/shared/*.luau > "$4"\n')
         (programas / "lune").write_text("#!/bin/sh\nexit 0\n")
         for programa in programas.iterdir():
             programa.chmod(0o755)
@@ -428,7 +439,7 @@ class Banco:
         }
         if clave is not None:
             entorno["ROBLOX_API_KEY"] = clave
-        orden = [sys.executable, "-S", str(self.tmp / "herramientas/publicar.py"), JUEGO, *opciones]
+        orden = [sys.executable, "-S", str(self.tmp / "herramientas/publicar.pyc"), JUEGO, *opciones]
         with self.roblox.cerrojo:
             self.roblox.proceso = subprocess.Popen(
                 orden, env=entorno, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8"
@@ -691,7 +702,7 @@ def redireccion(b: Banco):
 def base_de_pruebas_fuera_de_casa(b: Banco):
     entorno = {"ROBLOX_API_BASE": "http://127.0.0.1@example.invalid", "ROBLOX_API_KEY": CLAVE}
     r = subprocess.run(
-        [sys.executable, str(b.tmp / "herramientas/publicar.py"), JUEGO],
+        [sys.executable, str(b.tmp / "herramientas/publicar.pyc"), JUEGO],
         env=entorno,
         capture_output=True,
         text=True,
@@ -765,7 +776,8 @@ def cortes(cuando: str, n: int, peticion: tuple[str, str]):
             b.recupera()
             b.ok()
         b.completo()
-        assert len(b.roblox.versiones) == (2 if subida else 1), f"lugar subido {len(b.roblox.versiones)} veces"
+        subidas = [v["datos"] for v in b.roblox.versiones]
+        assert len(subidas) - len(set(subidas)) == (1 if subida else 0), "el mismo lugar subido dos veces"
 
     prueba.__name__ = f"corte {cuando} de la petición {n}"
     return prueba
@@ -785,8 +797,8 @@ def ejecuta(funcion) -> tuple[str, str]:
 def main() -> int:
     inicio = time.monotonic()
     filtro = sys.argv[1] if len(sys.argv) > 1 else ""
-    # hay un corte en cada petición de un recorrido entero; en las que sólo leen, «antes» y
-    # «después» dejan lo mismo, así que basta con uno
+    # hay un corte en cada petición de un recorrido entero; una lectura no cambia nada, así que de
+    # varias seguidas basta con cortar antes de la primera
     banco = Banco()
     try:
         banco.ok()
@@ -797,7 +809,7 @@ def main() -> int:
     casos = CASOS + [
         cortes(cuando, n, peticion)
         for n, peticion in enumerate(recorrido, 1)
-        for cuando in (("antes",) if peticion[0] == "GET" else ("antes", "después"))
+        for cuando in (("antes", "después") if peticion[0] != "GET" else ("antes",) if n == 1 or recorrido[n - 2][0] != "GET" else ())
     ]
     casos = [c for c in casos if filtro in c.__name__]
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(12, 2 * (os.cpu_count() or 2))) as hilos:

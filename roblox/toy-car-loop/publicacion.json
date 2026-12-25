@@ -11,9 +11,7 @@
 			"🏁 Every 10 minutes, race Nyx around the room. Grab boosts and dodge the oil!",
 			"💤 Your track keeps earning while you are away",
 			"",
-			"Up to 6 players per server, and playing with friends earns extra cash. Play on computer, phone and tablet, in English, Spanish and Portuguese. The shop is optional and nothing in it is random.",
-			"",
-			"Made by RecklessCat55"
+			"Up to 6 players per server, and playing with friends earns extra cash. Play on computer, phone and tablet, in English, Spanish and Portuguese. The shop is optional and nothing in it is random."
 		],
 		"es-es": [
 			"¡Monta una pista de coches de juguete en un dormitorio gigante! Los coches dan vueltas solos y cruzan puertas como +5 y ×2, y el ORDEN de las puertas cambia lo que paga cada vuelta.",
@@ -25,9 +23,7 @@
 			"🏁 Cada 10 minutos, corre contra Nyx por toda la habitación. ¡Pilla impulsos y esquiva el aceite!",
 			"💤 Tu pista sigue ganando dinero cuando no estás",
 			"",
-			"Hasta 6 jugadores por servidor, y con amigos ganas más dinero. En ordenador, móvil y tableta, en español, inglés y portugués. La tienda es opcional y no vende nada al azar.",
-			"",
-			"Creado por RecklessCat55"
+			"Hasta 6 jugadores por servidor, y con amigos ganas más dinero. En ordenador, móvil y tableta, en español, inglés y portugués. La tienda es opcional y no vende nada al azar."
 		],
 		"pt-br": [
 			"Monte uma pista de carrinhos de brinquedo em um quarto gigante! Os carros dão voltas sozinhos e passam por portões como +5 e ×2, e a ORDEM dos portões muda quanto cada volta paga.",
@@ -39,16 +35,10 @@
 			"🏁 A cada 10 minutos, corra contra a Nyx pelo quarto inteiro. Pegue impulsos e desvie do óleo!",
 			"💤 Sua pista continua rendendo quando você não está",
 			"",
-			"Até 6 jogadores por servidor, e com amigos você ganha mais dinheiro. No computador, celular e tablet, em português, inglês e espanhol. A loja é opcional e não vende nada aleatório.",
-			"",
-			"Criado por RecklessCat55"
+			"Até 6 jogadores por servidor, e com amigos você ganha mais dinheiro. No computador, celular e tablet, em português, inglês e espanhol. A loja é opcional e não vende nada aleatório."
 		]
 	},
 	"parrafo_es": "🇪🇸 También en español: monta tu pista, ordena las puertas y corre contra Nyx.",
-	"nombre_traducido": {
-		"es-es": "Toy Car Loop 🏎️",
-		"pt-br": "Toy Car Loop 🏎️"
-	},
 	"jugadores_maximos": 6,
 	"dispositivos": {
 		"ordenador": true,
@@ -75,6 +65,10 @@
 		{
 			"fichero": "marketing/miniatura-3.png",
 			"texto": "Players racing the limousine of Nyx around the room"
+		},
+		{
+			"fichero": "marketing/miniatura-4.png",
+			"texto": "Players gasping at a legendary dinosaur car in the parade"
 		}
 	],
 	"audio": {
