@@ -47,24 +47,42 @@ RunSim.run(input, pilot?): Result         -- para bots y pruebas: begin + step h
 - `Contact.sweep(x0, z0, x1, z1, cx, cz, r)`: primer punto de contacto de un círculo que se
   mueve en línea recta, o nil.
 
-Reglas:
+### Rollo rugby: siempre hacia delante
 
-1. El golpe ocurre cuando los bordes se tocan, **nunca en el centro**. El suceso lleva el
-   punto donde está la peonza en ese instante.
-2. Tras golpear, **rebota**: sale despedida según la normal, girada al azar hasta ±55°, y
-   vuelve a entrar por otro lado. Ida y vuelta duran lo que dura ahora un golpe (`pace()`), así
-   que el ritmo sube con la racha igual que hoy. Distancia entre 2,5 y 9 studs.
-3. Si en cualquier tramo cruza a **otro** animal, lo golpea y rebota en él (**carambola**).
-4. Muro y vallas laterales: se tocan con el borde de la peonza en su superficie visible y
-   rebotan. La peonza nunca se mete dentro de un animal, un muro, una valla ni un champiñón.
-5. Prueba obligatoria: en 500 tiradas al azar, ningún suceso deja a la peonza solapada más de
-   0,3 studs con nada vivo, y todo golpe ocurre a `radio + radio ± 0,3`. Excepción: embestida.
+Pedido por quien lo probó: con el imán alto la peonza iba en línea recta de un animal a otro,
+también hacia atrás y de lado, y quedaba raro. Ahora **la peonza sólo avanza**:
+
+1. **Nunca retrocede ni va de lado.** `z` no baja jamás y el rumbo está siempre a ±45° de
+   «adelante». Lo que queda detrás o al lado, se perdió: ya lo cogerás en la próxima.
+2. **El imán curva, no teletransporta.** La peonza tiene rumbo y gira poco a poco (tope de giro
+   por stud). El imán da alcance por delante, y algo más de giro, dentro de un cono de ±45°. Con
+   imán 63 se ve una curva suave que enlaza animales, no un zigzag de rectas.
+3. **Placaje.** El golpe ocurre cuando los bordes se tocan, **nunca en el centro**. Cada golpe
+   **empuja al animal hacia delante** en el rumbo de la peonza (más si es pequeño, menos si es
+   grande), la peonza lo sigue y vuelve a tocarlo: una melé que avanza hasta que cae. El ritmo es
+   el `pace()` de siempre; el avance por golpe, entre 1,5 y 6 studs.
+4. El empuje es estado compartido y sale de los sucesos (`Herding.push`, la misma función en
+   servidor y cliente): todos ven al animal donde está de verdad. Si sobrevive, vuelve andando a
+   su sitio en ~3 s. Contra un muro, una valla u otro animal ya no avanza: queda aplastado y
+   recibe +25 %.
+5. **Carambola:** si la peonza, o el animal que empuja, toca a otro, también le pega. Por eso
+   las manadas valen tanto.
+6. Al caer uno, la peonza sale desviada hasta ±35° hacia delante, buscando al siguiente.
+7. Vallas laterales: rebota hacia dentro sin perder avance. Muro del final: la única excepción;
+   carga como un carnero, con un retroceso de 2,5 studs como mucho.
+8. La peonza nunca se mete dentro de un animal, un muro, una valla ni un champiñón.
+9. Prueba obligatoria, en 500 tiradas al azar: `z` nunca baja (salvo la regla 7), el rumbo nunca
+   pasa de ±45°, ningún suceso deja a la peonza solapada más de 0,3 studs con nada vivo y todo
+   golpe ocurre a `radio + radio ± 0,3`. Lo mismo con imán 15 y con el máximo.
+
+El estadio de Nyx no cambia: es un cuenco y ahí se gira en redondo.
 
 ## 3. Embestida (lo que hace el jugador)
 
 - Remoto `Dash(x, z)` cliente → servidor: números finitos dentro del campo, 5/s y ráfaga 5. Se
   ignora si no hay tirada, si no quedan cargas o si ya hay una pedida.
-- La peonza sale recta hacia el punto, a 2,2× de velocidad y hasta 60 studs. **Atraviesa**: a
+- La peonza sale recta hacia el punto, a 2,2× de velocidad y hasta 60 studs. También hacia
+  delante: si se toca detrás o al lado, sale por el borde del cono (±45°). **Atraviesa**: a
   cada animal que cruza le da un **golpazo** (daño ×2, sin gastar giro). La frenan los
   animales Huge/Titan, los caparazones y el muro (contra el muro, ×3).
 - Cargas: 2 al salir; +1 cada 4 animales de combo; máximo 3.
@@ -79,7 +97,7 @@ Reglas:
 |---|---|---|
 | `dodge` | conejo, zorro, ardilla, mono, suricata, gatos… | Esquiva de un salto el primer golpe normal (`Miss`). La embestida no se esquiva. |
 | `shell` | tortuga, escorpión, cocodrilo, robot… | Los 3 primeros golpes hacen el 35 %. Un golpazo parte el caparazón de una vez y hace ×3. |
-| `bouncy` | rana, gominola, gelatinas, capibara… | Lanza la peonza el triple de lejos y le devuelve 1 de giro: carambolas. |
+| `bouncy` | rana, gominola, gelatinas, capibara… | Lanza la peonza hacia delante, el triple de rápido, y le devuelve 1 de giro. |
 | `boom` | babosa de magma, dragón, donut… | Al caer explota: 2,5× la fuerza en 20 studs. |
 | `heavy` | vaca, oso, mamut, ballena… | Al caer rueda 45 studs en la dirección del golpe y arrolla: 2× la fuerza. |
 
@@ -91,13 +109,13 @@ cliente calculan lo mismo. Cada jugador tiene las suyas; el servidor apunta las 
 - **3 recargas por zona y turno**, separadas de los bordes. Clases:
   `battery` (+30 % del giro máximo), `giant` (5 s: radio ×1,8 y daño ×1,8), `bomb`
   (4× la fuerza en 24 studs), `coins` (15 s de ingresos), `clones` (6 s: +1 golpe por golpe).
-- **2 champiñones por zona**, fijos: rebotan fuerte, devuelven 0,5 de giro (máximo 6 por
+- **2 champiñones por zona**, fijos: la lanzan hacia delante con fuerza, devuelven 0,5 de giro (máximo 6 por
   tirada) y el golpe siguiente hace ×1,5.
 - La peonza no se desvía hacia ellas por su cuenta. Se cogen embistiendo o de paso.
 
 ## 6. Sucesos
 
-Los números 1…10 no cambian. `Move` es también cada punto de rebote. Nuevos:
+Los números 1…10 no cambian. `Move` es también cada punto de una curva. Nuevos:
 
 | Nº | Nombre | id | value |
 |---|---|---|---|
@@ -194,7 +212,7 @@ sea igual a la anterior**, aunque la fuerza no haya cambiado.
 
 | Carta | Efecto por nivel |
 |---|---|
-| Rebotona | Rebotes +60 %; cada carambola pega +25 % |
+| Placadora | Empuja +60 %; cada carambola pega +25 % |
 | Chispas | Cada 4 golpes, un rayo a 2/3/4 animales cercanos |
 | Mecha | Al caer, un animal explota (1/1,6/2,4× la fuerza, 14 studs) |
 | Vampira | Cada caída devuelve 1,5/2,5/3,5 de giro |
@@ -224,3 +242,11 @@ Cada ~100 s, en cada zona con gente, uno al azar (nunca dos veces seguidas el mi
 de Nyx): **estampida** (15 animales pequeños cruzan el campo durante 12 s; combos enormes) o
 **fugitivo dorado** (un animal de oro que huye 15 s y sólo se le pilla embistiendo; vale 2 min de
 ingresos). Se anuncian con 3 s de aviso.
+
+## 11. Pedidos sueltos de quien lo prueba
+
+- **Botón «TODO»** en cada mejora: gasta todo el dinero en ella de una vez y dice cuántos niveles
+  compra. Nadie debe tener que pulsar cien veces.
+- **Música conocida que pegue con cada juego**, del acuerdo de Monstercat con Roblox: «Crab Rave»
+  en el campo, «EPIC» contra Nyx y los jefes, «PLAY» en Toy Car Loop. Si una no carga, suena la
+  siguiente de su lista.

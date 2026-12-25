@@ -7801,7 +7801,8 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
   // arranca/para la capa según el estado real del juego (barato: se llama en syncFxState y al pausar)
   function wxAudioSync() {
     const run = S.run;
-    const want = (run && run.phase === 'run' && !run.paused && !S.overlay && A.on && run.weather) ? run.weather.id : null;
+    const want = (run && run.phase === 'run' && !run.paused && !S.overlay && !document.hidden && A.on && run.weather)
+      ? run.weather.id : null;
     if (want && WXA.id !== want) wxAudioStart(want);
     else if (!want && WXA.id) wxAudioStop();
   }
@@ -8971,10 +8972,14 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     }
   }
 
+  let settingsFrom = null;   // de dónde se entró a Ajustes y si la carrera estaba en pausa
+  let blindPending = false;  // el menú de pausa se abrió desde la ciega: «Continuar» vuelve a ella
   function ovOpen(kind) {
+    if (kind === 'settings' && S.overlay !== 'settings') settingsFrom = { back: S.overlay, paused: S.paused };
     S.overlay = kind;
     const ov = $('overlay');
     ov.classList.remove('hidden');
+    wxAudioSync();                       // con una pantalla encima no suena la carrera
     if (kind === 'blind') openBlind();
     else if (kind === 'win') openWin();
     else if (kind === 'setup') openSetup();
@@ -8993,6 +8998,7 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     nyxUnmount();
     wxAudioSync();
     S.overlay = null;
+    blindPending = false;
     $('overlay').classList.add('hidden');
     $('ovSheet').innerHTML = '';
     if (S.run) S.run.paused = false;
@@ -9078,6 +9084,29 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     ovOpen('help');
   }
 
+  function settingsClose() {
+    const from = settingsFrom || {};
+    settingsFrom = null;
+    if (from.back) ovOpen(from.back);
+    else if (S.run && S.run.phase === 'run') { ovClose(); S.paused = S.run.paused = !!from.paused; updateSpeedUI(); }
+    else ovOpen(S.run ? 'pause' : 'setup');
+  }
+
+  /* Esc: cierra lo que haya encima; si no hay nada, abre ajustes.
+     Tienda y fin de run no se cierran, y Ajustes no las pisa. */
+  const ESC_CLOSE = ['btnHelpClose', 'btnNyxWhoClose', 'btnSetClose', 'btnProgBack', 'btnSeedBack',
+    'btnLabBack', 'btnDailyBack', 'btnLoopBack', 'btnResume'];
+  const ESC_OPEN = [null, 'setup', 'blind'];
+  function escKey() {
+    const intro = $('nyxIntro');
+    if (intro) { intro.click(); return; }
+    if (S.overlay) {
+      const back = ESC_CLOSE.map((id) => $(id)).find(Boolean);
+      if (back) { back.click(); return; }
+    } else if (S.panelOpen && $('btnPanel').offsetParent) { $('btnPanel').click(); return; }
+    if (ESC_OPEN.includes(S.overlay)) { sfx('click'); ovOpen('settings'); }
+  }
+
   function openHelp() {
     const run = S.run;
     const cap = run ? C.gateCapacity(run) : 6, n = run ? run.gates.length : 0;
@@ -9096,7 +9125,7 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     if (run) h += '<div class="howto" style="margin-top:12px">Ahora mismo: <b>' + n + '/' + cap + '</b> ranuras ocupadas' +
       (n >= cap ? ' — están llenas, vende una puerta para cambiar de estrategia' : ' — te quedan ' + (cap - n) + ' libres') + '.</div>';
     h += '<div class="howto" style="margin-top:10px">Atajos: ' +
-      '<b>clic</b> en una ranura para elegirla y en otra para intercambiar · <b>1/2/4</b> velocidad · <b>Espacio</b> pausa · <b>A</b> autojuego · <b>Esc</b> ajustes · <b>H</b> o <b>?</b> esta ayuda.</div>';
+      '<b>clic</b> en una ranura para elegirla y en otra para intercambiar · <b>1/2/4</b> velocidad · <b>Espacio</b> pausa · <b>A</b> autojuego · <b>Esc</b> cierra o abre ajustes · <b>H</b> o <b>?</b> esta ayuda.</div>';
     h += '<div class="btnrow"><button class="btn small" id="btnNyxLore">Ficha de Nyx ▸</button><button class="btn primary" id="btnHelpClose">Entendido</button></div>';
     $('ovSheet').innerHTML = h; fitSheetSoon();
     $('btnHelpClose').onclick = () => {
@@ -10283,7 +10312,7 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     h += '<div class="howto"><span><b>Colocación:</b> clic en una puerta y luego en una ranura vacía · clic en una puerta ya colocada la retira · <b>A</b> recoloca todo automáticamente.</span></div>';
     h += '<div class="btnrow"><button class="btn" id="btnAbandon">Abandonar</button><button class="btn" id="btnProg3">Progreso</button><button class="btn" id="btnSet2">Ajustes</button><button class="btn primary" id="btnResume">Continuar</button></div>';
     $('ovSheet').innerHTML = h; fitSheetSoon();
-    $('btnResume').onclick = () => { ovClose(); };
+    $('btnResume').onclick = () => { if (blindPending) ovOpen('blind'); else ovClose(); };
     $('btnSet2').onclick = () => ovOpen('settings');
     $('btnProg3').onclick = () => { sfx('click'); ovOpen('prog'); };
     $('btnAbandon').onclick = () => {
@@ -10516,7 +10545,7 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
         sfx('click');
       };
     });
-    $('btnBlindMenu').onclick = () => ovOpen('pause');
+    $('btnBlindMenu').onclick = () => { blindPending = true; ovOpen('pause'); };
     const sk = $('btnSkipBlind');
     if (sk) sk.onclick = () => {
       if (C.skipBlind(run)) {
@@ -10588,7 +10617,7 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
         };
       });
     });
-    $('btnSetClose').onclick = () => { if (S.run && S.run.phase === 'run') ovClose(); else ovOpen(S.run ? 'pause' : 'setup'); };
+    $('btnSetClose').onclick = settingsClose;
   }
 
   /* ============================ BUCLE ============================ */
@@ -10637,7 +10666,8 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     const inBlind = !!(run && run.phase === 'run' && !S.overlay);
     if (inBlind !== !!$('nyxWatch')) { if (inBlind) nyxWatcherMount(); else nyxWatcherUnmount(); }
     if (inBlind) nyxWatcherSync();
-    const active = run && run.phase === 'run' && !S.paused && J.hitstop <= 0;
+    // con cualquier pantalla encima (pausa, ajustes, ayuda…) la carrera no avanza
+    const active = run && run.phase === 'run' && !S.overlay && !S.paused && J.hitstop <= 0;
     if (active) {
       let rem = dt * S.speed, guard = 0;
       const stepDt = 1 / 60;
@@ -10663,7 +10693,7 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
     if (run && run.phase === 'shop' && S.overlay !== 'shop') { updateHUD(true); renderAll(); ovOpen('shop'); }
     else if (run && run.phase === 'dead' && S.overlay !== 'dead') { updateHUD(true); ovOpen('dead'); }
     else if (run && run.phase === 'win' && S.overlay !== 'win') { updateHUD(true); ovOpen('win'); }
-    if (run && run.phase === 'run' && !active) {
+    if (run && run.phase === 'run' && !active && !S.overlay) {
       // pausa / hit-stop: solo se animan los textos
       C.step(run, dt);
       updateHUD(false);
@@ -10772,9 +10802,19 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
       const ro = new ResizeObserver(() => { R.bgW = 0; fitCanvas(); computeView(); });
       ro.observe($('cv'));
     }
-    document.addEventListener('visibilitychange', () => { hidden = document.hidden; last = 0; });
+    document.addEventListener('visibilitychange', () => {
+      hidden = document.hidden; last = 0;
+      wxAudioSync();
+      // con la pestaña oculta no suena nada: el zumbido y el vinilo seguirían solos
+      if (A.ctx && A.ctx.suspend) {
+        const p = hidden ? A.ctx.suspend() : A.ctx.resume();
+        if (p && p.catch) p.catch(() => {});
+      }
+    });
     window.addEventListener('keydown', (e) => {
-      // si se está escribiendo (la semilla), ninguna tecla es un atajo
+      // Esc va primero: también tiene que cerrar la pantalla desde la casilla de la semilla
+      if (e.key === 'Escape') { if (!(e.repeat || e.ctrlKey || e.metaKey || e.altKey)) escKey(); return; }
+      // si se está escribiendo (la semilla), ninguna otra tecla es un atajo
       if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
       if (e.key === 'h' || e.key === 'H' || e.key === '?') {
         // ni combinaciones del navegador, ni tecla mantenida, ni durante la entrada de Nyx
@@ -10790,7 +10830,6 @@ h2.histh{margin:14px 0 7px;font-size:12px;letter-spacing:1.6px;color:#8ba0c2}
       else if (e.key === '2') setSpeed(2);
       else if (e.key === '4') setSpeed(4);
       else if (e.key === 'a' || e.key === 'A') $('btnAuto').click();
-      else if (e.key === 'Escape') { if (S.overlay === 'settings') ovOpen(S.run ? 'pause' : 'setup'); }
     });
     // tooltips simples en chips
     const tip = $('tip');
