@@ -356,15 +356,15 @@ local function buildWalls(map: Instance)
 		local long = if wall <= 2 then W.room.Z else W.room.X
 		if wall <= 2 then
 			local side = if wall == 1 then -1 else 1
-			slab(walls, side * (HALF_X + 2), high / 2, 0, 4, high, long + 8, "A5DCD8", { collide = true })
+			slab(walls, side * (HALF_X + 2), high / 2, 0, 4, high, long + 8, "CDEFEA", { collide = true })
 		else
 			local side = if wall == 3 then -1 else 1
-			slab(walls, 0, high / 2, side * (HALF_Z + 2), long, high, 4, "9CD3D6", { collide = true })
+			slab(walls, 0, high / 2, side * (HALF_Z + 2), long, high, 4, "C4EAE8", { collide = true })
 		end
 		-- papel a rayas, zócalo y cenefa con rombos
 		local stripes = math.floor(long / 70)
 		for i = 1, stripes do
-			on(wall, (i - (stripes + 1) / 2) * 70, high / 2, 0.1, 24, high - 1, "BCE8E0")
+			on(wall, (i - (stripes + 1) / 2) * 70, high / 2, 0.1, 24, high - 1, "E6F9F2")
 		end
 		on(wall, 0, 7, 0.6, long, 14, "FFF4E0", 1.2)
 		on(wall, 0, 15, 0.9, long, 2, "E8A06A", 1.8)
@@ -375,7 +375,11 @@ local function buildWalls(map: Instance)
 			on(wall, (i - (diamonds + 1) / 2) * 88 + 30, 136, 0.7, 6.4, 6.4, color, 0.3, 45)
 		end
 	end
-	slab(walls, 0, high + 1, 0, W.room.X + 8, 2, W.room.Z + 8, "FFF0DC", { name = "Ceiling" })
+	slab(walls, 0, high + 1, 0, W.room.X + 8, 2, W.room.Z + 8, "FFFAF0", { name = "Ceiling" })
+	-- la caja de la habitación no hace sombra: si no, el sol no entraría
+	for _, part in walls:GetChildren() do
+		(part :: BasePart).CastShadow = false
+	end
 	-- límites invisibles: nadie se sale ni se cuela detrás del papel
 	for _, side in { -1, 1 } do
 		for _, part in
@@ -401,12 +405,13 @@ local function buildWindow(parent: Instance)
 	local function disc(out: number, y: number, z: number, d: number, color: string, material: Enum.Material?)
 		slab(home, x + out, y, z, 0.4, d, d, color, { shape = "cyl", material = material })
 	end
-	pane(0.6, 80, 0, 82, 124, "9BD6FF")
+	-- cielo y nubes brillan: es la luz del día que entra
+	pane(0.6, 80, 0, 82, 124, "7CC0F2").Material = NEON
 	disc(1, 105, -30, 17, "FFE06A", NEON)
 	for _, cloud in { { 102, 26 }, { 90, -8 } } do
 		local y, z = cloud[1], cloud[2]
-		disc(1.2, y, z, 11, "FFFFFF")
-		disc(1.45, y - 2, z + 8, 8, "FFFFFF")
+		disc(1.2, y, z, 11, "D6EEFF", NEON)
+		disc(1.45, y - 2, z + 8, 8, "D6EEFF", NEON)
 	end
 	disc(1.6, 55, -26, 30, "6CC46A")
 	disc(1.9, 52, 24, 38, "57B35C")
@@ -601,10 +606,14 @@ local function buildMobile(map: Instance)
 	slab(home, 0, (y + W.room.Y) / 2, 0, 0.8, W.room.Y - y, 0.8, "FFF4E0")
 	slab(home, 0, y, 0, 104, 2, 2, "C9854A")
 	slab(home, 0, y, 0, 2, 2, 104, "C9854A")
-	local ends =
-		{ { -50, 0, 20, "FFE27A" }, { 50, 0, 34, "FF9EC4" }, { 0, -50, 28, "7FD6FF" }, { 0, 50, 16, "8EE6A8" } }
+	local ends = {
+		{ x = -50, z = 0, drop = 20, color = "FFE27A" },
+		{ x = 50, z = 0, drop = 34, color = "FF9EC4" },
+		{ x = 0, z = -50, drop = 28, color = "7FD6FF" },
+		{ x = 0, z = 50, drop = 16, color = "8EE6A8" },
+	}
 	for i, tip in ends do
-		local x, z, drop, color = tip[1] :: number, tip[2] :: number, tip[3] :: number, tip[4] :: string
+		local x, z, drop, color = tip.x, tip.z, tip.drop, tip.color
 		slab(home, x, y - drop / 2, z, 0.4, drop, 0.4, "FFF4E0")
 		if i % 2 == 0 then
 			slab(home, x, y - drop - 6, z, 13, 13, 13, color, { shape = "ball" })

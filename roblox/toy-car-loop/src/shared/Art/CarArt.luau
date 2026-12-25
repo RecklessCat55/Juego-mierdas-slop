@@ -174,7 +174,7 @@ local MODELS: { [string]: () -> Model } = {}
 
 -- Comunes: un solo objeto, una sola idea
 
-MODELS.woody = function()
+MODELS.woody = function(): Model
 	return {
 		paint = {
 			B(0, 2.05, 0, 3.7, 1.9, 7, "D29A5C"),
@@ -186,7 +186,7 @@ MODELS.woody = function()
 	}
 end
 
-MODELS.brick = function()
+MODELS.brick = function(): Model
 	return {
 		paint = {
 			B(0, 2.4, 0, 3.8, 2.6, 6.8, "D0573A"),
@@ -199,7 +199,7 @@ MODELS.brick = function()
 	}
 end
 
-MODELS.crayon = function()
+MODELS.crayon = function(): Model
 	return {
 		paint = {
 			CZ(5.2, 3, 0, 2.4, 1.1, "2766E8"),
@@ -212,7 +212,7 @@ MODELS.crayon = function()
 	}
 end
 
-MODELS.banana = function()
+MODELS.banana = function(): Model
 	return {
 		paint = {
 			CZ(4.4, 2.7, 0, 2.3, 0.1, "FFD52E"),
@@ -225,7 +225,7 @@ MODELS.banana = function()
 	}
 end
 
-MODELS.sneaker = function()
+MODELS.sneaker = function(): Model
 	return {
 		paint = {
 			B(0, 1.4, 0, 4.1, 0.9, 8, "FFFFFF"),
@@ -237,7 +237,7 @@ MODELS.sneaker = function()
 	}
 end
 
-MODELS.soap = function()
+MODELS.soap = function(): Model
 	return {
 		paint = {
 			B(0, 2.3, 0, 3.8, 2.3, 4.8, "FF8FBC"),
@@ -251,7 +251,7 @@ end
 
 -- Raros
 
-MODELS.duck = function()
+MODELS.duck = function(): Model
 	return {
 		paint = {
 			CZ(5.2, 3.6, 0, 2.5, 0.7, "FFD21F"),
@@ -263,7 +263,7 @@ MODELS.duck = function()
 	}
 end
 
-MODELS.toaster = function()
+MODELS.toaster = function(): Model
 	return {
 		paint = {
 			B(0, 2.75, 0, 3.9, 3.1, 6, "F2604C"),
@@ -277,7 +277,7 @@ MODELS.toaster = function()
 	}
 end
 
-MODELS.burger = function()
+MODELS.burger = function(): Model
 	return {
 		paint = {
 			CY(1, 4.9, 0, 1.65, 0, "E59A3E"),
@@ -290,7 +290,7 @@ MODELS.burger = function()
 	}
 end
 
-MODELS.bathtub = function()
+MODELS.bathtub = function(): Model
 	return {
 		paint = {
 			B(0, 2.45, 0, 3.9, 2.6, 6.4, "35C3D8"),
@@ -304,7 +304,7 @@ MODELS.bathtub = function()
 	}
 end
 
-MODELS.pizza = function()
+MODELS.pizza = function(): Model
 	-- una pizza entera rodando de canto, con la cara al frente
 	return {
 		paint = {
@@ -320,7 +320,7 @@ MODELS.pizza = function()
 	}
 end
 
-MODELS.cactus = function()
+MODELS.cactus = function(): Model
 	return {
 		paint = {
 			B(0, 1.95, 0, 3.7, 1.7, 6, "DD6E3A"),
@@ -335,7 +335,7 @@ end
 
 -- Épicos
 
-MODELS.cat = function()
+MODELS.cat = function(): Model
 	return {
 		paint = join({ B(0, 2.9, -0.2, 4, 3.2, 5.6, "FF962E") }, ears(1.25, 5.15, -2.4, 1.5, 1.5, 0.8, "FF962E")),
 		-- una sola varilla atraviesa el morro y hace los bigotes de los dos lados
@@ -344,7 +344,7 @@ MODELS.cat = function()
 	}
 end
 
-MODELS.shark = function()
+MODELS.shark = function(): Model
 	return {
 		paint = {
 			CZ(6.2, 3.7, 0, 2.75, 0.2, "5F87B8"),
@@ -356,7 +356,7 @@ MODELS.shark = function()
 	}
 end
 
-MODELS.melon = function()
+MODELS.melon = function(): Model
 	-- dos discos por el centro: las rayas van de polo a polo, como en una sandía
 	local stripes: { Piece } = {}
 	for _, turn in { 42, 138 } do
@@ -369,7 +369,7 @@ MODELS.melon = function()
 	}
 end
 
-MODELS.robot = function()
+MODELS.robot = function(): Model
 	return {
 		paint = {
 			B(0, 2.3, 0, 3.6, 2.2, 5.8, "7F9AC2"),
@@ -387,7 +387,7 @@ MODELS.robot = function()
 	}
 end
 
-MODELS.piano = function()
+MODELS.piano = function(): Model
 	-- las teclas hacen de sonrisa: no le hacen falta ojos
 	local keys: { Piece } = { B(0, 2.55, -3.2, 3.7, 0.4, 1.4, "FFFFFF") }
 	for _, x in { -0.95, -0.3, 0.95 } do
@@ -406,7 +406,7 @@ MODELS.piano = function()
 	}
 end
 
-MODELS.frog = function()
+MODELS.frog = function(): Model
 	return {
 		paint = {
 			B(0, 2.5, 0, 4, 2.6, 5.6, "55C233"),
@@ -420,7 +420,7 @@ end
 
 -- Legendarios
 
-MODELS.dino = function()
+MODELS.dino = function(): Model
 	local plates: { Piece } = {}
 	for i, z in { -0.4, 1.1, 2.6 } do
 		table.insert(plates, B(0, 4.3, z, 0.55, 1.75 - i * 0.15, 1.75 - i * 0.15, "FF9020", Vector3.new(45, 0, 0)))
@@ -440,7 +440,7 @@ MODELS.dino = function()
 	}
 end
 
-MODELS.unicorn = function()
+MODELS.unicorn = function(): Model
 	return {
 		paint = join({
 			B(0, 2.7, 0.5, 3.6, 2.4, 5.2, "FFFFFF"),
@@ -462,7 +462,7 @@ MODELS.unicorn = function()
 	}
 end
 
-MODELS.toilet = function()
+MODELS.toilet = function(): Model
 	return {
 		paint = {
 			B(0, 1.55, 0.4, 3.3, 1.1, 5.6, "DCE6FA"),
@@ -481,11 +481,17 @@ MODELS.toilet = function()
 	}
 end
 
-MODELS.icecream = function()
+MODELS.icecream = function(): Model
 	local sprinkles: { Piece } = {}
-	for _, spot in { { -1.45, 5.7, -0.7, "45D6FF" }, { 1.5, 5.2, -0.5, "FFE14C" }, { 0.7, 7.5, -1.2, "9A6BFF" } } do
-		local x, y, z = spot[1] :: number, spot[2] :: number, spot[3] :: number
-		table.insert(sprinkles, B(x, y, z, 0.3, 0.75, 0.3, spot[4] :: string, Vector3.new(0, 0, 35), NEON))
+	for _, spot in
+		{
+			{ at = Vector3.new(-1.45, 5.7, -0.7), color = "45D6FF" },
+			{ at = Vector3.new(1.5, 5.2, -0.5), color = "FFE14C" },
+			{ at = Vector3.new(0.7, 7.5, -1.2), color = "9A6BFF" },
+		}
+	do
+		local at = spot.at
+		table.insert(sprinkles, B(at.X, at.Y, at.Z, 0.3, 0.75, 0.3, spot.color, Vector3.new(0, 0, 35), NEON))
 	end
 	return {
 		paint = {
@@ -504,7 +510,7 @@ MODELS.icecream = function()
 	}
 end
 
-MODELS.rocket = function()
+MODELS.rocket = function(): Model
 	return {
 		paint = {
 			CZ(5.2, 3.3, 0, 2.9, 0, "F4F7FF"),
@@ -525,7 +531,7 @@ MODELS.rocket = function()
 	}
 end
 
-MODELS.penguin = function()
+MODELS.penguin = function(): Model
 	return {
 		paint = {
 			CY(4, 3.9, 0, 3.8, 0.4, "282A55"),
@@ -551,7 +557,7 @@ end
 
 -- Míticos
 
-MODELS.dragon = function()
+MODELS.dragon = function(): Model
 	local wings: { Piece } = {}
 	for side = -1, 1, 2 do
 		table.insert(wings, W(side * 3.4, 5.5, 1, 0.35, 3.6, 3.8, "FF8420", Vector3.new(0, side * 90, 0)))
@@ -581,7 +587,7 @@ MODELS.dragon = function()
 	}
 end
 
-MODELS.kraken = function()
+MODELS.kraken = function(): Model
 	local arms: { Piece } = {}
 	for side = -1, 1, 2 do
 		table.insert(arms, CZ(2.9, 1.2, side * 1.5, 2.1, -2.7, "8E3BD6", nil, -6))
@@ -600,7 +606,7 @@ MODELS.kraken = function()
 	}
 end
 
-MODELS.ufo = function()
+MODELS.ufo = function(): Model
 	local lights: { Piece } = {}
 	for i, angle in { -150, -90, -30, 40, 140 } do
 		local a = math.rad(angle)
@@ -631,7 +637,7 @@ MODELS.ufo = function()
 	}
 end
 
-MODELS.volcano = function()
+MODELS.volcano = function(): Model
 	return {
 		paint = {
 			B(0, 1.45, 0, 3.6, 0.9, 6.6, "3A2522"),
@@ -655,7 +661,7 @@ MODELS.volcano = function()
 	}
 end
 
-MODELS.king = function()
+MODELS.king = function(): Model
 	local points: { Piece } = {}
 	for i, angle in { -90, -18, 54, 126, 198 } do
 		local a = math.rad(angle)
@@ -680,7 +686,7 @@ MODELS.king = function()
 	}
 end
 
-MODELS.phoenix = function()
+MODELS.phoenix = function(): Model
 	local wings: { Piece } = {}
 	for side = -1, 1, 2 do
 		table.insert(wings, B(side * 3.1, 4.1, 0.5, 3.8, 0.45, 2, "FF4A14", Vector3.new(0, 0, side * 28)))
@@ -706,7 +712,7 @@ end
 
 -- Secretos
 
-MODELS.moon = function()
+MODELS.moon = function(): Model
 	-- media luna de frente: bolas que engordan por el medio y brillan como una sola
 	local crescent: { Piece } = {}
 	local balls = {
@@ -737,20 +743,19 @@ MODELS.moon = function()
 	}
 end
 
-MODELS.glitch = function()
+MODELS.glitch = function(): Model
 	local cubes: { Piece } = {}
 	local spots = {
-		{ -3, 5.6, -1.2, 1, "FF2FD0" },
-		{ 3.1, 4.4, 0.6, 0.85, "00F0FF" },
-		{ 2.3, 7, -0.4, 0.7, "F8FF3C" },
-		{ -2.2, 7.4, 1.4, 0.55, "00F0FF" },
-		{ -3.1, 3.2, 2.6, 0.6, "F8FF3C" },
-		{ 2.8, 2.6, 3.4, 0.75, "FF2FD0" },
+		{ at = Vector3.new(-3, 5.6, -1.2), d = 1, color = "FF2FD0" },
+		{ at = Vector3.new(3.1, 4.4, 0.6), d = 0.85, color = "00F0FF" },
+		{ at = Vector3.new(2.3, 7, -0.4), d = 0.7, color = "F8FF3C" },
+		{ at = Vector3.new(-2.2, 7.4, 1.4), d = 0.55, color = "00F0FF" },
+		{ at = Vector3.new(-3.1, 3.2, 2.6), d = 0.6, color = "F8FF3C" },
+		{ at = Vector3.new(2.8, 2.6, 3.4), d = 0.75, color = "FF2FD0" },
 	}
 	for i, spot in spots do
-		local d = spot[4] :: number
-		local x, y, z = spot[1] :: number, spot[2] :: number, spot[3] :: number
-		table.insert(cubes, B(x, y, z, d, d, d, spot[5] :: string, Vector3.new(i * 17, i * 29, 0), NEON))
+		local at, d = spot.at, spot.d
+		table.insert(cubes, B(at.X, at.Y, at.Z, d, d, d, spot.color, Vector3.new(i * 17, i * 29, 0), NEON))
 	end
 	local face: { Piece } = {
 		B(0, 5.1, -2.1, 2.9, 1.5, 0.2, "08050F"),
@@ -773,7 +778,7 @@ MODELS.glitch = function()
 	}
 end
 
-MODELS.goldthrone = function()
+MODELS.goldthrone = function(): Model
 	return {
 		paint = {
 			B(0, 2.65, 0.2, 4, 1.4, 3.8, GOLD),
@@ -795,7 +800,7 @@ MODELS.goldthrone = function()
 	}
 end
 
-MODELS.nyx = function()
+MODELS.nyx = function(): Model
 	local face: { Piece } = {}
 	for side = -1, 1, 2 do
 		table.insert(face, named(ball(side * 0.88, 4.2, -3.9, 1.35, "C6FF3C", NEON), "Eye"))
@@ -820,7 +825,7 @@ MODELS.nyx = function()
 	}
 end
 
-MODELS.galaxy = function()
+MODELS.galaxy = function(): Model
 	local stars: { Piece } = {}
 	for _, spot in { { -1.9, 5.6, -1.2 }, { 1.95, 3.6, -1.35 }, { 0.3, 6.1, -1.55 }, { 1.7, 5.7, 1.2 } } do
 		table.insert(stars, B(spot[1], spot[2], spot[3], 0.45, 0.45, 0.45, "FFF7B0", Vector3.new(35, 40, 45), NEON))
@@ -842,19 +847,18 @@ MODELS.galaxy = function()
 	}
 end
 
-MODELS.blackhole = function()
+MODELS.blackhole = function(): Model
 	local motes: { Piece } = {}
 	local spots = {
-		{ -3.6, 6, 1, "FFE9A0" },
-		{ 3.4, 6.6, 0.2, "4FD9FF" },
-		{ 2.4, 7.8, 1, "FF6FD8" },
-		{ -2.5, 7.4, -0.5, "B45CFF" },
-		{ 4.2, 4.9, 1.8, "FFE9A0" },
+		{ at = Vector3.new(-3.6, 6, 1), color = "FFE9A0" },
+		{ at = Vector3.new(3.4, 6.6, 0.2), color = "4FD9FF" },
+		{ at = Vector3.new(2.4, 7.8, 1), color = "FF6FD8" },
+		{ at = Vector3.new(-2.5, 7.4, -0.5), color = "B45CFF" },
+		{ at = Vector3.new(4.2, 4.9, 1.8), color = "FFE9A0" },
 	}
 	for i, spot in spots do
-		local x, y, z = spot[1] :: number, spot[2] :: number, spot[3] :: number
-		local d = 0.35 + (i % 3) * 0.15
-		table.insert(motes, B(x, y, z, d, d, d, spot[4] :: string, Vector3.new(i * 23, i * 31, 45), NEON))
+		local at, d = spot.at, 0.35 + (i % 3) * 0.15
+		table.insert(motes, B(at.X, at.Y, at.Z, d, d, d, spot.color, Vector3.new(i * 23, i * 31, 45), NEON))
 	end
 	return {
 		paint = {

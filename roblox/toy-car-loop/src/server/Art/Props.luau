@@ -205,13 +205,13 @@ function Props.pencilCup(): { Piece }
 		CY(0.3, 10.4, 0, 11.1, 0, "4A3590"),
 	}
 	local spots = {
-		{ -2.6, -1.4, "FF4F5E", 7 },
-		{ 2.4, -2, "3FA7FF", -6 },
-		{ 0.4, 2.6, "3FBF6A", 3 },
-		{ 0.2, -0.8, "FF9F2E", -2 },
+		{ x = -2.6, z = -1.4, color = "FF4F5E", lean = 7 },
+		{ x = 2.4, z = -2, color = "3FA7FF", lean = -6 },
+		{ x = 0.4, z = 2.6, color = "3FBF6A", lean = 3 },
+		{ x = 0.2, z = -0.8, color = "FF9F2E", lean = -2 },
 	}
 	for i, spot in spots do
-		local x, z, color, lean = spot[1] :: number, spot[2] :: number, spot[3] :: string, spot[4] :: number
+		local x, z, color, lean = spot.x, spot.z, spot.color, spot.lean
 		local top = 19 + (i % 3) * 1.8
 		-- el lápiz vence hacia fuera: la punta se corre con la inclinación
 		local turn = Vector3.new(0, 0, 90 + lean)
@@ -305,10 +305,14 @@ end
 
 function Props.marbles(): { Piece }
 	local list: { Piece } = {}
-	local spots = { { 0, 0, 7, "3FA7FF" }, { 7, 3, 5, "FF4F9E" }, { -5, 6, 4.4, "3FBF6A" }, { 2, 9, 3.4, "FFD23B" } }
+	local spots = {
+		{ x = 0, z = 0, d = 7, color = "3FA7FF" },
+		{ x = 7, z = 3, d = 5, color = "FF4F9E" },
+		{ x = -5, z = 6, d = 4.4, color = "3FBF6A" },
+		{ x = 2, z = 9, d = 3.4, color = "FFD23B" },
+	}
 	for _, spot in spots do
-		local x, z, d = spot[1] :: number, spot[2] :: number, spot[3] :: number
-		table.insert(list, ball(x, d / 2, z, d, spot[4] :: string, Enum.Material.Glass))
+		table.insert(list, ball(spot.x, spot.d / 2, spot.z, spot.d, spot.color, Enum.Material.Glass))
 	end
 	return list
 end
