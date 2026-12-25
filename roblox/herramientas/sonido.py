@@ -7,7 +7,7 @@ Escribe en <proyecto>/audio/ efectos.ogg (todos los efectos en un solo archivo),
 efectos.json (dónde empieza y acaba cada uno), musica.ogg y nyx.ogg, y genera
 <proyecto>/src/shared/SoundIds.luau. Después mide lo escrito, ya descomprimido, y sale
 con código 1 si algo satura, chilla, no empalma, suena apagado, se queda sin ataque o la
-melodía choca con la armonía.
+melodía choca con la armonía. Las músicas que haya puesto musica.py (ElevenLabs) no se pisan.
 
 Hacen falta numpy y ffmpeg (o `pip install imageio-ffmpeg`); Pillow sólo para --hojas,
 que dibuja onda y espectrograma de todo. No hay muestras de nadie: osciladores, sumas de
@@ -15,6 +15,7 @@ parciales y ruido filtrado con semillas fijas, así que repetirlo da los mismos 
 """
 import argparse
 import functools
+import json
 import math
 import pathlib
 import re
@@ -1854,6 +1855,17 @@ def hoja_efectos(x: np.ndarray, regiones: dict, ruta: pathlib.Path) -> None:
     hoja.save(ruta)
 
 
+def de_elevenlabs(carpeta: pathlib.Path) -> set[str]:
+    """Las músicas que ha puesto musica.py. Ante un musica.json ilegible, las dos."""
+    ruta = carpeta / "musica.json"
+    if not ruta.exists():
+        return set()
+    try:
+        return set(json.loads(ruta.read_text(encoding="utf-8"))["pistas"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"musica", "nyx"}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Sintetiza los efectos y la música de los juegos")
     ap.add_argument("proyectos", nargs="*", help="por defecto, todos")
@@ -1872,6 +1884,9 @@ def main() -> int:
         print(f"\n== {proyecto}")
         for nombre, señal in audios.items():
             ruta = carpeta / f"{nombre}.ogg"
+            if nombre in de_elevenlabs(carpeta) and ruta.exists():
+                print(f"{nombre}: es de ElevenLabs (audio/musica.json) y se queda como está")
+                continue
             ogg = codifica(señal)
             if not ruta.exists() or ruta.read_bytes() != ogg:
                 cambiados.add(nombre)
