@@ -24,9 +24,16 @@ local function today(): number
 	return os.time() // 86400
 end
 
+--- La racha que cuenta hoy: cada día perdido la retrocede uno.
+local function streakNow(daily: any): number
+	local missed = if daily.last > 0 then math.max(0, today() - daily.last - 1) else 0
+	return math.max(0, daily.streak - missed)
+end
+
 local function publish(player: Player, data: any)
 	local daily = data.daily
-	Pub.set(player, "daily", { ready = daily.last < today(), day = daily.streak % #days + 1, streak = daily.streak })
+	local streak = streakNow(daily)
+	Pub.set(player, "daily", { ready = daily.last < today(), day = streak % #days + 1, streak = streak })
 	Pub.set(player, "gifts", { secs = math.floor(data.gifts.secs), claimed = data.gifts.claimed })
 end
 
@@ -42,8 +49,7 @@ local function claimDaily(player: Player)
 		return
 	end
 	local daily = data.daily
-	local missed = if daily.last > 0 then today() - daily.last - 1 else 0
-	daily.streak = math.max(0, daily.streak - missed)
+	daily.streak = streakNow(daily)
 	local reward = days[daily.streak % #days + 1]
 	daily.last = today()
 	daily.streak += 1

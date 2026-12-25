@@ -62,7 +62,8 @@ function Common.describe(reward: Reward, detail: any?): View
 		local minutes = reward.n or 1
 		local amount = if type(detail) == "number"
 			then detail
-			else math.max(reward.min or 50 * minutes, Store.number("cps") * 60 * minutes)
+			-- `base`, no `cps`: los premios por minutos no llevan pases ni potenciadores
+			else math.floor(math.max(reward.min or 50 * minutes, Store.number("base") * 60 * minutes))
 		return { icon = "💵", text = Fmt.cash(amount), color = Ui.GREEN }
 	elseif reward.kind == "gems" then
 		local n = if type(detail) == "number" then detail else reward.n or 1

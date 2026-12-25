@@ -49,10 +49,13 @@ Market.PassGranted = Signal.new() :: Signal.Signal<Player, string>
 Market.Bought = Signal.new() :: Signal.Signal<Player, string>
 
 local RECEIPTS_KEPT = 60
+--- esperas (s) entre consultas tras una compra: el «no» puede venir de la caché
+local CONFIRM_WAITS = { 2, 4, 8, 15, 30, 60, 120 }
 local catalog: Catalog
 local productKeyById: { [number]: string } = {}
 local passKeyById: { [number]: string } = {}
 local owned: { [Player]: { [string]: boolean } } = {}
+local confirming: { [Player]: { [string]: boolean? } } = {}
 
 local function publish(player: Player)
 	Pub.set(player, "passes", owned[player] or {})
@@ -69,6 +72,10 @@ local function grantPass(player: Player, key: string, isNew: boolean)
 		return
 	end
 	mine[key] = true
+	-- atributo replicado: cualquier sistema (o cliente) puede adornar a quien tiene VIP
+	if key == "vip" then
+		player:SetAttribute("Vip", true)
+	end
 	publish(player)
 	Market.PassGranted:Fire(player, key)
 	if isNew then
@@ -77,19 +84,67 @@ local function grantPass(player: Player, key: string, isNew: boolean)
 	end
 end
 
+--- Si Roblox dice que tiene el pase. nil = no se ha podido preguntar.
+local function askPass(player: Player, id: number): boolean?
+	local ok, has = pcall(function()
+		return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
+	end)
+	if not ok then
+		return nil
+	end
+	return has == true
+end
+
+--- Al entrar: un «no» vale, pero un error se reintenta mientras siga dentro.
+local function loadPass(player: Player, key: string, id: number)
+	local delay = 2
+	while player.Parent == Players and not Market.owns(player, key) do
+		local has = askPass(player, id)
+		if has ~= nil then
+			if has then
+				grantPass(player, key, false)
+			end
+			return
+		end
+		task.wait(delay)
+		delay = math.min(delay * 2, 60)
+	end
+end
+
+--- La señal de compra la puede falsificar el cliente: sólo avisa de que hay que
+--- preguntar. Una sola tanda a la vez por persona y pase.
+local function confirmPurchase(player: Player, key: string, id: number)
+	local mine = confirming[player]
+	if not mine then
+		mine = {}
+		confirming[player] = mine
+	end
+	if mine[key] then
+		return
+	end
+	mine[key] = true
+	-- la primera consulta va enseguida y después se espera cada vez más
+	for attempt = 1, #CONFIRM_WAITS + 1 do
+		if attempt > 1 then
+			task.wait(CONFIRM_WAITS[attempt - 1])
+		end
+		if player.Parent ~= Players or Market.owns(player, key) then
+			break
+		end
+		if askPass(player, id) then
+			grantPass(player, key, true)
+			break
+		end
+	end
+	mine[key] = nil
+end
+
 local function loadPasses(player: Player)
 	owned[player] = {}
 	publish(player)
 	for key, id in catalog.ids.passes do
 		if id > 0 then
-			task.spawn(function()
-				local ok, has = pcall(function()
-					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
-				end)
-				if ok and has then
-					grantPass(player, key, false)
-				end
-			end)
+			task.spawn(loadPass, player, key, id)
 		end
 	end
 end
@@ -114,6 +169,11 @@ local function processReceipt(receipt: any): Enum.ProductPurchaseDecision
 	local key = productKeyById[receipt.ProductId]
 	if not player or not key then
 		return later
+	end
+	-- Roblox sólo repite el recibo al volver a entrar o con otra compra: si el
+	-- perfil aún está cargando, se espera aquí
+	while not Data.profile(player) and player.Parent == Players do
+		task.wait(0.5)
 	end
 	local profile = Data.profile(player)
 	if not profile or not profile:IsActive() then
@@ -211,13 +271,14 @@ function Market.start(given: Catalog)
 	Players.PlayerRemoving:Connect(function(player)
 		task.defer(function()
 			owned[player] = nil
+			confirming[player] = nil
 		end)
 	end)
 	MarketplaceService.ProcessReceipt = processReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(who: Instance, id: number, bought: boolean)
 		local key = passKeyById[id]
 		if bought and key and who:IsA("Player") then
-			grantPass(who, key, true)
+			confirmPurchase(who, key, id)
 		end
 	end)
 	Net.handle("BuyPass", promptPass)

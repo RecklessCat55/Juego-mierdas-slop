@@ -427,6 +427,7 @@ local function buildRebirth(body: Frame)
 			c = 1 + cfg.powerStep * r,
 			d = 1 + cfg.powerStep * (r + 1),
 			g = cfg.gems,
+			slot = if r < cfg.maxSlots then Loc.t("rebirth_slot") else "",
 		})
 		local zone = Economy.rebirthZone(r)
 		local cost = Economy.rebirthCost(r)

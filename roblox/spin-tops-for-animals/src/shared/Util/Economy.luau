@@ -95,7 +95,7 @@ function Economy.cashMultiplier(profile: Types.Profile): number
 end
 
 function Economy.slots(profile: Types.Profile, extra: number): number
-	return Economy.upgradeValue("pen", profile.pen) + math.min(10, profile.rebirths) + extra
+	return Economy.upgradeValue("pen", profile.pen) + math.min(Config.Rebirth.maxSlots, profile.rebirths) + extra
 end
 
 --- Suma del corral, sin potenciadores temporales.

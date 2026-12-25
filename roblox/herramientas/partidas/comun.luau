@@ -5,6 +5,7 @@ local roblox = require("@lune/roblox")
 local Espacio = require("../mundo/espacio")
 local Instancia = require("../mundo/instancia")
 local Reloj = require("../mundo/reloj")
+local Servicios = require("../mundo/servicios")
 
 local Enum, Vector3 = roblox.Enum, roblox.Vector3
 
@@ -152,6 +153,26 @@ return function(t)
 		t.igual(t.datos(p, b).gems, 333, "gemas tras el cierre")
 	end)
 
+	t.caso("cerrar con la gente dentro: lo pendiente se guarda antes de soltar la sesión", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "gems 50")
+		p:corre(1)
+		local Data = p:modulo(p.servidores[1], "Kit.Data")
+		p:como(p.servidores[1], function()
+			Data.onLeave(function(_, data)
+				data.gems += 7
+			end)
+		end)
+		p:cierra(p.servidores[1], true)
+		t.vale(a.expulsado == nil, `al cerrar se expulsa con «{a.expulsado}»`)
+		p:abre()
+		local b = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(6)
+		t.igual(t.datos(p, b).gems, 57, "gemas pendientes tras un reinicio")
+	end)
+
 	t.caso("los DataStores fallan a ratos: se reintenta y no se pierde nada", function()
 		t.tolera("ProfileStore")
 		t.tolera("%[Boards%]")
@@ -203,10 +224,11 @@ return function(t)
 			p:como(a, function()
 				Net.fire("BuyPass", clave)
 			end)
-			p:corre(1.5)
+			p:corre(2.5)
 			t.vale(Market.owns(a.jugadorServidor, clave), `{clave} no se entrega`)
 			t.vale(t.publico(p, a, "passes")[clave] == true, `{clave} no llega al cliente`)
 		end
+		t.igual(a.jugadorServidor:GetAttribute("Vip"), true, "atributo Vip de quien lo compra")
 		p:sale(a)
 		p:corre(3)
 		local b = p:entra({ nombre = "Ana", id = 1001 })
@@ -214,6 +236,70 @@ return function(t)
 		for clave in t.ids.passes do
 			t.vale(Market.owns(b.jugadorServidor, clave), `{clave} se olvida al volver`)
 		end
+		t.igual(b.jugadorServidor:GetAttribute("Vip"), true, "atributo Vip al volver")
+	end)
+
+	t.caso("pases: la señal de compra sola no regala nada", function()
+		local p = t.nueva({})
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local servidor = p.servidores[1]
+		local Market = p:modulo(servidor, "Kit.Market")
+		local clave, id = next(t.ids.passes)
+		local function senal()
+			p:como(servidor, function()
+				Instancia.emitir(
+					servidor.servicios.MarketplaceService,
+					"PromptGamePassPurchaseFinished",
+					a.jugadorServidor,
+					id,
+					true
+				)
+			end)
+		end
+		-- un tramposo lanza la señal desde su móvil
+		senal()
+		senal()
+		p:corre(5)
+		t.vale(not Market.owns(a.jugadorServidor, clave), `{clave} regalado por una señal falsa`)
+		-- compra de verdad que Roblox tarda en reconocer (caché)
+		p.nube.pases[1001] = { [id] = true }
+		p:corre(20)
+		t.vale(Market.owns(a.jugadorServidor, clave), `{clave} comprado y nunca reconocido`)
+	end)
+
+	t.caso("pases: si la consulta falla al entrar se vuelve a preguntar", function()
+		local p = t.nueva({})
+		local mios = {}
+		local cuantos = 0
+		for _, id in t.ids.passes do
+			mios[id] = true
+			cuantos += 1
+		end
+		p.nube.pases[1001] = mios
+		p.nube.fallan.UserOwnsGamePassAsync = cuantos * 2
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(15)
+		local Market = p:modulo(p.servidores[1], "Kit.Market")
+		for clave in t.ids.passes do
+			t.vale(Market.owns(a.jugadorServidor, clave), `{clave} perdido por un error de Roblox`)
+		end
+	end)
+
+	t.caso("una compra que llega antes que el perfil se entrega igual", function()
+		local p = t.nueva({ creador = 1001 })
+		p:corre(1)
+		-- pagó y se fue: el recibo queda sin confirmar hasta que vuelva
+		p:como(p.servidores[1], function()
+			Servicios.recibo(p.servidores[1], 1001, t.ids.products[juego.gemas])
+		end)
+		p:corre(3)
+		p.nube.latencia = 1.5
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(40)
+		t.vale(t.datos(p, a) ~= nil, "no carga")
+		t.igual(#t.datos(p, a).receipts, 1, "compras entregadas al volver")
+		t.vale(t.datos(p, a).gems > 0, "la compra pagada no se entrega")
 	end)
 
 	t.caso("productos: un recibo, un premio (aunque Roblox lo repita)", function()
@@ -399,6 +485,24 @@ return function(t)
 		local daily = t.publico(q, b, "daily")
 		t.vale(daily.ready and daily.day == 2, `al día siguiente toca el día {daily.day}`)
 		t.igual(t.datos(q, b).gifts.claimed, 0, "los regalos se reinician cada día")
+	end)
+
+	t.caso("el diario enseña el premio que va a dar, también tras faltar días", function()
+		local p = t.nueva({})
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local daily = t.datos(p, a).daily
+		-- racha de 6 y dos días sin entrar
+		daily.streak = 6
+		daily.last = math.floor(Reloj.epoca + Reloj.ahora) // 86400 - 3
+		p:corre(6)
+		t.igual(t.publico(p, a, "daily").day, 5, "día que enseña la ventana")
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		p:como(a, function()
+			Net.fire("ClaimDaily")
+		end)
+		p:corre(1)
+		t.igual(t.datos(p, a).daily.streak, 5, "día que se cobra")
 	end)
 
 	t.caso("invitar: cobran quien llega y quien invitó", function()

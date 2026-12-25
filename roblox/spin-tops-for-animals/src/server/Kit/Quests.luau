@@ -22,8 +22,8 @@ export type Quest = {
 	growth: number,
 	max: number?,
 	reward: Rewards.Reward,
-	--- misiones que sólo salen a partir de cierto progreso
-	when: ((data: any) -> boolean)?,
+	--- si ahora mismo se pueden hacer `missing` más; si no, ni sale ni se queda
+	when: ((data: any, missing: number) -> boolean)?,
 }
 type Active = { id: string, goal: number, have: number }
 
@@ -47,9 +47,12 @@ end
 
 local function refill(data: any)
 	local active: { Active } = data.quests.active
-	-- fuera las que ya no existan en esta versión del juego
+	-- fuera las que ya no existan en esta versión o ya no se puedan terminar
 	for i = #active, 1, -1 do
-		if not byId[active[i].id] then
+		local running = active[i]
+		local quest = byId[running.id]
+		local missing = running.goal - running.have
+		if not quest or (quest.when and missing > 0 and not quest.when(data, missing)) then
 			table.remove(active, i)
 		end
 	end
@@ -63,7 +66,7 @@ local function refill(data: any)
 					busy = true
 				end
 			end
-			if not busy and (quest.when == nil or quest.when(data)) then
+			if not busy and (quest.when == nil or quest.when(data, goalFor(quest, data))) then
 				-- primero las menos repetidas; a igualdad, el orden de la lista
 				local score = (data.quests.done[quest.id] or 0) * 1000 + order
 				if score < bestScore then

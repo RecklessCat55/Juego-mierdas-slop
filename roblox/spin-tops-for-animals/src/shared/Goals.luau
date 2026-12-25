@@ -1,6 +1,8 @@
 --!strict
 --[[ Misiones, premios diarios y regalos por tiempo. «cash» = minutos de tus ingresos. ]]
 
+local Species = require(script.Parent.Species)
+
 type Reward = { kind: string, n: number?, id: string?, min: number? }
 
 type Quest = {
@@ -10,10 +12,21 @@ type Quest = {
 	growth: number,
 	max: number?,
 	reward: Reward,
-	when: ((data: any) -> boolean)?,
+	when: ((data: any, missing: number) -> boolean)?,
 }
 
 local Goals = {}
+
+--- ¿Quedan tantas especies por descubrir? Los secretos no cuentan: casi nunca salen.
+local function unseen(data: any, missing: number): boolean
+	local left = 0
+	for _, species in Species.list do
+		if species.rarity ~= "Secret" and not data.index[species.id] then
+			left += 1
+		end
+	end
+	return left >= missing
+end
 
 Goals.quests = {
 	{
@@ -46,7 +59,15 @@ Goals.quests = {
 	{ id = "mutant", stat = "mutants", goal = 1, growth = 1.5, max = 50, reward = { kind = "gems", n = 6 } },
 	{ id = "epic", stat = "epics", goal = 3, growth = 1.5, max = 120, reward = { kind = "cash", n = 5, min = 500 } },
 	{ id = "nyx", stat = "nyx", goal = 1, growth = 1.2, max = 5, reward = { kind = "gems", n = 12 } },
-	{ id = "found", stat = "found", goal = 4, growth = 1.2, max = 10, reward = { kind = "gems", n = 8 } },
+	{
+		id = "found",
+		stat = "found",
+		goal = 4,
+		growth = 1.2,
+		max = 10,
+		reward = { kind = "gems", n = 8 },
+		when = unseen,
+	},
 } :: { Quest }
 
 Goals.days = {
@@ -56,7 +77,8 @@ Goals.days = {
 	{ kind = "gems", n = 20 },
 	{ kind = "boost", id = "x2power", n = 900 },
 	{ kind = "cash", n = 60, min = 8000 },
-	{ kind = "pet", id = "capybara/2/2" },
+	-- una vaca enorme de oro: da gusto verla sin saltarse media partida
+	{ kind = "pet", id = "cow/3/2" },
 } :: { Reward }
 
 Goals.gifts = {

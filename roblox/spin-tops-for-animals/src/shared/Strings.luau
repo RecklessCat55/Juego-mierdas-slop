@@ -183,10 +183,11 @@ add("boost_x2power", "x2 power", "x2 fuerza", "x2 força")
 add("rebirth_t", "Start over, but STRONGER", "Empieza otra vez, pero MÁS FUERTE", "Recomece, mas MAIS FORTE")
 add(
 	"rebirth_gain",
-	"Cash x{a} → x{b}\nPower x{c} → x{d}\n+1 pen spot · +{g} 💎",
-	"Dinero x{a} → x{b}\nFuerza x{c} → x{d}\n+1 hueco de corral · +{g} 💎",
-	"Dinheiro x{a} → x{b}\nForça x{c} → x{d}\n+1 vaga no curral · +{g} 💎"
+	"Cash x{a} → x{b}\nPower x{c} → x{d}\n{slot}+{g} 💎",
+	"Dinero x{a} → x{b}\nFuerza x{c} → x{d}\n{slot}+{g} 💎",
+	"Dinheiro x{a} → x{b}\nForça x{c} → x{d}\n{slot}+{g} 💎"
 )
+add("rebirth_slot", "+1 pen spot · ", "+1 hueco de corral · ", "+1 vaga no curral · ")
 add(
 	"rebirth_keep",
 	"You keep: tops, gems, index and your best {n} animals",
@@ -268,9 +269,9 @@ add("quest_found", "Find {n} new species", "Descubre {n} especies nuevas", "Desc
 add("pass_x2cash", "x2 Cash", "x2 Dinero", "x2 Dinheiro")
 add(
 	"pass_x2cash_d",
-	"Forever, on everything you earn",
-	"Para siempre, en todo lo que ganes",
-	"Para sempre, em tudo que ganhar"
+	"Forever: x2 from your animals while you play",
+	"Siempre x2 lo que dan tus animales jugando",
+	"Sempre x2 o que seus animais dão jogando"
 )
 add("pass_x2power", "x2 Power", "x2 Fuerza", "x2 Força")
 add(
@@ -310,7 +311,7 @@ add("prod_cash_l_d", "10 hours of your income", "10 horas de tus ingresos", "10 
 add("prod_gems_s", "60 Gems", "60 Gemas", "60 Gemas")
 add("prod_gems_s_d", "For permanent perks", "Para ventajas permanentes", "Para vantagens permanentes")
 add("prod_gems_l", "300 Gems", "300 Gemas", "300 Gemas")
-add("prod_gems_l_d", "50% more value", "Un 50% más de valor", "50% mais valor")
+add("prod_gems_l_d", "23% more value", "Un 23% más de valor", "23% mais valor")
 
 -- consejos de una sola vez
 add(

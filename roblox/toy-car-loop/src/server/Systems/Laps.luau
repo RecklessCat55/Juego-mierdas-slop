@@ -47,6 +47,8 @@ type Track = {
 	plain: { number },
 	party: { number },
 	bonus: number,
+	--- el pedal lo está pisando la persona: el automático no se lo suelta
+	manual: boolean,
 }
 
 local tracks: { [Player]: Track } = {}
@@ -116,10 +118,20 @@ local function pay(player: Player, data: Types.Profile, track: Track, now: numbe
 	end
 end
 
+--- Paga ya lo corrido: antes de un cambio que vacíe el dinero (renacer).
+function Laps.settle(player: Player)
+	local data = Data.get(player) :: Types.Profile?
+	local track = tracks[player]
+	if data and track then
+		pay(player, data, track, clock())
+	end
+end
+
 --- Relee el perfil: coches, puertas, mejoras o circuito han cambiado.
 function Laps.refresh(player: Player)
 	local data = Data.get(player) :: Types.Profile?
-	if not data then
+	-- quien se está yendo aún tiene perfil un instante: no se le abre pista nueva
+	if not data or player.Parent ~= Players then
 		return
 	end
 	local now = clock()
@@ -138,6 +150,7 @@ function Laps.refresh(player: Player)
 			plain = {},
 			party = {},
 			bonus = 1,
+			manual = false,
 		}
 		tracks[player] = track
 	end
@@ -201,10 +214,20 @@ end
 
 --- Mientras dure la carrera, el pedal de ese jugador lo atiende otro sistema.
 function Laps.lend(player: Player, fn: ((on: boolean, heat: number) -> ())?)
+	local lent = away[player] ~= nil
 	away[player] = fn :: any
 	local track = tracks[player]
-	if fn and track and track.turbo.on then
-		pedal(player, track, false)
+	if not track then
+		return
+	end
+	if fn then
+		track.manual = false
+		if track.turbo.on then
+			pedal(player, track, false)
+		end
+	elseif lent then
+		-- la aguja del cliente aún marca la de la carrera
+		sendTurbo(player, track)
 	end
 end
 
@@ -217,6 +240,7 @@ function Laps.init()
 		end
 		local track = tracks[player]
 		if track then
+			track.manual = on
 			pedal(player, track, on, heat)
 		end
 	end)
@@ -229,10 +253,11 @@ local function autopilot(player: Player, data: Types.Profile, track: Track, now:
 	end
 	local heat = Turbo.heatAt(track.turbo, now)
 	if track.turbo.on then
-		if heat >= Config.Turbo.autoHeat then
+		if heat >= Config.Turbo.autoHeat and not track.manual then
 			pedal(player, track, false)
 		end
 	elseif heat <= 0 then
+		track.manual = false
 		pedal(player, track, true)
 	end
 end

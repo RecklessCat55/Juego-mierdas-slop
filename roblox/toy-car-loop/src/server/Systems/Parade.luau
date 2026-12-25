@@ -29,6 +29,8 @@ local Progress = require(script.Parent.Progress)
 local Parade = {}
 
 local SHOUT_RARITY = 4
+--- lo que tarda en cruzar la cinta, con medio segundo de cortesía para quien pulsa al final
+local LIFE = Config.World.beltLength / Config.Parade.speed + 0.5
 
 local offers: { [number]: Types.Offer } = {}
 local lastId = 0
@@ -101,7 +103,8 @@ end
 local function buy(player: Player, id: number)
 	local offer = offers[id]
 	local data = Data.get(player) :: Types.Profile?
-	if not offer or not data then
+	-- el barrido sólo pasa con cada coche nuevo: aquí se mira la hora de verdad
+	if not offer or not data or clock() - offer.born > LIFE then
 		return
 	end
 	local def = Cars.list[offer.car]
@@ -140,8 +143,7 @@ function Parade.start()
 		task.wait(interval())
 		local now = clock()
 		for id, offer in offers do
-			-- medio segundo de cortesía: quien pulsa en el último instante llega a tiempo
-			if now - offer.born > Config.World.beltLength / Config.Parade.speed + 0.5 then
+			if now - offer.born > LIFE then
 				offers[id] = nil
 			end
 		end

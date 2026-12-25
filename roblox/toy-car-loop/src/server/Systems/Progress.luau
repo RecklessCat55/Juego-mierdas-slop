@@ -64,6 +64,8 @@ function Progress.refresh(player: Player)
 	end
 	local value = Economy.baseIncome(data) * LiveConfig.number("cash_mult")
 	income[player] = value
+	-- `base`: con lo que se pagan los premios por minutos
+	Rewards.publish(player)
 	Pub.set(player, "cps", value * Boosts.multiplier(player, "cash") * Boosts.multiplier(player, "speed"))
 	Pub.set(player, "spots", Economy.spots(data, extraSpots(player)))
 	Pub.set(player, "garage", data.garage)
@@ -160,6 +162,10 @@ end
 local function buyUpgrade(player: Player, kind: string, many: boolean)
 	local data: any = profileOf(player)
 	if not data then
+		return
+	end
+	-- al máximo no falta dinero: no hay nada que decir
+	if data[kind] >= Economy.upgradeMax(kind) then
 		return
 	end
 	local bought = 0
@@ -274,6 +280,8 @@ local function rebirth(player: Player)
 	if not data or data.rebirths >= Config.Rebirth.max then
 		return
 	end
+	-- las vueltas de antes se cobran antes: no pueden caer en la partida nueva
+	Laps.settle(player)
 	if not Wallet.canAfford(player, "cash", Economy.rebirthCost(data.rebirths)) then
 		Net.send(player, "Toast", "no_cash", "bad")
 		return
@@ -345,9 +353,16 @@ local function tidy(data: Types.Profile)
 	if #data.garage == 0 then
 		data.garage[1] = { c = "woody", z = 1, m = 1 }
 	end
+	-- si cambian los valores del catálogo, la pista sigue de mejor a peor
+	table.sort(data.garage, function(a: Types.Car, b: Types.Car): boolean
+		return Economy.carValue(a) > Economy.carValue(b)
+	end)
 	for slot = #data.gates, 1, -1 do
-		if not Gates.byId[data.gates[slot].k] then
+		local gate = data.gates[slot]
+		if not Gates.byId[gate.k] then
 			table.remove(data.gates, slot)
+		else
+			gate.l = math.clamp(math.floor(gate.l), 1, Config.Gates.maxLevel)
 		end
 	end
 	if #data.gates == 0 then

@@ -25,11 +25,12 @@ local list: Net.RemoteList = {
 	Bought = { dir = "S2C" },
 	--- a todos: (quién, id de coche, tamaño, acabado)
 	Shout = { dir = "S2C" },
-	--- al dueño: ("perfect"|"good"|"weak"|"crash", bonus, racha)
+	--- al dueño: (Turbo.pack(estado), "perfect"|"good"|"weak"|"crash" o nil, premio)
 	Turbo = { dir = "S2C" },
 	--- ("open", empieza, semilla) · ("end", { { userId, nombre, distancia } }, distancia de Nyx)
 	Race = { dir = "S2C" },
-	--- fila { clave, nombre, coche, acabado, d0, t0, rate, carril }: clave = userId, 0 = Nyx
+	--- fila { clave, nombre, coche, acabado, d0, t0, rate, carril, humor }: clave = userId,
+	--- 0 = Nyx; una fila de un solo elemento es que se ha ido
 	Racer = { dir = "S2C" },
 	--- al corredor: (true = impulso, false = aceite)
 	Hit = { dir = "S2C" },

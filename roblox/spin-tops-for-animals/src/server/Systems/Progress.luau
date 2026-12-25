@@ -32,6 +32,9 @@ local Plots = require(script.Parent.Plots)
 
 local Progress = {}
 
+--- Paga lo que haya en el aire antes de reiniciar (lo rellena Runs).
+Progress.settle = function(_player: Player) end
+
 local income: { [Player]: number } = {}
 
 local function profileOf(player: Player): Types.Profile?
@@ -63,6 +66,7 @@ function Progress.refresh(player: Player)
 	end
 	local value = Economy.baseIncome(data) * LiveConfig.number("cash_mult")
 	income[player] = value
+	Rewards.publish(player)
 	Pub.set(player, "cps", value * Boosts.multiplier(player, "cash"))
 	Pub.set(player, "slots", Economy.slots(data, extraSlots(player)))
 	leaderstat(player, "💵/s", Fmt.short(value))
@@ -278,6 +282,8 @@ local function rebirth(player: Player)
 		Net.send(player, "Toast", "no_cash", "bad")
 		return
 	end
+	-- una tirada a medias devolvería después la zona antigua
+	Progress.settle(player)
 	data.rebirths += 1
 	Wallet.set(player, "cash", 0)
 	data.power, data.spin, data.magnet, data.pen = 0, 0, 0, 0

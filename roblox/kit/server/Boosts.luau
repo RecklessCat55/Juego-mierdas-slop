@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 
 local Data = require(script.Parent.Data)
+local LiveConfig = require(script.Parent.LiveConfig)
 local Pub = require(script.Parent.Pub)
 
 export type Def = { stat: string, mult: number }
@@ -99,6 +100,12 @@ function Boosts.giveServer(id: string, seconds: number)
 end
 
 function Boosts.start()
+	-- un ajuste en caliente (dinero x2…) también cambia lo que gana cada uno
+	LiveConfig.onChange(function()
+		for _, player in Data.players() do
+			Boosts.changed(player)
+		end
+	end)
 	Data.onLoad(20, function(player, data)
 		publish(player, data)
 	end)

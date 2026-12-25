@@ -40,6 +40,10 @@ function Servicios.nube(): Nube
 		pases = {},
 		--- probabilidad de que falle una llamada (pruebas de resistencia)
 		fallos = 0,
+		--- fallan[método] = cuántas de sus próximas llamadas fallan
+		fallan = {},
+		--- fotos de ConfigService entregadas, para avisar de cambios
+		fotosConfig = {},
 		azar = Tipos.Random.new(7),
 		latencia = 0.12,
 		nombres = {},
@@ -55,7 +59,11 @@ end
 local function tramite(self: any, que: string)
 	local nube = nubeDe(self)
 	esperar(nube.latencia * (0.5 + nube.azar:NextNumber()))
-	if nube.fallos > 0 and nube.azar:NextNumber() < nube.fallos then
+	local pendientes = nube.fallan[que] or 0
+	if pendientes > 0 then
+		nube.fallan[que] = pendientes - 1
+	end
+	if pendientes > 0 or (nube.fallos > 0 and nube.azar:NextNumber() < nube.fallos) then
 		error(`502: API Services rejected request with error ({que}, fallo simulado)`, 0)
 	end
 end
@@ -503,7 +511,8 @@ function M.MarketplaceService.PromptProductPurchase(self, jugador, id)
 	Servicios.recibo(servidor, jugador.UserId, id)
 end
 
---- Entrega un recibo como Roblox: insiste mientras no se confirme.
+--- Entrega un recibo como Roblox: pregunta una vez y, si no se confirma, no vuelve a
+--- preguntar hasta que la persona entra de nuevo o compra otra cosa.
 function Servicios.recibo(servidor: any, usuario: number, id: number)
 	local nube = servidor.nube
 	nube.compras += 1
@@ -515,27 +524,29 @@ function Servicios.recibo(servidor: any, usuario: number, id: number)
 		CurrencyType = Enum.CurrencyType.Robux,
 		PlaceIdWherePurchased = 1,
 	}
-	local pendiente = { recibo = recibo, intentos = 0, hecho = false }
+	local pendiente = { recibo = recibo, hecho = false }
 	nube.pendientes = nube.pendientes or {}
 	table.insert(nube.pendientes, pendiente)
-	Servicios.entregar(servidor, pendiente)
+	Servicios.pendientes(servidor, usuario, 1)
 	return pendiente
 end
-function Servicios.entregar(servidor: any, pendiente: any)
-	Reloj.lanzar(servidor, function()
-		esperar(1)
-		while not pendiente.hecho and pendiente.intentos < 4 and servidor.vivo do
-			local fn = servidor.servicios.MarketplaceService.__p.ProcessReceipt
-			assert(fn, "ProcessReceipt sin asignar")
-			pendiente.intentos += 1
-			local respuesta = fn(table.clone(pendiente.recibo))
-			if respuesta == Enum.ProductPurchaseDecision.PurchaseGranted then
-				pendiente.hecho = true
-			else
-				esperar(3)
-			end
+--- Pregunta por todo lo que esa persona tiene sin confirmar.
+function Servicios.pendientes(servidor: any, usuario: number, espera: number?)
+	for _, pendiente in servidor.nube.pendientes or {} do
+		if pendiente.recibo.PlayerId == usuario and not pendiente.hecho then
+			Reloj.lanzar(servidor, function()
+				esperar(espera or 0)
+				if pendiente.hecho or not servidor.vivo then
+					return
+				end
+				local fn = servidor.servicios.MarketplaceService.__p.ProcessReceipt
+				assert(fn, "ProcessReceipt sin asignar")
+				if fn(table.clone(pendiente.recibo)) == Enum.ProductPurchaseDecision.PurchaseGranted then
+					pendiente.hecho = true
+				end
+			end)
 		end
-	end)
+	end
 end
 
 -- ---------------------------------------------------------------- social y anuncios
@@ -593,7 +604,16 @@ end
 
 function M.ConfigService.GetConfigAsync(self)
 	tramite(self, "GetConfigAsync")
-	return Instancia.crear(self.__m, "ConfigSnapshot")
+	local foto = Instancia.crear(self.__m, "ConfigSnapshot")
+	table.insert(nubeDe(self).fotosConfig, foto)
+	return foto
+end
+--- Cambia un ajuste desde el panel: los servidores abiertos reciben el aviso.
+function Servicios.ajuste(nube: any, clave: string, valor: any)
+	nube.config[clave] = valor
+	for _, foto in nube.fotosConfig do
+		emitir(foto, "UpdateAvailable")
+	end
 end
 function M.ConfigSnapshot.GetValue(self, clave)
 	return nubeDe(self).config[clave]

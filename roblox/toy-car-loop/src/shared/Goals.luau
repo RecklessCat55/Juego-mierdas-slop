@@ -3,6 +3,9 @@
 
 type Reward = { kind: string, n: number?, id: string?, min: number? }
 
+local Cars = require(script.Parent.Cars)
+local Config = require(script.Parent.Config)
+
 type Quest = {
 	id: string,
 	stat: string,
@@ -10,7 +13,8 @@ type Quest = {
 	growth: number,
 	max: number?,
 	reward: Reward,
-	when: ((data: any) -> boolean)?,
+	--- si ahora mismo se pueden hacer `missing` más; si no, ni sale ni se queda
+	when: ((data: any, missing: number) -> boolean)?,
 }
 
 local Goals = {}
@@ -20,7 +24,18 @@ Goals.quests = {
 	{ id = "laps", stat = "laps", goal = 40, growth = 1.6, max = 20000, reward = { kind = "cash", n = 2, min = 60 } },
 	{ id = "perfect", stat = "perfects", goal = 3, growth = 1.5, max = 200, reward = { kind = "gems", n = 5 } },
 	{ id = "buy", stat = "bought", goal = 2, growth = 1.4, max = 60, reward = { kind = "cash", n = 3, min = 150 } },
-	{ id = "gate", stat = "gates", goal = 2, growth = 1.2, max = 10, reward = { kind = "gems", n = 6 } },
+	{
+		id = "gate",
+		stat = "gates",
+		goal = 2,
+		growth = 1.2,
+		max = 10,
+		reward = { kind = "gems", n = 6 },
+		-- con la pista llena no se pueden poner más: no puede ocupar un hueco
+		when = function(data: any, missing: number): boolean
+			return #data.gates + missing <= math.min(Config.Gates.maxSlots, Config.Gates.slots + data.rebirths)
+		end,
+	},
 	{
 		id = "gateup",
 		stat = "gateups",
@@ -40,7 +55,24 @@ Goals.quests = {
 	{ id = "big", stat = "bigs", goal = 1, growth = 1.45, max = 40, reward = { kind = "gems", n = 6 } },
 	{ id = "mutant", stat = "mutants", goal = 1, growth = 1.5, max = 40, reward = { kind = "gems", n = 6 } },
 	{ id = "nyx", stat = "nyx", goal = 1, growth = 1.2, max = 5, reward = { kind = "gems", n = 12 } },
-	{ id = "found", stat = "found", goal = 3, growth = 1.2, max = 8, reward = { kind = "gems", n = 8 } },
+	{
+		id = "found",
+		stat = "found",
+		goal = 3,
+		growth = 1.2,
+		max = 8,
+		reward = { kind = "gems", n = 8 },
+		-- sólo si quedan bastantes modelos por descubrir (el de Nyx no sale en el desfile)
+		when = function(data: any, missing: number): boolean
+			local left = 0
+			for _, car in Cars.list do
+				if not Cars.SPECIAL[car.id] and not data.index[car.id] then
+					left += 1
+				end
+			end
+			return left >= missing
+		end,
+	},
 } :: { Quest }
 
 Goals.days = {

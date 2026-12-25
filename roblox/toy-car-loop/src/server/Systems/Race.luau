@@ -57,6 +57,8 @@ type State = {
 	racers: { [number]: Racer },
 	nyx: Racer,
 	nyxThink: number,
+	--- quien se fue con la carrera en marcha no vuelve: reaparecería junto al último
+	gone: { [number]: boolean },
 }
 
 local race: State? = nil
@@ -143,6 +145,8 @@ local function pedal(player: Player, on: boolean, claimed: number)
 	end
 	local now = clock()
 	if now < state.goAt then
+		-- aún no vale, pero el cliente tiene que saber que su pisotón no ha entrado
+		sendTurbo(player, racer)
 		return
 	end
 	local event: string? = nil
@@ -159,12 +163,20 @@ local function pedal(player: Player, on: boolean, claimed: number)
 	sendTurbo(player, racer, event)
 end
 
-local function leave(player: Player)
+--- Quita a alguien de la carrera (si estaba).
+local function drop(userId: number)
 	local state = race
-	if state and state.racers[player.UserId] then
-		state.racers[player.UserId] = nil
-		Net.sendAll("Racer", { player.UserId })
+	if state and state.racers[userId] then
+		state.racers[userId] = nil
+		if clock() >= state.goAt then
+			state.gone[userId] = true
+		end
+		Net.sendAll("Racer", { userId })
 	end
+end
+
+local function leave(player: Player)
+	drop(player.UserId)
 	Laps.lend(player, nil)
 	Pub.set(player, "racing", false)
 end
@@ -180,7 +192,7 @@ local function join(player: Player, on: boolean)
 		return
 	end
 	local now = clock()
-	if state.racers[player.UserId] or now > state.goAt + LATE_SECONDS then
+	if state.racers[player.UserId] or state.gone[player.UserId] or now > state.goAt + LATE_SECONDS then
 		return
 	end
 	-- quien llega tarde sale con el último
@@ -316,6 +328,7 @@ function Race.open(goAt: number)
 			checked = 0,
 		},
 		nyxThink = goAt,
+		gone = {},
 	}
 	race = state
 	Net.sendAll("Race", "open", goAt, seed)
@@ -356,11 +369,7 @@ function Race.init()
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
-		local state = race
-		if state and state.racers[player.UserId] then
-			state.racers[player.UserId] = nil
-			Net.sendAll("Racer", { player.UserId })
-		end
+		drop(player.UserId)
 	end)
 end
 

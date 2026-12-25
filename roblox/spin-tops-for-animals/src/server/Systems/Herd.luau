@@ -27,6 +27,8 @@ Herd.animals = {} :: { [number]: Types.Animal }
 local rng = Rng.new(os.time() + math.random(1, 1e6))
 local nextId = 0
 local countIn: { [number]: number } = {}
+--- reposiciones ya programadas: cuentan como presentes para no adelantarlas
+local coming: { [number]: number } = {}
 local lastHurt: { [number]: number } = {}
 --- zona en la que está jugando cada uno (para poblar más donde hay más gente)
 local zoneOf: { [Player]: number } = {}
@@ -118,12 +120,15 @@ function Herd.hurt(id: number, amount: number): Types.Animal?
 	Herd.animals[id] = nil
 	lastHurt[id] = nil
 	countIn[animal.zone] -= 1
+	Herding.forget(animal.seed)
 	return animal
 end
 
 --- Repone un animal en la zona pasado un tiempo.
 function Herd.refillAfter(zone: number, seconds: number)
+	coming[zone] = (coming[zone] or 0) + 1
 	task.delay(seconds, function()
+		coming[zone] -= 1
 		if (countIn[zone] or 0) < wanted(zone) then
 			spawnIn(zone)
 		end
@@ -133,7 +138,7 @@ end
 function Herd.setZone(player: Player, zone: number)
 	zoneOf[player] = zone
 	-- si ha llegado más gente, más animales
-	for _ = (countIn[zone] or 0) + 1, wanted(zone) do
+	for _ = (countIn[zone] or 0) + (coming[zone] or 0) + 1, wanted(zone) do
 		spawnIn(zone)
 	end
 end

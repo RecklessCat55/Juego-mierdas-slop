@@ -27,9 +27,9 @@ local Gates = {}
 
 Gates.list = {
 	--- +N
-	{ id = "add", icon = "➕", color = "38C172", base = 5, growth = 1.25, price = 1, rebirths = 0 },
+	{ id = "add", icon = "➕", color = "38C172", base = 5, growth = 1.23, price = 1, rebirths = 0 },
 	--- ×M
-	{ id = "mult", icon = "✖️", color = "FF9F2E", base = 2, step = 0.07, price = 1.7, rebirths = 0 },
+	{ id = "mult", icon = "✖️", color = "FF9F2E", base = 2, step = 0.065, price = 1.7, rebirths = 0 },
 	--- repite la puerta anterior a esta fuerza
 	{ id = "echo", icon = "🔁", color = "8A6BFF", base = 0.8, step = 0.05, price = 1.5, rebirths = 0 },
 	--- +x por cada puerta ya cruzada: mejor al final

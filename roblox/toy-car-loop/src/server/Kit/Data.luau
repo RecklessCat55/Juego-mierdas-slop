@@ -48,6 +48,8 @@ function Data.onLoad(order: number, fn: LoadHook)
 	end)
 end
 
+--- Última ocasión de tocar el perfil: al irse, al cerrarse el servidor o si otro
+--- servidor toma la sesión, siempre antes de guardar.
 function Data.onLeave(fn: LeaveHook)
 	table.insert(leaveHooks, fn)
 end
@@ -134,7 +136,8 @@ local function load(player: Player)
 	profile:Reconcile()
 	profile.OnSessionEnd:Connect(function()
 		profiles[player] = nil
-		if player.Parent == Players then
+		-- al cerrar el servidor ya avisa Roblox: «otro sitio» sería falso
+		if player.Parent == Players and not ProfileStore.IsClosing then
 			player:Kick("You joined from another place. See you there!")
 		end
 	end)
@@ -146,6 +149,18 @@ local function load(player: Player)
 		return
 	end
 	profiles[player] = profile
+	-- aquí y no en PlayerRemoving: al cerrar el servidor ProfileStore suelta la
+	-- sesión con la gente todavía dentro
+	profile.OnLastSave:Connect(function()
+		for _, leave in leaveHooks do
+			local fine, err = Try(function()
+				leave(player, profile.Data)
+			end)
+			if not fine then
+				warn(`[Data] error al cerrar a {player.Name}: {err}`)
+			end
+		end
+	end)
 	for _, hook in loadHooks do
 		local fine, err = Try(function()
 			hook.fn(player, profile.Data, isNew)
@@ -165,20 +180,9 @@ end
 
 local function unload(player: Player)
 	local profile = profiles[player]
-	if not profile then
-		return
+	if profile then
+		profile:EndSession()
 	end
-	for _, hook in leaveHooks do
-		local fine, err = Try(function()
-			hook(player, profile.Data)
-		end)
-		if not fine then
-			warn(`[Data] error al cerrar a {player.Name}: {err}`)
-		end
-	end
-	profiles[player] = nil
-	profile.Data.lastSeen = os.time()
-	profile:EndSession()
 end
 
 function Data.start(given: Options)

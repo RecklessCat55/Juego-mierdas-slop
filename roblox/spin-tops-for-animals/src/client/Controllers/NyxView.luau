@@ -248,9 +248,9 @@ local function onHit(key: number, damage: number, weak: boolean, x: number, z: n
 	end
 end
 
-local function begin(seconds: number, _maxHp: number)
+local function begin(at: number, _maxHp: number)
 	Hud.nyxOpen = true
-	endsAt = os.clock() + seconds
+	endsAt = at
 	read, raging, downAt = -1, false, 0
 	setRead(0)
 	Toast.show(Loc.t("nyx_here"), "bad", "😈")
@@ -317,7 +317,7 @@ local function step(dt: number)
 			angle += dt * 0.12
 		end
 		CameraRig.stadium(center, angle)
-		clockText.Text = Fmt.clock(math.max(0, endsAt - clock))
+		clockText.Text = Fmt.clock(math.max(0, endsAt - workspace:GetServerTimeNow()))
 	end
 end
 

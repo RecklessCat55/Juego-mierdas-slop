@@ -305,6 +305,169 @@ return function(t)
 		t.vale(listo(p, b, 5), "Leo no puede volver a lanzar")
 	end)
 
+	t.caso("renacer a media tirada no devuelve la zona ni los muros", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "zone 4")
+		t.orden(p, a, "cash 1e12")
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		t.vale(listo(p, a, 5), "no puede lanzar")
+		p:como(a, function()
+			Net.fire("Launch", 0, 1)
+		end)
+		p:corre(0.5)
+		p:como(a, function()
+			Net.fire("Rebirth")
+		end)
+		p:corre(25)
+		local datos = t.datos(p, a)
+		t.igual(datos.rebirths, 1, "renaceres")
+		t.igual(datos.zone, 1, "zona tras renacer")
+		t.igual(datos.wall, p:modulo(p.servidores[1], "Shared.Util.Economy").wallHp(1), "muro tras renacer")
+	end)
+
+	t.caso("el texto de un premio por minutos dice lo que se cobra", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "give 3/2/1")
+		for _, pase in { "x2cash", "vip" } do
+			t.orden(p, a, `buy {pase}`)
+		end
+		t.orden(p, a, "boost cash2 600")
+		p:corre(3)
+		local servidor = p.servidores[1]
+		local Rewards = p:modulo(servidor, "Kit.Rewards")
+		local Common = p:modulo(a, "Kit.Common")
+		local Fmt = p:modulo(a, "Shared.Kit.Fmt")
+		local cobra
+		p:como(servidor, function()
+			cobra = Rewards.cashFor(a.jugadorServidor, 60)
+		end)
+		local texto
+		p:como(a, function()
+			texto = Common.describe({ kind = "cash", n = 60 }).text
+		end)
+		t.vale(string.find(texto, Fmt.cash(cobra), 1, true) ~= nil, `dice «{texto}» y paga {Fmt.cash(cobra)}`)
+		-- y el nombre del VIP, dorado en su parcela
+		local dorados = 0
+		for _, d in a.servicios.Workspace:GetDescendants() do
+			if d:IsA("TextLabel") and d.Text == "Leo" and d.TextColor3.B < 0.5 then
+				dorados += 1
+			end
+		end
+		t.vale(dorados > 0, "el nombre VIP no sale dorado")
+	end)
+
+	t.caso("Nyx no se cura porque alguien salga y vuelva a entrar", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		local b = p:entra({ nombre = "Ana", id = 1002 })
+		p:corre(4)
+		t.orden(p, a, "nyx")
+		p:corre(2)
+		local function entra(cliente)
+			local Net = p:modulo(cliente, "Shared.Kit.Net")
+			p:como(cliente, function()
+				Net.fire("JoinNyx", false)
+				Net.fire("JoinNyx", true)
+			end)
+			p:corre(1)
+		end
+		local maxima
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		p:como(a, function()
+			Net.on("NyxState", function(_, max)
+				maxima = max
+			end)
+		end)
+		entra(a)
+		entra(b)
+		p:corre(1)
+		local antes = maxima
+		for _ = 1, 4 do
+			entra(b)
+		end
+		p:corre(1)
+		t.vale(antes ~= nil, "no hay pelea")
+		t.igual(maxima, antes, "vida máxima de Nyx")
+	end)
+
+	t.caso("tras abrir una zona se puede volver a la anterior", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "zone 2")
+		t.vale(listo(p, a, 5), "no puede lanzar")
+		lanza(p, a, 0.87)
+		t.vale(listo(p, a), "la tirada no termina")
+		p:corre(3)
+		t.igual(t.datos(p, a).start, 2, "juega en la zona recién abierta")
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		p:como(a, function()
+			Net.fire("SetStart", 1)
+		end)
+		p:corre(2)
+		t.vale(listo(p, a, 5), "no puede lanzar otra vez")
+		lanza(p, a, 0.87)
+		t.vale(listo(p, a), "la segunda tirada no termina")
+		p:corre(1)
+		t.igual(t.datos(p, a).start, 1, "zona elegida a mano")
+	end)
+
+	t.caso("si quien lanza se va, no quedan animales fantasma", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(4)
+		local Herd = p:modulo(p.servidores[1], "Systems.Herd")
+		local Field = p:modulo(b, "Controllers.Field")
+		local antes = {}
+		for id in Herd.animals do
+			antes[id] = true
+		end
+		t.vale(listo(p, a, 5), "no puede lanzar")
+		lanza(p, a, 0.87)
+		p:corre(0.3)
+		local tumbados = 0
+		for id in antes do
+			if not Herd.animals[id] then
+				tumbados += 1
+			end
+		end
+		t.vale(tumbados > 0, "la tirada no tumba nada")
+		p:sale(a)
+		p:corre(1)
+		local fantasmas = 0
+		for id in Field.animals do
+			if not Herd.animals[id] then
+				fantasmas += 1
+			end
+		end
+		t.igual(fantasmas, 0, "animales que Leo ve y ya no existen")
+	end)
+
+	t.caso("una misión imposible de descubrir se cambia por otra", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local datos = t.datos(p, a)
+		for _, especie in p:modulo(p.servidores[1], "Shared.Species").list do
+			datos.index[especie.id] = true
+		end
+		datos.quests.active[1] = { id = "found", have = 1, goal = 10 }
+		p:sale(a)
+		p:corre(2)
+		local b = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local activas = t.datos(p, b).quests.active
+		t.igual(#activas, 3, "misiones activas")
+		for _, mision in activas do
+			t.vale(mision.id ~= "found", "sigue pidiendo especies que no quedan")
+		end
+	end)
+
 	t.caso("la pantalla no tapa los controles del móvil", function()
 		local p = t.nueva({ creador = 1001 })
 		local a = p:entra({ nombre = "Leo", id = 1001, idioma = "es-es", dispositivo = t.DISPOSITIVOS.movilPequeno })
@@ -312,6 +475,9 @@ return function(t)
 		t.orden(p, a, "zone 6")
 		t.orden(p, a, "gems 100")
 		p:corre(2)
+		-- según la hora, Nyx puede abrir su ventana: aquí se miran los botones de juego
+		p:como(a, p:modulo(a, "Kit.Panels").close)
+		p:corre(1)
 		-- botón de saltar de Roblox: esquina inferior derecha
 		local vista = a.dispositivo.vista
 		for _, b in a:botones() do
@@ -319,7 +485,7 @@ return function(t)
 			local derecha, abajo = caja.x + caja.w, caja.y + caja.h
 			t.vale(
 				not (derecha > vista.X - 75 and abajo > vista.Y - 44 - 75),
-				`«{a:texto(b)}» cae encima del botón de saltar`
+				`«{a:texto(b)}» ({b:GetFullName()}) cae encima del botón de saltar`
 			)
 		end
 	end)

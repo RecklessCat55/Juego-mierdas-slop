@@ -271,7 +271,6 @@ local function tick()
 		skyChip.Text = `{kind.icon} {Loc.t("in_time", { t = Fmt.clock(coming.startsAt - now) })}`
 		skyChip.TextColor3 = Ui.WHITE
 	end
-	local at = Sky.nyxAt(now)
 	if Hud.nyxOpen then
 		nyxButton.setText(if Store.get("fighting") then Loc.t("nyx_leave") else Loc.t("nyx_join"))
 		nyxButton.setColor(if Store.get("fighting") then Ui.GRAY else Ui.RED)
@@ -279,7 +278,7 @@ local function tick()
 			nyxButton.pop()
 		end
 	else
-		local left = math.max(0, at - now)
+		local left = Sky.nyxNext(now) - now
 		nyxButton.setText(Loc.t("nyx_soon", { t = Fmt.clock(left) }))
 		nyxButton.setColor(if left <= Config.Nyx.warn then Ui.RED else Ui.PURPLE)
 	end
@@ -343,8 +342,11 @@ function Hud.start()
 	buildBottom()
 	-- al abrir una zona nueva se juega en ella: menos pasos para quien empieza
 	RunView.Ended:Connect(function()
+		-- se gasta al usarla: después se puede volver a una zona anterior
+		local follow = Hud.followFrontier
+		Hud.followFrontier = false
 		local zone, start = Store.number("zone"), Store.number("start")
-		if zone > start and Hud.followFrontier then
+		if follow and zone > start then
 			Net.fire("SetStart", zone)
 		end
 	end)

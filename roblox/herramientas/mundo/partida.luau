@@ -848,6 +848,8 @@ function Partida.entra(self: any, ficha: any): any
 	end)
 	emitir(servidor.servicios.Players, "PlayerAdded", jugador)
 	Reloj.vaciar()
+	-- las compras sin confirmar llegan al entrar, antes incluso que el perfil
+	Servicios.pendientes(servidor, id)
 	if servidor.servicios.Players.CharacterAutoLoads then
 		Reloj.lanzar(servidor, function()
 			Reloj.task.wait(0.2)
@@ -876,6 +878,13 @@ function Partida.sale(self: any, cliente: any)
 		table.remove(self.clientes, at)
 	end
 	emitir(servidor.servicios.Players, "PlayerRemoving", jugador, Enum.PlayerExitReason and Enum.PlayerExitReason.Unknown)
+	-- Roblox también avisa a los demás clientes
+	for _, otro in servidor.clientes do
+		local visto = jugador.__espejos and jugador.__espejos[otro]
+		if visto then
+			emitir(otro.servicios.Players, "PlayerRemoving", visto)
+		end
+	end
 	-- con señales diferidas los manejadores ya encuentran al jugador fuera
 	if not Reloj.diferido then
 		Reloj.vaciar()
@@ -907,10 +916,13 @@ function Mundo.expulsar(self: any, id: number, motivo: string)
 	end
 end
 
---- Cierra un servidor como Roblox: echa a todos y espera a BindToClose (30 s como mucho).
-function Partida.cierra(self: any, servidor: any): number
-	for _, cliente in table.clone(servidor.clientes) do
-		self:sale(cliente)
+--- Cierra un servidor como Roblox y espera a BindToClose (30 s como mucho). Por defecto
+--- la gente ya se ha ido; con `conGente` sigue dentro (reinicio o actualización).
+function Partida.cierra(self: any, servidor: any, conGente: boolean?): number
+	if not conGente then
+		for _, cliente in table.clone(servidor.clientes) do
+			self:sale(cliente)
+		end
 	end
 	local quedan = #servidor.alCerrar
 	for _, fn in servidor.alCerrar do
@@ -922,6 +934,9 @@ function Partida.cierra(self: any, servidor: any): number
 	local desde = Reloj.ahora
 	while quedan > 0 and Reloj.ahora - desde < 30 do
 		self:paso(self.dt)
+	end
+	for _, cliente in table.clone(servidor.clientes) do
+		self:sale(cliente)
 	end
 	servidor.vivo = false
 	servidor.muerto = true

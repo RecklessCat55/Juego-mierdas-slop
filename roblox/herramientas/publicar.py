@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Publica los juegos en Roblox con la API Open Cloud, sin abrir Studio.
 
-    python3 herramientas/publicar.py <proyecto|todos> [--ensayo] [--solo paso,paso] [--privado]
+    python3 herramientas/publicar.py <proyecto|todos> [--ensayo] [--solo paso,paso]
 
 Los pasos van en este orden y cada uno mira lo que ya está hecho para no repetirlo:
 
@@ -11,11 +11,10 @@ Los pasos van en este orden y cada uno mira lo que ya está hecho para no repeti
     tienda      crea o actualiza pases y productos y escribe ProductIds.luau
     lugar       compila con rojo, revisa el paquete y sube el .rbxl
     ficha       traducciones, textos, jugadores, dispositivos, icono y miniaturas
-    comprobar   lee lo publicado, lo compara y prueba los módulos en el motor real
+    comprobar   lee lo publicado y lo compara con lo de aquí
 
 --ensayo no manda nada: enseña cada petición (método, ruta, ámbito y tamaño) y revisa
 los ficheros, las medidas, los textos y los precios.
---privado sube el lugar como borrador guardado, sin publicarlo.
 
 Todo sale de <proyecto>/publicacion.json. En su bloque `ids` se apunta cada cosa nada más
 crearla: tras un corte basta con repetir la misma orden y sigue por donde iba.
@@ -61,7 +60,6 @@ INTENTOS = 6
 AMBITOS = {
     "universe:write": "crear la experiencia y elegir dispositivos y servidores privados",
     "universe:publish": "publicar el lugar",
-    "universe-places:write": "guardar el lugar sin publicarlo (--privado)",
     "universe.place:write": "nombre, descripción y jugadores por servidor",
     "asset:read": "ver el icono y las miniaturas puestas y si los sonidos están aprobados",
     "asset:write": "subir sonidos e imágenes y poner el icono y las miniaturas",
@@ -69,10 +67,6 @@ AMBITOS = {
     "game-pass:write": "crear y actualizar los pases",
     "developer-product:read": "ver los productos que ya existen",
     "developer-product:write": "crear y actualizar los productos",
-    "universe.thumbnail:read": "ver las miniaturas de la página principal",
-    "universe.thumbnail:write": "poner las miniaturas de la página principal",
-    "universe.place.luau-execution-session:read": "leer el resultado de la prueba en el motor real",
-    "universe.place.luau-execution-session:write": "lanzar la prueba en el motor real",
     "legacy-universe:manage": "nombre y descripción en español y portugués",
 }
 
@@ -115,8 +109,13 @@ class Duda(FalloApi):
 INESPERADO = (KeyError, IndexError, TypeError, ValueError, AttributeError)
 
 
+def tapa(texto: str) -> str:
+    """Por si Roblox devuelve la clave en un error: ni se enseña ni se guarda."""
+    return texto.replace(CLAVE, "***") if CLAVE else texto
+
+
 def di(texto: str = "") -> None:
-    print(texto.replace(CLAVE, "***") if CLAVE else texto, flush=True)
+    print(tapa(texto), flush=True)
 
 
 def largo(texto: str) -> int:
@@ -148,7 +147,10 @@ def llano(texto: str | None) -> str:
 def escribe(ruta: pathlib.Path, texto: str) -> None:
     """De una vez: si se corta la luz queda el fichero viejo o el nuevo, nunca medio."""
     copia = ruta.with_name(f".{ruta.name}.{os.getpid()}.tmp")
-    copia.write_text(texto, encoding="utf-8", newline="\n")
+    with open(copia, "w", encoding="utf-8", newline="\n") as f:
+        f.write(tapa(texto))
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(copia, ruta)
 
 
@@ -180,7 +182,8 @@ def multiparte(partes: list[tuple]) -> tuple[bytes, str]:
 
 def motivo(cuerpo: bytes) -> str:
     """El mensaje de error, que cada servicio de Roblox manda en un formato distinto."""
-    texto = cuerpo.decode("utf-8", "replace").strip()
+    # se tapa antes de recortar: un trozo de clave ya no se reconocería
+    texto = tapa(cuerpo.decode("utf-8", "replace").strip())
     try:
         datos = json.loads(texto)
     except ValueError:
@@ -324,7 +327,8 @@ class Api:
                 try:
                     return json.loads(texto) if texto else {}
                 except ValueError:
-                    return {}
+                    raro = "Roblox contesta algo que no se entiende: repite la orden."
+                    raise (FalloApi if repetible else Duda)(0, raro) from None
             except urllib.error.HTTPError as e:
                 codigo, respuesta = e.code, e.headers
                 try:
@@ -370,102 +374,40 @@ class Api:
             hueco = min(8.0, hueco * 1.5)
 
 
-# ------------------------------------------------------------------ leer Luau
+# ------------------------------------------------------------------ leer el catálogo
+# Basta con expresiones regulares porque stylua deja siempre estos ficheros con la misma forma.
 
-LUAU = re.compile(
-    r"""(?P<nada>\s+|--\[(?P<a>=*)\[.*?\](?P=a)\]|--[^\n]*)
-      |(?P<texto>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\[(?P<b>=*)\[.*?\](?P=b)\])
-      |(?P<numero>0[xX][\da-fA-F_]+|\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?)
-      |(?P<nombre>[A-Za-z_]\w*)
-      |(?P<signo>\.\.\.|\.\.|::|->|[=~<>]=|.)""",
-    re.X | re.S,
-)
-ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\n": "\n"}
-
-
-def fichas(texto: str) -> list[tuple[str, str, int, int]]:
-    """El código en trozos (clase, texto, principio, fin), sin espacios ni comentarios."""
-    return [(m.lastgroup, m[0], m.start(), m.end()) for m in LUAU.finditer(texto) if m["nada"] is None]
+COMENTARIO = re.compile(r"(?m)^\s*--.*\n")
+TEXTO = r'"((?:\\.|[^"\\\n])*)"'
+#: add("clave", "inglés", …)
+ADD = re.compile(rf"\badd\(\s*{TEXTO},\s*{TEXTO}")
 
 
 def literal(trozo: str) -> str:
-    if trozo[0] == "[":
-        return re.sub(r"^\[=*\[\n?|\]=*\]$", "", trozo)
-    return re.sub(
-        r"\\(?:u\{([\da-fA-F]+)\}|(.))",
-        lambda m: chr(int(m[1], 16)) if m[1] else ESCAPES.get(m[2], m[2]),
-        trozo[1:-1],
-        flags=re.S,
-    )
-
-
-def tabla(f: list, i: int) -> tuple[dict, int]:
-    """Lee la tabla que empieza en `f[i]` («{»): clave → (valor, principio, fin), y dónde acaba.
-
-    Los valores son tablas, textos, números o verdaderos/falsos; lo demás sale como None.
-    """
-    sale: dict = {}
-    i, puesto = i + 1, 0
-    while f[i][1] != "}":
-        clave = None
-        if f[i][0] == "nombre" and f[i + 1][1] == "=":
-            clave, i = f[i][1], i + 2
-        elif f[i][1] == "[" and f[i + 2][1] == "]" and f[i + 3][1] == "=":
-            clave, i = literal(f[i + 1][1]) if f[i + 1][0] == "texto" else f[i + 1][1], i + 4
-        else:
-            puesto += 1
-            clave = str(puesto)
-        clase, trozo, principio, fin = f[i]
-        if trozo == "{":
-            valor, i = tabla(f, i)
-            fin = f[i - 1][3]
-        else:
-            suelto = f[i + 1][1] in ",;}"
-            valor = None
-            if suelto and clase == "texto":
-                valor = literal(trozo)
-            elif suelto and clase == "numero":
-                valor = float(trozo.replace("_", "")) if not trozo[:2] in ("0x", "0X") else float(int(trozo, 16))
-            elif suelto and trozo in ("true", "false"):
-                valor = trozo == "true"
-        sale[clave] = (valor, principio, fin)
-        hondo = 0
-        while hondo or f[i][1] not in (",", ";", "}"):
-            hondo += (f[i][1] in "({[") - (f[i][1] in ")}]")
-            i += 1
-        if f[i][1] != "}":
-            i += 1
-    return sale, i + 1
-
-
-def busca_tabla(f: list, nombre: str) -> tuple[dict, int, int] | None:
-    """La tabla que se asigna a `nombre` (con o sin tipo declarado) y qué trozo de texto ocupa."""
-    for i, (_, trozo, *_) in enumerate(f[:-2]):
-        if trozo != nombre:
-            continue
-        i += 1
-        if f[i][1] == ":":
-            hondo = 0
-            while i < len(f) - 1 and (hondo or f[i][1] != "="):
-                hondo += (f[i][1] in "({[") - (f[i][1] in ")}]")
-                i += 1
-        if f[i][1] == "=" and i + 1 < len(f) and f[i + 1][1] == "{":
-            datos, fin = tabla(f, i + 1)
-            return datos, f[i + 1][2], f[fin - 1][3]
-    return None
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m[1], m[1]), trozo)
 
 
 def lee_textos(rutas: list[pathlib.Path]) -> dict[str, str]:
-    """Los textos en inglés: `add("clave", "inglés", …)` o `clave = { en = "inglés", … }`."""
+    """Los textos en inglés."""
     sale: dict[str, str] = {}
     for ruta in rutas:
-        f = fichas(ruta.read_text(encoding="utf-8"))
-        for i in range(len(f) - 5):
-            if f[i][1] == "add" and f[i + 1][1] == "(" and f[i + 2][0] == "texto" and f[i + 4][0] == "texto":
-                sale[literal(f[i + 2][1])] = literal(f[i + 4][1])
-            elif f[i][0] == "nombre" and f[i + 1][1] == "=" and f[i + 2][1] == "{" and f[i + 3][1] == "en":
-                if f[i + 4][1] == "=" and f[i + 5][0] == "texto":
-                    sale[f[i][1]] = literal(f[i + 5][1])
+        texto = COMENTARIO.sub("", ruta.read_text(encoding="utf-8"))
+        sale |= {literal(clave): literal(ingles) for clave, ingles in ADD.findall(texto)}
+    return sale
+
+
+def lee_tabla(codigo: str, grupo: str) -> list[tuple[str, int | None, int]]:
+    """(clave, precio, orden) de cada artículo de `local passes` o `local products`."""
+    tabla = re.search(rf"(?ms)^local {grupo}\b[^\n]*= \{{\n(.*?)^\}}", COMENTARIO.sub("", codigo))
+    if not tabla:
+        raise Fallo(f"No encuentro la tabla `{grupo}` en src/shared/Products.luau.")
+    entradas = re.split(r"(?m)^\t(\w+) = \{", tabla[1])
+    sale = []
+    for clave, cuerpo in zip(entradas[1::2], entradas[2::2]):
+        precio, orden = (re.search(rf"\b{campo} = ([\d_]+)\b", cuerpo) for campo in ("price", "order"))
+        sale.append((clave, int(precio[1]) if precio else None, int(orden[1]) if orden else 0))
+    if len(sale) != len(re.findall(r"\bprice =", tabla[1])):
+        raise Fallo(f"No entiendo la tabla `{grupo}` de Products.luau: pásale stylua.")
     return sale
 
 
@@ -491,22 +433,12 @@ def medidas(datos: bytes) -> tuple[int, int] | None:
     return None
 
 
-def duracion(datos: bytes) -> tuple[float, int] | None:
-    """Segundos y frecuencia de muestreo de un OGG Vorbis (lo que hace herramientas/sonido.py)."""
-    ficha, ultima = datos.find(b"\x01vorbis", 0, 4096), datos.rfind(b"OggS")
-    if ficha < 0 or ultima < 0:
-        return None
-    hercios = struct.unpack("<I", datos[ficha + 12 : ficha + 16])[0]
-    muestras = struct.unpack("<q", datos[ultima + 6 : ultima + 14])[0]
-    return muestras / max(1, hercios), hercios
-
-
 # ------------------------------------------------------------------ un juego
 
 
 class Juego:
-    def __init__(self, proyecto: str, api: Api, privado: bool):
-        self.proyecto, self.api, self.privado = proyecto, api, privado
+    def __init__(self, proyecto: str, api: Api):
+        self.proyecto, self.api = proyecto, api
         self.carpeta = RAIZ / proyecto
         self.ruta = self.carpeta / "publicacion.json"
         try:
@@ -517,6 +449,7 @@ class Juego:
             raise Fallo(f"{proyecto}/publicacion.json está mal escrito: {e}") from None
         self.ids: dict = self.ficha.setdefault("ids", {})
         self.a_mano: list[str] = []
+        self.sin_subir: list[str] = []
         self.diferencias = 0
         self._experiencia: dict | None = None
         self._articulos: list[dict] | None = None
@@ -534,8 +467,9 @@ class Juego:
             ahora = json.loads(self.ruta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             ahora = self.ficha
-        ahora["ids"] = {k: v for k, v in self.ids.items() if v != {}}
-        escribe(self.ruta, json.dumps(ahora, ensure_ascii=False, indent="\t") + "\n")
+        ids = {k: v for k, v in self.ids.items() if v != {}}
+        if ahora is self.ficha or ahora.get("ids") != ids:
+            escribe(self.ruta, json.dumps(ahora | {"ids": ids}, ensure_ascii=False, indent="\t") + "\n")
 
     def texto(self, idioma: str) -> str:
         """Una descripción; en el fichero puede ser un texto o una lista de líneas."""
@@ -581,22 +515,20 @@ class Juego:
         if self._articulos is not None:
             return self._articulos
         compartido = self.carpeta / "src/shared"
-        f = fichas((compartido / "Products.luau").read_text(encoding="utf-8"))
-        textos = lee_textos([RAIZ / "kit/shared/KitStrings.luau", *sorted(compartido.glob("Strings*.luau"))])
+        if not (compartido / "Products.luau").is_file():
+            raise Fallo(f"No existe {self.proyecto}/src/shared/Products.luau (el catálogo de la tienda).")
+        codigo = (compartido / "Products.luau").read_text(encoding="utf-8")
+        textos = lee_textos(sorted(compartido.glob("Strings*.luau")))
         textos |= self.ficha.get("tienda", {}).get("textos", {})
         sale = []
         for grupo, prefijo in (("passes", "pass_"), ("products", "prod_")):
-            hallada = busca_tabla(f, grupo)
-            if not hallada:
-                raise Fallo(f"No encuentro la tabla `{grupo}` en {self.proyecto}/src/shared/Products.luau.")
-            for clave, (datos, *_) in hallada[0].items():
-                campo = {k: v[0] for k, v in datos.items()}
+            for clave, precio, orden in lee_tabla(codigo, grupo):
                 sale.append(
                     {
                         "grupo": grupo,
                         "clave": clave,
-                        "precio": campo.get("price"),
-                        "orden": campo.get("order") or 0,
+                        "precio": precio,
+                        "orden": orden,
                         "nombre": textos.get(prefijo + clave, ""),
                         "descripcion": textos.get(f"{prefijo}{clave}_d", ""),
                     }
@@ -606,40 +538,55 @@ class Juego:
 
     # -- subir ficheros
 
-    def opera(self, clave: str, marca: str, ambito: str, manda, simula: dict) -> dict:
-        """Manda algo que Roblox procesa aparte y espera el resultado.
+    def una_vez(self, hueco: str, marca: str, manda, apunta, que: str, mirar: str) -> None:
+        """Crea lo que no se puede repetir ni buscar después: la experiencia, sonidos e imágenes.
 
-        La operación queda apuntada: tras un corte se sigue esperando la misma, sin volver a subir nada.
+        Antes de pedirlo deja una señal en `ids.creando`, que sólo se borra cuando está apuntado o
+        Roblox dice que no lo ha creado. Si la señal sigue ahí, decide la persona: `mirar` dice cómo.
         """
-        pendientes = self.ids.setdefault("pendientes", {})
-        seguida = pendientes.get(clave, {}).get("huella") == marca
-        if not seguida:
-            r = manda()
-            pendientes[clave] = {"operacion": (r.get("operationId") or r["path"]).split("/")[-1], "huella": marca}
-            self.guarda()
+        creando = self.ids.setdefault("creando", {})
+        duda = f"Se cortó al crear {que} y no se sabe si Roblox llegó a hacerlo, así que no lo repito. {mirar}"
+        if creando.get(hueco) == marca:
+            raise Fallo(duda)
+        creando[hueco] = marca
+        self.guarda()
         try:
-            r = self.api.espera(
-                f"/assets/v1/operations/{pendientes[clave]['operacion']}",
-                ambito,
-                lambda r: r.get("done"),
-                simula={"done": True, "response": simula},
-            )
-        except FalloApi as e:
-            if e.codigo == 404:  # Roblox ya se ha olvidado de ella
-                del pendientes[clave]
-                self.guarda()
-                if seguida:
-                    return self.opera(clave, marca, ambito, manda, simula)
+            apunta(manda())
+        except (Duda, *INESPERADO):
+            raise Fallo(duda) from None
+        except Fallo:
+            del creando[hueco]
+            self.guarda()
             raise
-        del pendientes[clave]
-        return r
+        del creando[hueco]
+        self.guarda()
+
+    def resultado(self, operacion: str, ambito: str, simula: dict) -> dict:
+        """Espera a que Roblox termine de procesar una subida."""
+        return self.api.espera(
+            f"/assets/v1/operations/{operacion}",
+            ambito,
+            lambda r: r.get("done"),
+            simula={"done": True, "response": simula},
+        )
+
+    @staticmethod
+    def operacion_de(r: dict) -> str:
+        return (r.get("operationId") or r["path"]).split("/")[-1]
 
     def sube(self, grupo: str, clave: str, relativa: str, titulo: str, descripcion: str) -> bool:
         """Sube un sonido o una imagen una sola vez. Falso si Roblox no lo quiere."""
         ruta = self.carpeta / relativa
         datos, tipo = ruta.read_bytes(), tipo_de(ruta)
         marca, hechos = huella(datos), self.ids.setdefault(grupo, {})
+        pendientes = self.ids.setdefault("pendientes", {})
+        hueco = f"{grupo}/{clave}"
         hecho = hechos.get(clave, {})
+        if hecho.get("id") and "huella" not in hecho:  # el número lo ha apuntado la persona a mano
+            hecho = hechos[clave] = {"id": int(hecho["id"]), "huella": marca, "estado": ""}
+            pendientes.pop(hueco, None)
+            self.ids.get("creando", {}).pop(hueco, None)
+            self.guarda()
         if hecho.get("huella") == marca:
             if "motivo" in hecho:
                 self.avisa(f"Roblox rechazó {relativa} ({hecho['motivo']}): cambia el fichero para volver a probar.")
@@ -665,10 +612,31 @@ class Juego:
                     ("fileContent", datos, tipo, ruta.name),
                 ],
                 simula={"operationId": "{operación}"},
+                repetible=False,
                 nota=relativa,
             )
 
-        r = self.opera(f"{grupo}/{clave}", marca, "asset:write", manda, {"assetId": "{recurso}"})
+        donde = f"{PANEL}/creations → Development Items → {'Images' if tipo.startswith('image') else 'Audio'}"
+        mirar = (
+            f"Mira en {donde}: si está «{titulo}», pon en publicacion.json `ids` → `{grupo}` → "
+            f'`"{clave}": {{"id": su Asset ID}}`; si no está, borra `ids` → `creando` → `{hueco}`. Y repite la orden.'
+        )
+        if pendientes.get(hueco, {}).get("huella") != marca:
+
+            def apunta(r: dict) -> None:
+                pendientes[hueco] = {"operacion": self.operacion_de(r), "huella": marca}
+
+            self.una_vez(hueco, marca, manda, apunta, relativa, mirar)
+        try:
+            r = self.resultado(pendientes[hueco]["operacion"], "asset:write", {"assetId": "{recurso}"})
+        except FalloApi as e:
+            if e.codigo != 404:
+                raise
+            raise FalloApi(
+                404,
+                f"Roblox no encuentra la subida de {relativa}. Repite la orden dentro de unos minutos; si sigue "
+                f"igual, borra `ids` → `pendientes` → `{hueco}`, pero antes mira en {donde} que no esté ya.",
+            ) from None
         error, recurso = r.get("error") or {}, r.get("response") or {}
         estado = (recurso.get("moderationResult") or {}).get("moderationState", "")
         if error or estado == "Rejected":
@@ -676,11 +644,13 @@ class Juego:
             # lo rechazado se recuerda: insistir con lo mismo puede costarle un aviso a la cuenta
             if str(error.get("code")).upper() not in ("INTERNAL", "UNAVAILABLE", "UNKNOWN", "DEADLINE_EXCEEDED"):
                 hechos[clave] = {"id": 0, "huella": marca, "motivo": porque}
+            del pendientes[hueco]
             self.guarda()
             self.avisa(f"Roblox no ha querido {relativa}: {porque}.")
             return False
         numero = recurso["assetId"]
         hechos[clave] = {"id": numero if self.api.ensayo else int(numero), "huella": marca, "estado": estado}
+        del pendientes[hueco]
         self.guarda()
         return True
 
@@ -693,19 +663,29 @@ class Juego:
             if fichero in faltan:
                 continue
             try:
-                puestos += self.sube(grupo, clave, fichero, titulo, descripcion)
-            except FalloApi as e:
-                if e.codigo in (401, 403):
+                if self.sube(grupo, clave, fichero, titulo, descripcion):
+                    puestos += 1
+                else:
+                    self.sin_subir.append(fichero)
+            except Fallo as e:
+                if isinstance(e, FalloApi) and e.codigo in (401, 403):
                     raise
                 self.avisa(f"{fichero}: {e}")
+                self.sin_subir.append(fichero)
         return puestos, faltan
 
     def revisa_moderacion(self, grupo: str) -> None:
         """Pregunta por lo que seguía en revisión; lo rechazado se queda sin número."""
         for clave, hecho in self.ids.get(grupo, {}).items():
-            if self.api.ensayo or not hecho["id"] or hecho["estado"] == "Approved":
+            if self.api.ensayo or not hecho.get("id") or hecho.get("estado") in (None, "Approved"):
                 continue
-            r = self.api.pedir("GET", f"/assets/v1/assets/{hecho['id']}", "asset:read")
+            try:
+                r = self.api.pedir("GET", f"/assets/v1/assets/{hecho['id']}", "asset:read")
+            except FalloApi as e:
+                if e.codigo in (401, 403):
+                    raise
+                self.avisa(f"No se ha podido mirar la moderación de {clave}: {e}")
+                continue
             hecho["estado"] = (r.get("moderationResult") or {}).get("moderationState", "")
             if hecho["estado"] == "Rejected":
                 hecho |= {"id": 0, "motivo": "moderación"}
@@ -722,6 +702,7 @@ class Juego:
             self.avisa(f"No se ha podido {que}: {e}")
         except INESPERADO as e:
             self.avisa(f"No se ha podido {que}: Roblox contesta algo que no esperaba ({type(e).__name__}: {e}).")
+        self.a_mano.append(f"{que}: repite la orden o hazlo a mano (docs/PUBLICAR.md)")
         return False
 
     @property
@@ -733,42 +714,39 @@ class Juego:
 
     def paso_universo(self) -> str:
         if self.ids.get("universo"):
+            self.ids.get("creando", {}).pop("universo", None)
             e = self.experiencia()
             raiz = (e.get("rootPlace") or "").split("/")[-1]
             if not self.ids.get("lugar") and raiz.isdigit():
                 self.ids["lugar"] = int(raiz)
                 self.guarda()
             return f"ya existe: {self.u}, lugar {self.p} ({'PÚBLICA' if self.publica() else 'privada'})"
-        if self.ids.get("creando"):
-            raise Fallo(
-                "La otra vez se cortó justo al crear la experiencia y no se sabe si Roblox llegó a hacerlo. Mira en "
-                f"{PANEL}/creations: si hay una nueva, copia su «Universe ID» en `ids` → `universo` de publicacion.json; "
-                "si no hay ninguna, borra ahí la línea `creando`. Después repite la orden."
-            )
-        self.ids["creando"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        self.guarda()
-        try:
-            r = self.api.pedir(
+
+        def manda() -> dict:
+            return self.api.pedir(
                 "POST",
                 "/universes/v1/universes/create",
                 "universe:write",
-                cuerpo={"templatePlaceId": PLANTILLA, "isPublish": not self.privado},
+                cuerpo={"templatePlaceId": PLANTILLA, "isPublish": True},
                 simula={"universeId": "{universo}", "rootPlaceId": "{lugar}"},
                 repetible=False,
             )
-        except Duda as e:
-            raise Fallo(
-                f"Se cortó justo al crear la experiencia ({e.codigo or 'sin respuesta'}) y no se sabe si existe. "
-                "Repite la orden y te digo qué mirar: así no se crean dos."
-            ) from None
-        except Fallo:
-            del self.ids["creando"]
-            self.guarda()
-            raise
-        del self.ids["creando"]
-        if not self.api.ensayo:
-            self.ids["universo"], self.ids["lugar"] = int(r["universeId"]), int(r["rootPlaceId"])
-            self.guarda()
+
+        def apunta(r: dict) -> None:
+            universo, lugar = r["universeId"], r["rootPlaceId"]
+            if not self.api.ensayo:
+                universo, lugar = int(universo), int(lugar)
+            self.ids["universo"], self.ids["lugar"] = universo, lugar
+
+        self.una_vez(
+            "universo",
+            "universo",
+            manda,
+            apunta,
+            "la experiencia",
+            f"Mira en {PANEL}/creations: si hay una experiencia nueva, copia su «Universe ID» en `ids` → `universo` "
+            "de publicacion.json; si no la hay, borra `ids` → `creando` → `universo`. Y repite la orden.",
+        )
         return f"experiencia {self.u} creada, lugar {self.p}"
 
     def paso_audio(self) -> str:
@@ -790,20 +768,14 @@ class Juego:
         if not ruta.is_file():
             self.avisa("No está src/shared/SoundIds.luau: genera el sonido y repite el paso `audio`.")
             return
-        texto = ruta.read_text(encoding="utf-8")
-        f, hondo, sitios = fichas(texto), 0, {}
-        for i, (_, trozo, *_) in enumerate(f[:-3]):
-            hondo += (trozo == "{") - (trozo == "}")
-            if trozo in numeros and f[i + 1][1] == "=" and f[i + 2][0] == "numero" and f[i + 3][1] in ",;}":
-                if trozo not in sitios or hondo < sitios[trozo][0]:
-                    sitios[trozo] = (hondo, f[i + 2][2], f[i + 2][3])
-        nuevo = texto
-        for clave, (_, principio, fin) in sorted(sitios.items(), key=lambda s: -s[1][1]):
-            nuevo = f"{nuevo[:principio]}{numeros[clave]}{nuevo[fin:]}"
+        texto = nuevo = ruta.read_text(encoding="utf-8")
+        for clave, numero in sorted(numeros.items()):
+            # una sola tabulación: la `nyx` de `regions` está más adentro
+            nuevo, veces = re.subn(rf"(?m)^(\t{clave} = )\d+,", rf"\g<1>{numero},", nuevo)
+            if not veces:
+                self.avisa(f"SoundIds.luau no tiene `{clave}`: genera el sonido y repite el paso `audio`.")
         if nuevo != texto:
             escribe(ruta, nuevo)
-        for clave in sorted(numeros.keys() - sitios.keys()):
-            self.avisa(f"SoundIds.luau no tiene `{clave}`: genera el sonido y repite el paso `audio`.")
 
     def paso_imagenes(self) -> str:
         cosas = [(self.ficha["icono"], self.ficha["icono"], f"{self.limpio} icon", "Icon")] if self.ficha.get("icono") else []
@@ -811,10 +783,11 @@ class Juego:
             cosas.append((m["fichero"], m["fichero"], f"{self.limpio} thumbnail {n}", m.get("texto") or "Thumbnail"))
         puestas, faltan = self.sube_todo("imagenes", cosas)
         if faltan:
-            hay = sorted(f.name for f in (self.carpeta / "marketing").glob("*.[pj][np]g"))
+            usadas = {self.carpeta / fichero for _, fichero, *_ in cosas}
+            hay = sorted(f.name for f in (self.carpeta / "marketing").glob("*.[pj][np]g") if f not in usadas)
             self.avisa(
                 f"Sin subir porque no están: {', '.join(faltan)}."
-                + (f" En marketing/ hay {', '.join(hay)}: corrige las rutas de publicacion.json." if hay else "")
+                + (f" En marketing/ hay además {', '.join(hay)}: ¿son esas con otro nombre?" if hay else "")
             )
         return f"{cuenta(puestas, 'imagen', 'imágenes')} en Roblox"
 
@@ -827,6 +800,7 @@ class Juego:
             "ambito": "game-pass",
             "lista": "gamePasses",
             "numero": "gamePassId",
+            "icono_al_cambiar": "file",  # al crear se llama imageFile
         },
         "products": {
             "ids": "productos",
@@ -834,6 +808,7 @@ class Juego:
             "ambito": "developer-product",
             "lista": "developerProducts",
             "numero": "productId",
+            "icono_al_cambiar": "imageFile",
         },
     }
 
@@ -859,7 +834,7 @@ class Juego:
         return (hay["name"], llano(hay.get("description")), precio, hay.get("isForSale")) != (
             a["nombre"],
             llano(a["descripcion"]),
-            int(a["precio"]),
+            a["precio"],
             True,
         )
 
@@ -883,7 +858,7 @@ class Juego:
                     ("name", a["nombre"]),
                     ("description", a["descripcion"]),
                     ("isForSale", "true"),
-                    ("price", int(a["precio"])),
+                    ("price", a["precio"]),
                 ]
                 if icono and puestos.get(clave) != marca:
                     partes.append(("imageFile", imagen, "image/png", icono.name))
@@ -897,6 +872,7 @@ class Juego:
                     self.modifica(grupo, numero, partes, nota)
                     cambiados += 1
                 apuntados[clave] = numero
+                self.ids.get("creando", {}).pop(f"{t['ids']}/{clave}", None)
                 if marca:
                     puestos[clave] = marca
                 self.guarda()
@@ -923,53 +899,73 @@ class Juego:
         ocupados = set(apuntados.values())
         return next((n for n, x in hay.items() if x["name"] == a["nombre"] and n not in ocupados), None)
 
+    def busca(self, grupo: str, a: dict, apuntados: dict) -> int | None:
+        """Tras un corte: la lista de Roblox puede tardar unos segundos en enseñar lo recién creado."""
+        for espera in (3, 6, 12):
+            self.api.duerme(espera)
+            numero = self.reconoce(grupo, a, self.en_venta(grupo), apuntados)
+            if numero:
+                return numero
+        return None
+
     def crea(self, grupo: str, a: dict, partes: list[tuple], apuntados: dict, nota: str):
+        """Crea un artículo. La tienda se puede consultar, así que ante la duda primero se mira."""
         t = self.TIENDA[grupo]
-        for intento in range(1, 4):
-            try:
-                r = self.api.pedir(
-                    "POST",
-                    t["ruta"].format(u=self.u),
-                    t["ambito"] + ":write",
-                    partes=partes,
-                    simula={t["numero"]: "{nuevo}"},
-                    repetible=False,
-                    nota=nota,
-                )
-                return r[t["numero"]]
-            except Duda as e:
-                # ¿lo creó y se perdió la respuesta? Se mira la lista antes de volver a pedirlo
-                if intento == 3:
-                    raise
-                di(f"      … no está claro si se creó «{a['nombre']}» ({e.codigo or 'sin respuesta'}): lo miro")
-                self.api.duerme(3 * intento)
-                numero = self.reconoce(grupo, a, self.en_venta(grupo), apuntados)
-                if numero:
-                    return numero
-        raise AssertionError
+        creando = self.ids.setdefault("creando", {})
+        hueco = f"{t['ids']}/{a['clave']}"
+        if hueco in creando and not self.api.ensayo:
+            numero = self.busca(grupo, a, apuntados)
+            if numero:
+                return numero
+        creando[hueco] = a["nombre"]
+        self.guarda()
+        try:
+            r = self.api.pedir(
+                "POST",
+                t["ruta"].format(u=self.u),
+                t["ambito"] + ":write",
+                partes=partes,
+                simula={t["numero"]: "{nuevo}"},
+                repetible=False,
+                nota=nota,
+            )
+            return r[t["numero"]]
+        except (Duda, *INESPERADO):
+            di(f"      … no está claro si se creó «{a['nombre']}»: lo miro")
+            numero = self.busca(grupo, a, apuntados)
+            if numero:
+                return numero
+            raise Fallo(
+                f"No está claro si se ha creado «{a['nombre']}». Repite la orden dentro de unos minutos: si ya "
+                "existe se reconoce por su nombre y no se crea otra vez."
+            ) from None
+        except Fallo:
+            del creando[hueco]
+            self.guarda()
+            raise
 
     def modifica(self, grupo: str, numero, partes: list[tuple], nota: str) -> None:
         t = self.TIENDA[grupo]
+        partes = [(t["icono_al_cambiar"], *p[1:]) if p[0] == "imageFile" else p for p in partes]
         self.api.pedir("PATCH", f"{t['ruta'].format(u=self.u)}/{numero}", t["ambito"] + ":write", partes=partes, nota=nota)
 
+    def numeros(self, grupo: str) -> dict[str, int]:
+        """Los números que tiene que llevar el juego: 0 en lo que aún no existe."""
+        apuntados = self.ids.get(self.TIENDA[grupo]["ids"], {})
+        return {a["clave"]: apuntados.get(a["clave"], 0) for a in self.articulos() if a["grupo"] == grupo}
+
+    def texto_ids(self) -> str:
+        bloques = ""
+        for grupo in self.TIENDA:
+            lineas = "".join(f"\t\t{clave} = {n},\n" for clave, n in self.numeros(grupo).items())
+            bloques += f"\t{grupo} = {{\n{lineas}\t}} :: {{ [string]: number }},\n"
+        return f"{CABECERA_IDS}return {{\n{bloques}}}\n"
+
     def escribe_tienda(self) -> None:
-        """ProductIds.luau: los números de verdad, sin tocar el orden de lo que ya había."""
-        if self.api.ensayo:
-            return
+        """ProductIds.luau entero, con los números de verdad."""
         ruta = self.carpeta / "src/shared/ProductIds.luau"
-        texto = ruta.read_text(encoding="utf-8") if ruta.is_file() else PRODUCT_IDS
-        nuevo = texto
-        for grupo, t in reversed(self.TIENDA.items()):
-            hallada = busca_tabla(fichas(nuevo), grupo)
-            if not hallada:
-                raise Fallo(f"No encuentro la tabla `{grupo}` en {self.proyecto}/src/shared/ProductIds.luau.")
-            antes, principio, fin = hallada
-            ahora = {k: self.ids[t["ids"]].get(k, 0) for k in antes} | self.ids[t["ids"]]
-            if ahora != {k: v[0] for k, v in antes.items()}:
-                lineas = "".join(f"\t\t{k} = {n},\n" for k, n in ahora.items())
-                nuevo = f"{nuevo[:principio]}{{\n{lineas}\t}}{nuevo[fin:]}"
-        if nuevo != texto or not ruta.is_file():
-            escribe(ruta, nuevo)
+        if not self.api.ensayo and (not ruta.is_file() or ruta.read_text(encoding="utf-8") != self.texto_ids()):
+            escribe(ruta, self.texto_ids())
 
     # -- lugar
 
@@ -997,17 +993,16 @@ class Juego:
             datos = self.compila_aparte()
         else:
             datos = self.compila(self.carpeta / "build" / f"{self.proyecto}.rbxl")
-        marca, publicar = huella(datos), not self.privado
+        marca = huella(datos)
         subido = self.ids.get("subido", {})
-        if subido.get("huella") == marca and (subido.get("publicado") or not publicar):
+        if subido.get("huella") == marca:
             return f"sin cambios: sigue la versión {subido['version']}"
-        ambito = "universe:publish" if publicar else "universe-places:write"
-        peticion = {"assetId": str(self.p), "assetType": "Place", "published": publicar}
-        r = self.opera(
-            "lugar",
-            f"{marca} {'publicado' if publicar else 'borrador'}",
-            ambito,
-            lambda: self.api.pedir(
+        ambito = "universe:publish"
+        pendientes = self.ids.setdefault("pendientes", {})
+        seguida = pendientes.get("lugar", {}).get("huella") == marca
+        if not seguida:
+            peticion = {"assetId": str(self.p), "assetType": "Place", "published": True}
+            r = self.api.pedir(
                 "PATCH",
                 f"/assets/v1/assets/{self.p}",
                 ambito,
@@ -1016,17 +1011,27 @@ class Juego:
                     ("fileContent", datos, "application/octet-stream", f"{self.proyecto}.rbxl"),
                 ],
                 simula={"path": "operations/{operación}"},
-                nota="publicado" if publicar else "borrador",
-            ),
-            {"revisionId": "{versión}"},
-        )
+            )
+            pendientes["lugar"] = {"operacion": self.operacion_de(r), "huella": marca}
+            self.guarda()
+        try:
+            r = self.resultado(pendientes["lugar"]["operacion"], ambito, {"revisionId": "{versión}"})
+        except FalloApi as e:
+            if e.codigo == 404:  # Roblox ya se ha olvidado de ella: volver a subir es inofensivo
+                del pendientes["lugar"]
+                self.guarda()
+                if seguida:
+                    return self.paso_lugar()
+            raise
         if r.get("error"):
+            del pendientes["lugar"]
             self.guarda()
             raise Fallo(f"Roblox no ha aceptado el lugar: {motivo(json.dumps(r['error']).encode())}.")
         version = r["response"]["revisionId"]
-        self.ids["subido"] = {"version": version, "publicado": publicar, "huella": marca}
+        self.ids["subido"] = {"version": version, "huella": marca}
+        del pendientes["lugar"]
         self.guarda()
-        return f"versión {version} {'publicada' if publicar else 'guardada como borrador'} ({pesa(len(datos))})"
+        return f"versión {version} publicada ({pesa(len(datos))})"
 
     # -- ficha
 
@@ -1051,9 +1056,8 @@ class Juego:
             hecho.append("textos y jugadores")
         if self.ajustes():
             hecho.append("dispositivos y servidores privados")
-        for que, accion in (("el icono y las miniaturas", self.escaparate), ("la página principal", self.portada)):
-            if self.con_calma(f"poner {que}", accion):
-                hecho.append(que)
+        if self.con_calma("poner el icono y las miniaturas", self.escaparate):
+            hecho.append("el icono y las miniaturas")
         genero = self.ficha.get("genero")
         if genero and not self.publica():
             self.a_mano.append(
@@ -1065,10 +1069,9 @@ class Juego:
     def traduce(self) -> bool:
         """Nombre y descripción en otros idiomas."""
         idiomas = [i for i in IDIOMAS if self.texto(i)]
-        nombres = self.ficha.get("nombre_traducido", {})
         datos = [
             {
-                "name": nombres.get(i) or self.ficha["nombre"],
+                "name": self.ficha["nombre"],
                 "description": self.texto(i),
                 "languageCode": IDIOMAS[i],
             }
@@ -1107,7 +1110,8 @@ class Juego:
                 quiere["privateServerPriceRobux"] = precio
             else:
                 self.a_mano.append("cuando el juego sea público, repite `--solo ficha` para abrir los servidores privados")
-        cambia = {k: v for k, v in quiere.items() if hay.get(k) != v}
+        # un «no» puede llegar como campo ausente
+        cambia = {k: v for k, v in quiere.items() if (bool(hay.get(k)) if isinstance(v, bool) else hay.get(k)) != v}
         if cambia:
             self.api.pedir(
                 "PATCH",
@@ -1143,7 +1147,11 @@ class Juego:
             return {}
         consulta = {"readMask": "icon,previews"}
         hay = self.api.pedir("GET", f"/assets/v1/assets/{self.p}", "asset:read", consulta=consulta, simula={})
-        return {k: v for k, v in quiere.items() if hay.get(k) != v}
+        hay = {
+            "icon": hay.get("icon"),
+            "previews": [{"asset": p.get("asset"), "altText": p.get("altText") or ""} for p in hay.get("previews") or []],
+        }
+        return {k: v for k, v in quiere.items() if hay[k] != v}
 
     def escaparate(self) -> bool:
         pendiente = self.escaparate_pendiente()
@@ -1159,69 +1167,13 @@ class Juego:
             )
         return bool(pendiente)
 
-    def portada(self) -> bool:
-        """Miniaturas de la página principal de Roblox: hasta cinco, y Roblox elige cuál enseña a cada uno."""
-        base = f"/thumbnail-personalization-api/v1/universes/{self.u}"
-        lee, pone = "universe.thumbnail:read", "universe.thumbnail:write"
-        numeros = []
-        for m in self.ficha.get("miniaturas", [])[:5]:
-            ruta = self.carpeta / m["fichero"]
-            if not ruta.is_file() or not self.imagen(m["fichero"]):
-                continue
-            datos = ruta.read_bytes()
-            hechos, marca = self.ids.setdefault("portada", {}), huella(datos)
-            hecho = hechos.get(m["fichero"], {})
-            if hecho.get("huella") != marca:
-                r = self.api.pedir(
-                    "POST",
-                    f"{base}/thumbnails/uploads",
-                    pone,
-                    partes=[("files", datos, tipo_de(ruta), ruta.name)],
-                    simula={"fileToOperationIdDict": {ruta.name: "{operación}"}},
-                    nota=m["fichero"],
-                )
-                operacion = (r.get("fileToOperationIdDict") or {}).get(ruta.name)
-                if not operacion:
-                    raise FalloApi(400, f"Roblox no ha querido {m['fichero']} para la página principal.")
-                hecho = hechos[m["fichero"]] = {"operacion": operacion, "huella": marca}
-                self.guarda()
-            if not hecho.get("id"):
-                operacion = hecho["operacion"]
-                r = self.api.espera(
-                    f"{base}/thumbnails/uploads/status?" + urllib.parse.urlencode({"operationIds": operacion}, safe="{}"),
-                    lee,
-                    lambda r, o=operacion: o in (r.get("uploadThumbnailStatusDict") or {}),
-                    simula={"uploadThumbnailStatusDict": {operacion: {"homepageThumbnailId": "{miniatura}"}}},
-                )
-                resultado = r["uploadThumbnailStatusDict"][operacion]
-                if not resultado.get("homepageThumbnailId"):
-                    del hechos[m["fichero"]]
-                    self.guarda()
-                    raise FalloApi(400, f"Roblox no ha querido {m['fichero']} para la página principal.")
-                hecho = hechos[m["fichero"]] = {"id": resultado["homepageThumbnailId"], "huella": marca}
-                self.guarda()
-            numeros.append(hecho["id"])
-        if not numeros:
-            return False
-        r = self.api.pedir("GET", f"{base}/personalization", lee, consulta={"status": "Active"}, simula={})
-        activa = next(iter(r.get("personalizedConfigs") or []), None)
-        if not activa:
-            self.api.pedir("POST", f"{base}/personalization/create", pone, cuerpo={"homepageThumbnailIds": numeros})
-            return True
-        if {t["homepageThumbnailId"] for t in activa["thumbnails"]} == set(numeros):
-            return False
-        # actualizar, y no crear otra, conserva las estadísticas
-        cuerpo = {"id": activa["id"], "homepageThumbnailIds": numeros}
-        self.api.pedir("POST", f"{base}/personalization/update", pone, cuerpo=cuerpo)
-        return True
-
     # -- comprobar
 
     def paso_comprobar(self) -> str:
         for grupo in ("audio", "imagenes"):
             self.revisa_moderacion(grupo)
             for clave, hecho in self.ids.get(grupo, {}).items():
-                if hecho["id"] and hecho["estado"] == "Reviewing":
+                if hecho.get("id") and hecho.get("estado") == "Reviewing":
                     self.a_mano.append(f"que la moderación de Roblox revise {clave}: se mira al repetir la orden")
         for intento in range(1, 4):
             malas = self.compara()
@@ -1232,7 +1184,6 @@ class Juego:
         for mala in malas:
             self.avisa(mala)
         self.diferencias = len(malas)
-        self.con_calma("probar los módulos en el motor de Roblox", self.prueba_en_roblox)
         return f"hay {cuenta(len(malas), 'diferencia', 'diferencias')}" if malas else "lo publicado es lo de aquí"
 
     def compara(self) -> list[str]:
@@ -1243,7 +1194,7 @@ class Juego:
         for que, hay, quiere in (
             ("El nombre", lugar.get("displayName"), ficha["nombre"]),
             ("Los jugadores por servidor", lugar.get("serverSize"), ficha["jugadores_maximos"]),
-            *((f"El dispositivo {k}", e.get(DISPOSITIVOS[k]), v) for k, v in ficha["dispositivos"].items()),
+            *((f"El dispositivo {k}", bool(e.get(DISPOSITIVOS[k])), v) for k, v in ficha["dispositivos"].items()),
         ):
             if hay != quiere:
                 malas.append(f"{que}: en Roblox pone {hay!r} y aquí {quiere!r}. Repite el paso `ficha`.")
@@ -1257,59 +1208,25 @@ class Juego:
         versiones = {v["path"].split("/")[-1]: v.get("published", False) for v in r.get("assetVersions") or []}
         if not subido:
             malas.append("El juego no está subido: falta el paso `lugar`.")
-        elif subido["publicado"] and versiones.get(subido["version"]) is False:
+        elif versiones.get(subido["version"]) is False:
             malas.append(f"La versión {subido['version']} está guardada pero sin publicar: repite el paso `lugar`.")
         if subido and not self.api.ensayo and huella(self.compila_aparte()) != subido["huella"]:
             malas.append("El código ha cambiado desde la última subida: repite el paso `lugar`.")
 
-        escritos = fichas((self.carpeta / "src/shared/ProductIds.luau").read_text(encoding="utf-8"))
         for grupo, t in self.TIENDA.items():
             hay, apuntados = self.en_venta(grupo), self.ids.get(t["ids"], {})
             if self.api.ensayo:
                 continue
-            en_juego = {k: v[0] for k, v in busca_tabla(escritos, grupo)[0].items()}
             for a in (a for a in self.articulos() if a["grupo"] == grupo):
                 numero = apuntados.get(a["clave"])
                 if not numero or self.reconoce(grupo, a, hay, apuntados) != numero:
                     malas.append(f"«{a['nombre']}» no está en la tienda de Roblox: repite el paso `tienda`.")
                 elif self.difiere(hay[numero], a):
                     malas.append(f"«{a['nombre']}» no tiene el nombre, el texto o el precio de aquí: repite `tienda`.")
-                if en_juego.get(a["clave"]) != (numero or 0):
-                    malas.append(f"ProductIds.luau no lleva el número de «{a['nombre']}»: repite el paso `tienda`.")
+        ruta = self.carpeta / "src/shared/ProductIds.luau"
+        if not self.api.ensayo and (not ruta.is_file() or ruta.read_text(encoding="utf-8") != self.texto_ids()):
+            malas.append("ProductIds.luau no lleva los números de la tienda: repite los pasos `tienda` y `lugar`.")
         return [] if self.api.ensayo else malas
-
-    def prueba_en_roblox(self) -> bool:
-        """Carga los módulos compartidos dentro del lugar publicado y mira qué números lleva."""
-        version = "{versión}" if self.api.ensayo else self.ids.get("subido", {}).get("version")
-        if not version:
-            return False
-        ambito = "universe.place.luau-execution-session"
-        camino = f"universes/{self.u}/places/{self.p}/versions/{version}"
-        tarea = self.api.pedir(
-            "POST",
-            f"/cloud/v2/{camino}/luau-execution-session-tasks",
-            ambito + ":write",
-            cuerpo={"script": PRUEBA, "timeout": "60s"},
-            simula={"path": camino + "/luau-execution-sessions/{sesión}/tasks/{tarea}"},
-        )
-        r = self.api.espera(
-            f"/cloud/v2/{tarea['path']}",
-            ambito + ":read",
-            lambda r: r.get("state") in ("COMPLETE", "FAILED", "CANCELLED"),
-            simula={},
-        )
-        if self.api.ensayo:
-            return True
-        if r["state"] != "COMPLETE":
-            raise FalloApi(400, motivo(json.dumps(r.get("error") or r["state"]).encode()))
-        salida = r["output"]["results"][0]
-        for fallo in salida["fallos"] or []:
-            self.avisa(f"En el motor de Roblox falla {fallo}")
-        for grupo, t in self.TIENDA.items():
-            if {k: int(v) for k, v in (salida[grupo] or {}).items()} != self.ids.get(t["ids"], {}):
-                self.avisa(f"El juego publicado no lleva los números de {t['ids']} de ahora: repite el paso `lugar`.")
-        di(f"    ✓ {cuenta(int(salida['bien']), 'módulo carga', 'módulos cargan')} en el motor de Roblox")
-        return True
 
     # -- revisar antes de mandar
 
@@ -1344,7 +1261,7 @@ class Juego:
                 quien = f"{a['grupo']}.{a['clave']}"
                 if not a["nombre"] or not a["descripcion"]:
                     mal.append(f"{quien} no tiene nombre o descripción en Strings.luau ni en publicacion.json")
-                if not isinstance(a["precio"], float) or a["precio"] % 1 or not 1 <= a["precio"] <= 1e9:
+                if not a["precio"] or a["precio"] > 1_000_000_000:
                     mal.append(f"{quien} tiene un precio que no vale: {a['precio']}")
                 icono = self.icono_de(a["clave"])
                 if icono and (icono.stat().st_size > 5 * MB or max(medidas(icono.read_bytes()) or (9999,)) > 512):
@@ -1372,11 +1289,6 @@ class Juego:
         datos, mal = ruta.read_bytes(), []
         if len(datos) > 20 * MB:
             mal.append(f"{relativa} pesa {pesa(len(datos))} (máximo 20 MB)")
-        segundos, hercios = duracion(datos) or (0, 0)
-        if segundos > 7 * 60:
-            mal.append(f"{relativa} dura {segundos / 60:.1f} minutos (máximo 7)")
-        if hercios > 48000:
-            mal.append(f"{relativa} va a {hercios} Hz (máximo 48000)")
         return mal
 
     def revisa_imagen(self, relativa: str | None, icono: bool) -> list[str]:
@@ -1395,45 +1307,12 @@ class Juego:
         if not icono:
             if abs(ancho / alto - 16 / 9) > 0.01:
                 self.avisa(f"{relativa} mide {ancho}×{alto}: Roblox la estirará a 16:9 (lo ideal es 1920×1080).")
-            if len(datos) >= 3 * MB or ancho > 1920 or alto > 1080:
-                self.avisa(f"{relativa} ({ancho}×{alto}, {pesa(len(datos))}) puede no valer para la página principal: menos de 3 MB y 1920×1080.")
         return mal
 
 
-PRODUCT_IDS = """--!strict
+CABECERA_IDS = """--!strict
 -- GENERADO por roblox/herramientas/publicar.py: no editar a mano.
 -- 0 = aún sin crear en Roblox (en Studio la compra se simula; publicado, no se ofrece).
-return {
-	passes = {} :: { [string]: number },
-	products = {} :: { [string]: number },
-}
-"""
-
-#: Se ejecuta dentro de Roblox, en el lugar recién publicado. Sólo carga módulos compartidos,
-#: que no tocan los datos guardados de nadie.
-PRUEBA = """
-local compartido = game:GetService("ReplicatedStorage"):FindFirstChild("Shared")
-if not compartido then
-	return { bien = 0, fallos = { "no está ReplicatedStorage.Shared" } }
-end
-local bien, fallos = 0, {}
-for _, modulo in compartido:GetDescendants() do
-	if modulo:IsA("ModuleScript") then
-		local va, problema = pcall(require, modulo)
-		if va then
-			bien += 1
-		else
-			table.insert(fallos, `{modulo:GetFullName()}: {problema}`)
-		end
-	end
-end
-local va, ids = pcall(require, compartido:FindFirstChild("ProductIds"))
-return {
-	bien = bien,
-	fallos = fallos,
-	passes = if va then ids.passes else {},
-	products = if va then ids.products else {},
-}
 """
 
 PASOS = [n.removeprefix("paso_") for n in vars(Juego) if n.startswith("paso_")]
@@ -1453,8 +1332,8 @@ def enlace_clave() -> str:
     return f"{PANEL}/credentials?{urllib.parse.urlencode(pide, safe='*')}"
 
 
-def publica(proyecto: str, api: Api, pasos: list[str], privado: bool) -> None:
-    j = Juego(proyecto, api, privado)
+def publica(proyecto: str, api: Api, pasos: list[str]) -> None:
+    j = Juego(proyecto, api)
     di(f"\n{j.ficha.get('nombre', proyecto)}{'  (ensayo: no se manda nada)' if api.ensayo else ''}")
     mal = j.revisa(pasos)
     for problema in mal:
@@ -1479,6 +1358,8 @@ def publica(proyecto: str, api: Api, pasos: list[str], privado: bool) -> None:
         j.a_mano.insert(0, "hacerla pública (docs/PUBLICAR.md): ahora mismo sólo entras tú")
     for cosa in j.a_mano:
         di(f"  Falta: {cosa}")
+    if j.sin_subir:
+        raise Fallo(f"Ha quedado sin subir: {', '.join(j.sin_subir)}. Mira los avisos de arriba.")
     if j.diferencias:
         raise Fallo("Lo publicado no es igual que lo de aquí: mira los avisos y repite la orden.")
 
@@ -1490,24 +1371,36 @@ def main() -> int:
     ap.add_argument("proyecto", help="la carpeta del juego, o «todos»")
     ap.add_argument("--ensayo", action="store_true", help="enseña lo que haría, sin mandar nada")
     ap.add_argument("--solo", metavar="paso,paso", help="hace sólo esos pasos: " + ", ".join(PASOS))
-    ap.add_argument("--privado", action="store_true", help="sube el lugar como borrador, sin publicarlo")
     args = ap.parse_args()
     pedidos = [p.strip() for p in args.solo.split(",") if p.strip()] if args.solo else PASOS
     raros = [p for p in pedidos if p not in PASOS]
     if raros:
         ap.error(f"no hay ningún paso {', '.join(raros)}: son {', '.join(PASOS)}")
     pasos = [p for p in PASOS if p in pedidos]
+    if not pasos:
+        ap.error("--solo se ha quedado sin pasos")
     mal = False
     try:
         api = Api(args.ensayo)
+        if not CLAVE and not args.ensayo:
+            di("Aviso: ROBLOX_API_KEY está vacía. Sólo funcionará si el entorno añade la clave por su cuenta.")
         for proyecto in proyectos() if args.proyecto == "todos" else [pathlib.PurePath(args.proyecto).name]:
             try:
-                publica(proyecto, api, pasos, args.privado)
+                publica(proyecto, api, pasos)
             except Fallo as e:
                 mal = True
                 di(f"  ✗ {e}")
                 if isinstance(e, FalloApi) and e.codigo == 401:
                     break
+            except Exception as e:  # sin la traza de Python: podría llevar las cabeceras
+                mal = True
+                linea = e.__traceback__
+                while linea.tb_next:
+                    linea = linea.tb_next
+                di(
+                    f"  ✗ Error inesperado ({type(e).__name__}: {e}, línea {linea.tb_lineno}). "
+                    "Repite la orden: seguirá por donde iba."
+                )
     except Fallo as e:
         mal = True
         di(f"✗ {e}")

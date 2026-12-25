@@ -207,7 +207,7 @@ add("prod_cash_l_d", "10 hours of your income", "10 horas de tus ingresos", "10 
 add("prod_gems_s", "60 Gems", "60 Gemas", "60 Gemas")
 add("prod_gems_s_d", "For permanent perks", "Para ventajas permanentes", "Para vantagens permanentes")
 add("prod_gems_l", "300 Gems", "300 Gemas", "300 Gemas")
-add("prod_gems_l_d", "50% more value", "Un 50% más de valor", "50% mais valor")
+add("prod_gems_l_d", "23% more value", "Un 23% más de valor", "23% mais valor")
 
 for _, more in { StringsPlay, StringsUi } do
 	for key, entry in more do

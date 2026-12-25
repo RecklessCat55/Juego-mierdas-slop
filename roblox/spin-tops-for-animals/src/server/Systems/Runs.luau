@@ -77,6 +77,9 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	if (busyUntil[player] or 0) > clock then
 		return false
 	end
+	-- en tiradas largas se puede relanzar antes del último pago: se cobra ya, y la
+	-- nueva tirada se calcula con los muros que han quedado
+	payAll(player)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local startX = 0
@@ -180,6 +183,7 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 end
 
 function Runs.init()
+	Progress.settle = payAll
 	Net.handle("Launch", function(player: Player, power: number, focus: number)
 		if Nyx.isFighting(player) then
 			Nyx.launch(player, power)

@@ -174,6 +174,7 @@ function Field.knock(id: number, mine: boolean): Vector3?
 		return nil
 	end
 	local position = Field.positionOf(id) :: Vector3
+	Herding.forget(animal.seed)
 	Field.animals[id] = nil
 	if Field.focus == id then
 		Field.setFocus(0)

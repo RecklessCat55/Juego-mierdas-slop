@@ -13,6 +13,18 @@ local LiveConfig = {}
 
 local defaults: { [string]: any } = {}
 local snapshot: any = nil
+local listeners: { () -> () } = {}
+
+local function changed()
+	for _, fn in listeners do
+		task.spawn(fn)
+	end
+end
+
+--- Avisa cuando llegan valores nuevos, para recalcular lo que dependa de ellos.
+function LiveConfig.onChange(fn: () -> ())
+	table.insert(listeners, fn)
+end
 
 function LiveConfig.get(key: string): any
 	local fallback = defaults[key]
@@ -47,8 +59,11 @@ function LiveConfig.start(given: { [string]: any })
 		pcall(function()
 			snapshot.UpdateAvailable:Connect(function()
 				snapshot:Refresh()
+				changed()
 			end)
 		end)
+		-- puede haber alguien dentro desde antes de que llegara la configuración
+		changed()
 	end)
 end
 

@@ -87,6 +87,8 @@ Config.Rebirth = {
 	costPerZone = 5,
 	--- animales que conservas
 	keep = 3,
+	--- renaceres que aún dan un hueco de corral más
+	maxSlots = 10,
 	max = 60,
 	gems = 25,
 }

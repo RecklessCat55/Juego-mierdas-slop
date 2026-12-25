@@ -25,7 +25,9 @@ local function home(index: number): Instance
 	return workspace:WaitForChild("Map"):WaitForChild("Plots"):WaitForChild(tostring(index))
 end
 
-local function paintName(index: number, text: string)
+local GOLD = Color3.fromRGB(255, 205, 40)
+
+local function paintName(index: number, text: string, vip: boolean?)
 	local sign = home(index):FindFirstChild("Sign")
 	if not sign then
 		return
@@ -34,6 +36,8 @@ local function paintName(index: number, text: string)
 		local label = gui:FindFirstChild("Label")
 		if label and label:IsA("TextLabel") then
 			label.Text = text
+			label.TextColor3 = if vip then GOLD else Color3.new(1, 1, 1)
+			label.TextStrokeTransparency = if vip then 0 else 1
 		end
 	end
 end
@@ -70,6 +74,37 @@ function Plots.publishPets(player: Player, pets: { Types.Pet })
 	home(index):SetAttribute("Pets", HttpService:JSONEncode(rows))
 end
 
+--- Sobre la cabeza del VIP, su nombre dorado en vez del de Roblox.
+local function crownHead(player: Player)
+	local character = player.Character
+	if not character or not player:GetAttribute("Vip") then
+		return
+	end
+	local head = character:WaitForChild("Head", 10)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not head or not humanoid or head:FindFirstChild("VipName") then
+		return
+	end
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "VipName"
+	gui.Size = UDim2.fromScale(6, 1.2)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
+	gui.MaxDistance = 100
+	gui.LightInfluence = 0
+	gui.Adornee = head :: BasePart
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.TextScaled = true
+	label.Font = Enum.Font.FredokaOne
+	label.TextColor3 = GOLD
+	label.TextStrokeTransparency = 0
+	label.Text = "👑 " .. player.DisplayName
+	label.Parent = gui
+	gui.Parent = head
+end
+
 local function assign(player: Player)
 	for index = 1, Config.World.plots do
 		if not owners[index] then
@@ -79,7 +114,6 @@ local function assign(player: Player)
 			plot:SetAttribute("Owner", player.UserId)
 			plot:SetAttribute("OwnerName", player.DisplayName)
 			paintName(index, player.DisplayName)
-			Pub.set(player, "plot", index)
 			return
 		end
 	end
@@ -108,6 +142,15 @@ function Plots.start()
 			task.wait()
 			local data = Data.get(player)
 			Plots.place(player, if data then data.start else 1)
+			crownHead(player)
+		end)
+		-- el pase se confirma después de entrar (o se compra jugando)
+		player:GetAttributeChangedSignal("Vip"):Connect(function()
+			local index = plotOf[player]
+			if index then
+				paintName(index, player.DisplayName, player:GetAttribute("Vip") == true)
+			end
+			crownHead(player)
 		end)
 	end
 	Players.PlayerAdded:Connect(welcome)
@@ -116,6 +159,8 @@ function Plots.start()
 	end
 	Players.PlayerRemoving:Connect(release)
 	Data.onLoad(60, function(player, data)
+		-- no antes: el primer estado publicado da al cliente por cargado
+		Pub.set(player, "plot", plotOf[player])
 		Plots.place(player, data.start)
 	end)
 end

@@ -4162,6 +4162,20 @@
   function newTag(d) { return (d && d.req) ? '<span class="newtag">✦ nueva</span>' : ''; }
   function pct(v, m) { return cl((v / Math.max(1, m)) * 100, 0, 100).toFixed(0) + '%'; }
 
+  /* ---------- ayuda: botón «?» y teclas H / ? ----------
+     Abrirla para la carrera; al cerrarla se vuelve a la pantalla de la que venías
+     y la pausa queda como estaba. */
+  const HELP_FROM = [null, 'setup', 'blind', 'pause'];   // tienda, ajustes, etc. no se pisan
+  let helpWasPaused = null;
+  function helpShow() {
+    sfx('click');
+    S.helpBack = S.overlay;
+    helpWasPaused = S.paused;
+    S.paused = true;
+    if (S.run) S.run.paused = true;
+    ovOpen('help');
+  }
+
   function openHelp() {
     const run = S.run;
     const cap = run ? C.gateCapacity(run) : 6, n = run ? run.gates.length : 0;
@@ -4180,12 +4194,16 @@
     if (run) h += '<div class="howto" style="margin-top:12px">Ahora mismo: <b>' + n + '/' + cap + '</b> ranuras ocupadas' +
       (n >= cap ? ' — están llenas, vende una puerta para cambiar de estrategia' : ' — te quedan ' + (cap - n) + ' libres') + '.</div>';
     h += '<div class="howto" style="margin-top:10px">Atajos: ' +
-      '<b>clic</b> en una ranura para elegirla y en otra para intercambiar · <b>1/2/4</b> velocidad · <b>Espacio</b> pausa · <b>A</b> autojuego · <b>Esc</b> ajustes.</div>';
+      '<b>clic</b> en una ranura para elegirla y en otra para intercambiar · <b>1/2/4</b> velocidad · <b>Espacio</b> pausa · <b>A</b> autojuego · <b>Esc</b> ajustes · <b>H</b> o <b>?</b> esta ayuda.</div>';
     h += '<div class="btnrow"><button class="btn small" id="btnNyxLore">Ficha de Nyx ▸</button><button class="btn primary" id="btnHelpClose">Entendido</button></div>';
     $('ovSheet').innerHTML = h; fitSheetSoon();
     $('btnHelpClose').onclick = () => {
-      if (S.helpBack) { const back = S.helpBack; S.helpBack = null; ovOpen(back); return; }
-      if (run && run.phase === 'run') ovClose(); else ovOpen(run ? 'pause' : 'setup');
+      const back = S.helpBack, paused = helpWasPaused;
+      S.helpBack = null; helpWasPaused = null;
+      if (back) ovOpen(back);
+      else if (run && run.phase === 'run') ovClose();
+      else ovOpen(run ? 'pause' : 'setup');
+      if (paused != null) { S.paused = paused; if (S.run) S.run.paused = paused; updateSpeedUI(); }
     };
   }
 
@@ -5821,7 +5839,7 @@
       });
       sfx('buy'); renderGates(); renderSlots(); updateHUD(true);
     };
-    $('btnHelp').onclick = () => { sfx('click'); ovOpen('help'); };
+    $('btnHelp').onclick = () => { if (S.overlay !== 'help') helpShow(); };
     // el botón de ayuda del menú se pinta más tarde: delegación de eventos
     document.addEventListener('click', (e) => {
       if (!e.target || !e.target.closest) return;
@@ -5854,6 +5872,17 @@
     }
     document.addEventListener('visibilitychange', () => { hidden = document.hidden; last = 0; });
     window.addEventListener('keydown', (e) => {
+      // si se está escribiendo (la semilla), ninguna tecla es un atajo
+      if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (e.key === 'h' || e.key === 'H' || e.key === '?') {
+        // ni combinaciones del navegador, ni tecla mantenida, ni durante la entrada de Nyx
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $('nyxIntro')) return;
+        if (S.overlay === 'help') $('btnHelpClose').click();
+        else if (HELP_FROM.includes(S.overlay)) helpShow();
+        return;
+      }
+      // con la ayuda abierta, los demás atajos no actúan por detrás
+      if (S.overlay === 'help') { if (e.key === ' ') e.preventDefault(); return; }
       if (e.key === ' ') { e.preventDefault(); if (S.run && S.run.phase === 'run') setSpeed(S.paused ? S.speed || 1 : 0); }
       else if (e.key === '1') setSpeed(1);
       else if (e.key === '2') setSpeed(2);

@@ -92,4 +92,10 @@ function Sky.nyxAt(now: number): number
 	return current + n.every
 end
 
+--- La siguiente que está por llegar, para las cuentas atrás cuando no hay pelea.
+function Sky.nyxNext(now: number): number
+	local at = Sky.nyxAt(now)
+	return if at > now then at else at + Config.Nyx.every
+end
+
 return Sky

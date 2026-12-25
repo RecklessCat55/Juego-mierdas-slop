@@ -42,9 +42,9 @@ Config.Upgrades = {
 	--- valor de los coches: ×growth por nivel
 	engine = { base = 1, growth = 1.06, cost = 12, costPower = 1.15, costGrowth = 1.22, max = 400 },
 	--- velocidad: +step de la inicial por nivel
-	speed = { base = 1, step = 0.03, cost = 30, costPower = 1.35, costGrowth = 1.4, max = 50 },
+	speed = { base = 1, step = 0.03, cost = 30, costPower = 1.35, costGrowth = 1.38, max = 50 },
 	--- sitios para coches en la pista
-	cars = { base = 1, step = 1, cost = 90, costPower = 1, costGrowth = 12, max = 7 },
+	cars = { base = 1, step = 1, cost = 90, costPower = 1, costGrowth = 11, max = 7 },
 }
 
 Config.Gates = {
@@ -112,8 +112,8 @@ Config.Parade = {
 
 Config.Rebirth = {
 	cashStep = 0.5,
-	cost = 3e6,
-	costGrowth = 45,
+	cost = 2.5e6,
+	costGrowth = 30,
 	--- cuánto suben los precios de mejoras y puertas con cada renacer
 	prices = 6,
 	--- coches que conservas

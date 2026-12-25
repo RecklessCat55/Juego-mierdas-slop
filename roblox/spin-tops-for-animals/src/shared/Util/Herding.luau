@@ -45,6 +45,11 @@ function Herding.zoneAt(z: number): number
 	return math.clamp(math.floor((z - W.laneStart) / W.zoneLength) + 1, 1, W.zones)
 end
 
+--- Suelta el recorrido de un animal que ya no está (se recalcula solo si hiciera falta).
+function Herding.forget(seed: number)
+	paths[seed] = nil
+end
+
 --- Posición (x, z) en el mundo a la hora `now`.
 function Herding.at(seed: number, zone: number, now: number): (number, number)
 	local p = pathOf(seed)

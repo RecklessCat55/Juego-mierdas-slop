@@ -80,12 +80,14 @@ local cloud: Part
 local emitter: ParticleEmitter
 local arc: Model? = nil
 local current: string? = "?"
+--- «Menos efectos»: sin lluvia de partículas
+local low = false
 
 local SLOW = TweenInfo.new(3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 
 --- Lluvia de cosas según el cielo (un único emisor que sigue a la cámara).
 local function setParticles(id: string?)
-	emitter.Enabled = id ~= nil and id ~= "rainbow"
+	emitter.Enabled = not low and id ~= nil and id ~= "rainbow"
 	if id == "blizzard" then
 		emitter.Rate = 70
 		emitter.Speed = NumberRange.new(16, 26)
@@ -192,7 +194,7 @@ local function buildForecast()
 	task.spawn(function()
 		while true do
 			local now = workspace:GetServerTimeNow()
-			local nyx = math.max(0, Sky.nyxAt(now) - now)
+			local nyx = Sky.nyxNext(now) - now
 			list[1].left.Text = "😈 NYX"
 			list[1].right.Text = Fmt.clock(nyx)
 			for index, coming in Sky.forecast(now, 6) do
@@ -236,7 +238,14 @@ function SkyView.start()
 	})
 	Store.on("start", apply)
 	Store.on("settings", function(settings: { [string]: boolean })
-		emitter.TimeScale = if settings.low then 0 else 1
+		low = settings.low == true
+		if current ~= "?" then
+			setParticles(current)
+		end
+		if low then
+			-- congelarlas dejaba los copos colgados en el aire
+			emitter:Clear()
+		end
 	end)
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt: number)

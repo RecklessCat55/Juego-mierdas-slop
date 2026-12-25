@@ -129,8 +129,10 @@ function Dash.paintBoosts(friends: { perFriend: number, maxFriends: number })
 		table.insert(parts, `⚡{Loc.t("boost_" .. id)} {Fmt.clock(seconds)}`)
 	end
 	local party = workspace:GetAttribute("Boost_party")
-	if type(party) == "number" and party > os.time() then
-		table.insert(parts, `🎉x2 {Fmt.clock(party - os.time())}`)
+	-- reloj del servidor: el del dispositivo puede estar mal puesto
+	local now = workspace:GetServerTimeNow()
+	if type(party) == "number" and party > now then
+		table.insert(parts, `🎉x2 {Fmt.clock(party - now)}`)
 	end
 	local here = Store.number("friends")
 	if here > 0 then

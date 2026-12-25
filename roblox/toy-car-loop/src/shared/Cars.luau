@@ -13,7 +13,7 @@ local Cars = {}
 Cars.RARITIES = { "Common", "Rare", "Epic", "Legendary", "Mythic", "Secret" }
 
 --- valor por vuelta y precio del coche número t
-local VALUE, VALUE_STEP = 4, 1.35
+local VALUE, VALUE_STEP = 4, 1.37
 local PRICE, PRICE_STEP = 42, 3.2
 
 local ORDER = {

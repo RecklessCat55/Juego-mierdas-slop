@@ -240,15 +240,16 @@ function RunSim.run(input: Input): Result
 		return best
 	end
 
-	push(kind.Zone, zone, 0)
-
-	-- objetivo elegido por el jugador: va directa y no lo suelta
-	if input.focus > 0 then
-		local chosen = input.animals[input.focus]
-		if chosen and chosen.hp > 0 and chosen.zone == zone then
+	-- objetivo elegido por el jugador: al entrar en su zona va directa y no lo suelta
+	local function seek()
+		local chosen = if input.focus > 0 then input.animals[input.focus] else nil
+		if chosen and chosen.zone == zone and (hpLeft[chosen.id] or 0) > 0 then
 			attack(chosen, math.huge)
 		end
 	end
+
+	push(kind.Zone, zone, 0)
+	seek()
 
 	while not full() do
 		if spin <= 0 and not tryRevive() then
@@ -299,6 +300,7 @@ function RunSim.run(input: Input): Result
 			x, z = x, Herding.zoneStart(zone) + 6
 			t += 0.12 / stats.speed
 			push(kind.Zone, zone, 0)
+			seek()
 		end
 	end
 

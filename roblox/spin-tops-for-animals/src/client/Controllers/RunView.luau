@@ -24,6 +24,7 @@ local Types = require(Shared.Types)
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
 local Sfx = require(Kit.Sfx)
+local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
@@ -79,11 +80,27 @@ local function stage(events: { Types.RunEvent })
 	end
 end
 
-local function play(userId: number, topId: string, startX: number, data: buffer)
-	local old = playing[userId]
-	if old then
-		old.model:Destroy()
+--- Corta una tirada aplicando sin efectos lo que quedaba: el servidor quitó esos
+--- animales al lanzar y no vuelve a avisar.
+local function cut(userId: number)
+	local run = playing[userId]
+	if not run then
+		return
 	end
+	playing[userId] = nil
+	for index = run.at, #run.events do
+		local event = run.events[index]
+		if event.kind == KIND.Hit or event.kind == KIND.Crit or event.kind == KIND.Zap then
+			Field.hit(event.id, event.value)
+		elseif event.kind == KIND.Knock then
+			Field.knock(event.id, false)
+		end
+	end
+	run.model:Destroy()
+end
+
+local function play(userId: number, topId: string, startX: number, data: buffer)
+	cut(userId)
 	local mine = userId == (Players.LocalPlayer :: Player).UserId
 	local top = Tops.byId[topId] or Tops.byId.wood
 	lastTop[userId] = top.id
@@ -273,10 +290,15 @@ function RunView.start()
 	)
 	Players.PlayerRemoving:Connect(function(player)
 		lastTop[player.UserId] = nil
-		local run = playing[player.UserId]
-		if run then
-			playing[player.UserId] = nil
-			run.model:Destroy()
+		cut(player.UserId)
+	end)
+	-- al renacer, la tirada en curso ya está cobrada y sus muros vuelven a estar en pie
+	Store.on("rebirths", function(value: number, old: number?)
+		local me = (Players.LocalPlayer :: Player).UserId
+		if old and value > old and playing[me] then
+			cut(me)
+			CameraRig.release()
+			RunView.Ended:Fire()
 		end
 	end)
 	RunService.Heartbeat:Connect(function(dt: number)

@@ -93,7 +93,7 @@ partidas guardadas. Se pueden añadir animales, pero no quitarlos ni cambiarles 
 | `RELEASE` | 20 gemas y 10 minutos de tus ingresos |
 | `DIZZY` | Dinero x2 durante 15 minutos |
 | `NYX` | 15 gemas y fuerza x2 durante 10 minutos |
-| `CAPYBARA` | Un pato grande y 10 gemas |
+| `CAPYBARA` | Un cerdito grande de oro y 10 gemas |
 
 ### Cambios al momento, sin publicar
 

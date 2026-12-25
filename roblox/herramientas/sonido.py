@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Sintetiza todo el sonido de los dos juegos y su ficha para Roblox.
 
-    python3 herramientas/sonido.py [proyecto…] [--solo efectos|musica] [--hojas carpeta]
+    python3 herramientas/sonido.py [proyecto…] [--hojas carpeta]
 
 Escribe en <proyecto>/audio/ efectos.ogg (todos los efectos en un solo archivo),
 efectos.json (dónde empieza y acaba cada uno), musica.ogg y nyx.ogg, y genera
 <proyecto>/src/shared/SoundIds.luau. Después mide lo escrito, ya descomprimido, y sale
-con código 1 si algo satura, chilla, no empalma o se queda sin ataque.
+con código 1 si algo satura, chilla, no empalma, suena apagado, se queda sin ataque o la
+melodía choca con la armonía.
 
 Hacen falta numpy y ffmpeg (o `pip install imageio-ffmpeg`); Pillow sólo para --hojas,
 que dibuja onda y espectrograma de todo. No hay muestras de nadie: osciladores, sumas de
@@ -124,6 +125,19 @@ def biquad(tipo: str, f: float, q: float = 0.707, db: float = 0.0) -> tuple[floa
     }[tipo]
 
 
+def comodo(n: int) -> int:
+    """El primer tamaño desde `n` sin más factores que 2, 3 y 5: con otros, la FFT se arrastra."""
+    while True:
+        resto = n
+        for primo in (2, 3, 5):
+            while resto % primo == 0:
+                resto //= primo
+        if resto == 1:
+            return n
+        n += 1
+
+
+@functools.lru_cache(4)
 def respuesta(n: int, etapas: tuple) -> np.ndarray:
     z = np.exp(-1j * PI2 * np.fft.rfftfreq(n))
     h = np.ones(len(z), complex)
@@ -134,7 +148,7 @@ def respuesta(n: int, etapas: tuple) -> np.ndarray:
 
 def filtra(x: np.ndarray, *etapas: tuple, vuelta: bool = False) -> np.ndarray:
     """Aplica biquads. Con `vuelta`, como si la señal ya llevara rato dando vueltas en bucle."""
-    n = len(x) if vuelta else len(x) + SR // 4
+    n = len(x) if vuelta else comodo(len(x) + SR // 4)
     h = respuesta(n, etapas)
     return np.fft.irfft(np.fft.rfft(x, n, axis=0) * (h if x.ndim == 1 else h[:, None]), n, axis=0)[: len(x)]
 
@@ -198,10 +212,10 @@ def sala(x: np.ndarray, cantidad: float, t60: float = 0.8) -> np.ndarray:
     """Añade aire: alarga la señal con la cola de la sala."""
     x = mezcla(len(x) / SR, (0, x, 1))
     ir = eco_de_sala(t60)
-    n = len(x) + len(ir)
+    n = comodo(len(x) + len(ir))
     cola = np.fft.irfft(np.fft.rfft(x, n, axis=0) * np.fft.rfft(ir, n, axis=0), n, axis=0)
     cola[: len(x)] += x / cantidad
-    return cola * cantidad
+    return cola[: len(x) + len(ir)] * cantidad
 
 
 # ------------------------------------------------------------------ medidas
@@ -856,10 +870,12 @@ COMUNES = "click deny open reward upgrade cash reveal jackpot equip perfect weat
 PROYECTOS = {
     "spin-tops-for-animals": {
         "tonica": midi(72),
+        "musica": "musica_campo",
         "efectos": f"{COMUNES} launch charge hit crit knock wall break zap revive fall target mutate thunder read".split(),
     },
     "toy-car-loop": {
         "tonica": midi(67),
+        "musica": "musica_pista",
         "efectos": f"{COMUNES} gate lap turbo burn buy horn place swap boost oil count go finish ride".split(),
     },
 }
@@ -898,6 +914,779 @@ def atlas(proyecto: str) -> tuple[np.ndarray, dict[str, list[float]]]:
         pos = math.ceil((fin + HUECO + 2 * MARGEN) * 20) / 20
     # medio segundo de cola: hay motores que se comen el final del archivo
     return mezcla(pos + 0.35, *((donde, x, 1) for donde, x in trozos)), regiones
+
+
+# ------------------------------------------------------------------ música: herramientas
+# Cada pista se monta sobre un búfer que da la vuelta: lo que suena más allá del final (la
+# cola de una nota, la sala, el eco) cae en el principio. Así el bucle empalma solo.
+
+
+def altura(nombre: str) -> int:
+    """«f#5» → 78"""
+    n = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}[nombre[0]]
+    n += nombre.count("#") - nombre[1:].count("b")
+    return 12 * (int(nombre[-1]) + 1) + n
+
+
+def notas(texto: str) -> list[tuple[float, float, int]]:
+    """Melodía en corcheas, un compás entre barras: «c5 e5:2 . g5:4» → (pulso, duración, nota)."""
+    salida, corchea = [], 0
+    for compas in texto.split("|"):
+        ocupa = 0
+        for ficha in compas.split():
+            nombre, _, largo = ficha.partition(":")
+            if nombre != ".":
+                salida.append(((corchea + ocupa) / 2, int(largo or 1) / 2, altura(nombre)))
+            ocupa += int(largo or 1)
+        assert ocupa == 8, f"compás de {ocupa} corcheas: {compas}"
+        corchea += 8
+    return salida
+
+
+def clases(acorde) -> set[int]:
+    """Las notas (sin octava) de un acorde, venga como venga en su tabla."""
+    return {n % 12 for parte in acorde for n in (parte if isinstance(parte, tuple) else (parte,))}
+
+
+class Tema:
+    def __init__(self, nombre: str, bpm: float, armonia: str, tabla: dict, swing: float = 0.5, rejilla: float = 1.0):
+        # la negra, en un número cómodo de muestras: el compás cae exacto y el bucle no cojea
+        negra = comodo(round(60 / bpm * SR))
+        self.negra = negra / SR
+        # un acorde por medio compás
+        self.medios = [tabla[c] for compas in armonia.split() for c in (compas.split("+") * 2)[:2]]
+        self.compases = len(self.medios) // 2
+        self.largo = self.compases * 4 * negra
+        self.swing, self.rejilla = swing, rejilla
+        self.azar = azar(nombre)
+        self.buses: dict[str, np.ndarray] = {}
+        #: todo lo que hace de melodía, para revisarlo contra la armonía
+        self.voces: list[tuple[float, float, int]] = []
+
+    def canta(self, texto: str, desde: float = 0) -> list:
+        """Lee un trozo de partitura que empieza en el pulso `desde` y lo apunta para revisarlo."""
+        melodia = [(desde + p, d, n) for p, d, n in notas(texto)]
+        self.voces += melodia
+        return melodia
+
+    def choques(self) -> list[str]:
+        """Semitonos en tiempos fuertes (1.º y 3.º, y el arranque de las notas largas)."""
+        def nombra(n):
+            return f"{'c c# d eb e f f# g ab a bb b'.split()[n % 12]}{n // 12 - 1}"
+
+        momentos = {float(t) for t in range(0, self.compases * 4, 2)}
+        momentos |= {p for p, d, _ in self.voces if d >= 1}
+        malos = []
+        for t in sorted(momentos):
+            suenan = [n for p, d, n in self.voces if p <= t < p + d]
+            acorde = clases(self.medios[int(t // 2)])
+            donde = f"compás {int(t // 4) + 1}, pulso {t % 4 + 1:g}"
+            for n in suenan:
+                if n % 12 not in acorde and {(n + 1) % 12, (n - 1) % 12} & acorde:
+                    malos.append(f"{nombra(n)} contra el acorde ({donde})")
+            for i, a in enumerate(suenan):
+                malos += [f"{nombra(a)} contra {nombra(b)} ({donde})" for b in suenan[i + 1 :] if (a - b) % 12 in (1, 11)]
+        return malos
+
+    def segundo(self, pulso: float) -> float:
+        """Pulso de partitura → segundo, con el contratiempo un poco tarde (swing)."""
+        base, resto = divmod(pulso, self.rejilla)
+        resto /= self.rejilla
+        resto = resto * 2 * self.swing if resto < 0.5 else self.swing + (resto - 0.5) * 2 * (1 - self.swing)
+        return (base + resto) * self.rejilla * self.negra
+
+    def dura(self, pulso: float, pulsos: float) -> float:
+        return round(self.segundo(pulso + pulsos) - self.segundo(pulso), 3)
+
+    def pon(self, bus: str, pulso: float, x: np.ndarray, fuerza: float = 1.0, lado: float = 0.0, tarde: float = 0.0):
+        """Coloca un sonido, con la imprecisión justa para que no parezca una máquina."""
+        destino = self.buses.setdefault(bus, np.zeros((self.largo, 2)))
+        if x.ndim == 1:
+            angulo = (lado + 1) * np.pi / 4
+            x = x[:, None] * (np.array([math.cos(angulo), math.sin(angulo)]) * math.sqrt(2))
+        fuerza *= 1 + 0.06 * self.azar.standard_normal()
+        i = round((self.segundo(pulso) + tarde + 0.003 * self.azar.standard_normal()) * SR) % self.largo
+        while len(x):
+            n = min(len(x), self.largo - i)
+            destino[i : i + n] += fuerza * x[:n]
+            x, i = x[n:], 0
+
+    def linea(self, bus: str, melodia: list, armonicos: list[float], aire: float = 0.05, vibra: float = 0.006, lado: float = 0.0):
+        """Voz que canta de un tirón (silbido, ocarina): liga las notas, vibra y respira."""
+        n = self.largo
+        tono, nivel, desde, entra = np.zeros(n), np.zeros(n), np.ones(n), np.zeros(n)
+        for i, (pulso, dur, nota) in enumerate(melodia):
+            a = round(self.segundo(pulso) * SR)
+            b = round(self.segundo(pulso + dur) * SR)
+            previo = melodia[i - 1]
+            ligada = i > 0 and abs(previo[0] + previo[1] - pulso) < 1e-6
+            siguiente = melodia[i + 1] if i + 1 < len(melodia) else None
+            sigue = siguiente is not None and abs(pulso + dur - siguiente[0]) < 1e-6
+            t = np.arange(b - a) / SR
+            env = 1 - (0.35 if ligada else 1.0) * np.exp(-t / (0.014 if ligada else 0.022))
+            env *= 1 - 0.18 * np.clip(t / 0.9, 0, 1)
+            if not sigue:
+                env *= np.clip((b - a - np.arange(b - a)) / (0.07 * SR), 0, 1) ** 1.5
+            nivel[a:b] = env * (1 + 0.05 * self.azar.standard_normal())
+            desde[a:b] = t
+            if not ligada:
+                entra[a:b] = -0.7 * np.exp(-t / 0.028)
+            # en los silencios la voz ya se coloca en la nota que viene
+            tono[a - round(0.03 * SR) if a and not ligada else a : b + round(0.05 * SR)] = nota
+        vacio = tono == 0
+        tono[vacio] = np.interp(np.flatnonzero(vacio), np.flatnonzero(~vacio), tono[~vacio])
+        # pasar de una nota a otra lleva un momento
+        m = round(0.022 * SR)
+        tono = np.convolve(np.pad(tono, m, mode="edge"), np.hanning(m) / np.hanning(m).sum(), "same")[m:-m]
+        nivel = np.convolve(nivel, np.ones(96) / 96, "same")
+        t = np.arange(n) / SR
+        f = midi(0) * 2 ** ((tono + entra) / 12) * (1 + vibra * np.clip((desde - 0.16) / 0.25, 0, 1) * np.sin(PI2 * 5.3 * t))
+        giro = PI2 * np.cumsum(f) / SR
+        y = sum(a * np.sin(k * giro) for k, a in enumerate(armonicos, 1) if a)
+        # el aire: ruido estrecho alrededor de la nota
+        y += aire * np.sin(giro + 0.5) * filtra(self.azar.standard_normal(n), biquad("bajo", 420), vuelta=True) * 9
+        self.pon_entera(bus, y * nivel, lado)
+
+    def pon_entera(self, bus: str, x: np.ndarray, lado: float = 0.0):
+        angulo = (lado + 1) * np.pi / 4
+        x = x[:, None] * np.array([math.cos(angulo), math.sin(angulo)]) * math.sqrt(2)
+        self.buses[bus] = self.buses.get(bus, 0) + x
+
+    def mezcla(self, mandos: dict[str, tuple], objetivo: float, t60: float) -> tuple[np.ndarray, list[str]]:
+        """mandos: bus → (LUFS, envío a la sala, envío al eco, filtros). Suma y masteriza."""
+        seco, humedo = np.zeros((self.largo, 2)), np.zeros((self.largo, 2))
+        for bus, (nivel, envio, eco, *filtros) in mandos.items():
+            x = self.buses[bus]
+            if filtros:
+                x = filtra(x, *filtros, vuelta=True)
+            x = x * 10 ** ((nivel - lufs(x)) / 20)
+            if eco:
+                paso = round(0.75 * self.negra * SR)
+                for vez, cruza in ((1, True), (2, False)):
+                    copia = np.roll(x, paso * vez, axis=0) * eco**vez
+                    x = x + (copia[:, ::-1] * (0.6, 1.0) if cruza else copia)
+            seco += x
+            humedo += envio * x
+        ir = eco_de_sala(t60, 11)
+        cola = np.fft.irfft(np.fft.rfft(humedo, axis=0) * np.fft.rfft(ir, self.largo, axis=0), self.largo, axis=0)
+        x = equilibra(filtra(seco + cola, biquad("alto", 34), vuelta=True))
+        x = comprime(x)
+        ganancia = 10 ** ((objetivo - lufs(x)) / 20)
+        for _ in range(3):
+            # lo que quita el limitador se devuelve: las tres acaban en la misma sonoridad
+            y = limita(x * ganancia, TECHO_MUSICA)
+            ganancia *= 10 ** ((objetivo - lufs(y)) / 20)
+        return limita(x * ganancia, TECHO_MUSICA), self.choques()
+
+
+#: el reparto por octavas al que se acercan las tres (dB respecto al total). Carga los medios
+#: y agudos porque casi todos lo oirán en el altavoz de un móvil, que apenas da graves.
+VARA = {63: -9.0, 125: -7.0, 250: -7.5, 500: -7.0, 1_000: -8.0, 2_000: -10.0, 4_000: -13.5, 8_000: -18.5}
+OBJETIVO = -16.0
+#: deja margen para lo que el códec sube los picos
+TECHO_MUSICA = 10 ** (-2.3 / 20)
+
+
+def bandas(x: np.ndarray) -> list[float]:
+    """Energía de cada octava de VARA respecto a la total, en dB."""
+    e = (np.abs(np.fft.rfft(x, axis=0)) ** 2).sum(axis=1)
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    return [10 * math.log10(e[(f >= c / 2**0.5) & (f < c * 2**0.5)].sum() / e.sum() + 1e-12) for c in VARA]
+
+
+def equilibra(x: np.ndarray, maximo: float = 7.0) -> np.ndarray:
+    """Ecualiza hacia VARA con una curva suave y sin fase, que en un bucle da la vuelta sola."""
+    octava = np.log2(np.maximum(np.fft.rfftfreq(len(x), 1 / SR), 20))
+    crudo = np.fft.rfft(x, axis=0)
+    ganancia = np.zeros(len(VARA))
+    y = x
+    for _ in range(3):
+        ganancia = np.clip(ganancia + np.subtract(list(VARA.values()), bandas(y)), -maximo, maximo)
+        curva_db = np.interp(octava, np.log2(list(VARA)), ganancia)
+        y = np.fft.irfft(crudo * 10 ** (curva_db / 20)[:, None], len(x), axis=0)
+    return y
+
+
+def comprime(x: np.ndarray, razon: float = 2.2, ataque: float = 0.02, suelta: float = 0.22) -> np.ndarray:
+    """Compresor suave de bus. Da dos vueltas al bucle para que la ganancia también empalme."""
+    paso = 240
+    m = len(x) // paso
+    bordes = np.linspace(0, len(x), m + 1).astype(int)
+    potencia = np.add.reduceat((filtra(x, biquad("alto", 110), vuelta=True) ** 2).sum(axis=1), bordes[:-1]) / np.diff(bordes)
+    nivel = 10 * np.log10(potencia + 1e-9)
+    umbral = 10 * math.log10(potencia.mean()) + 1.0
+    quiere = np.maximum(0, nivel - umbral) * (1 - 1 / razon)
+    sube, baja = math.exp(-paso / SR / ataque), math.exp(-paso / SR / suelta)
+    baja_db, actual = np.zeros(m), 0.0
+    for vuelta in range(2):
+        for i, q in enumerate(quiere):
+            c = sube if q > actual else baja
+            actual = q + (actual - q) * c
+            baja_db[i] = actual
+    centros = (bordes[:-1] + bordes[1:]) / 2
+    g = np.interp(np.arange(len(x)), centros, -baja_db, period=len(x))
+    return x * 10 ** (g / 20)[:, None]
+
+
+def limita(x: np.ndarray, techo: float) -> np.ndarray:
+    """Limitador con anticipación: baja unos milisegundos antes de cada pico, sin recortar."""
+    paso = 48
+    m = math.ceil(len(x) / paso)
+    pico = np.abs(np.pad(x, ((0, m * paso - len(x)), (0, 0)))).max(axis=1).reshape(m, paso).max(axis=1)
+    g = np.minimum(1, techo / np.maximum(pico, 1e-9))
+    # mínimo de los vecinos y luego media: la bajada llega entera antes que el pico
+    ancho = 5
+    minimo = np.min([np.roll(g, d) for d in range(-ancho, ancho + 1)], axis=0)
+    suave = np.mean([np.roll(minimo, d) for d in range(-ancho + 1, ancho)], axis=0)
+    curva_g = np.interp(np.arange(len(x)), (np.arange(m) + 0.5) * paso, suave, period=m * paso)
+    return x * curva_g[:, None]
+
+
+# ------------------------------------------------------------------ música: instrumentos
+
+
+@functools.lru_cache(None)
+def nailon(n: int, dur: float, brillo: float = 1.0) -> np.ndarray:
+    """Cuerda de ukelele: los armónicos agudos mueren antes, y la caja redondea."""
+    f = midi(n)
+    t = eje(dur + 0.05)
+    largo = 1.9 * (262 / f) ** 0.5
+    y = np.zeros(len(t))
+    for k in range(1, 24):
+        fk = k * f * math.sqrt(1 + 0.00012 * k * k)
+        if fk > 8_500:
+            break
+        a = math.sin(math.pi * k * 0.24) / k**0.8 * math.exp(-0.07 * k / brillo)
+        y += a * np.sin(PI2 * fk * t) * np.exp(-6.908 * t * (1 + 0.11 * k**1.25) / largo)
+    uña = toque(np.random.default_rng(n), 2_600, 0.9, 0.007)
+    y[: len(uña)] += 0.08 * brillo * uña[: len(y)]
+    y = filtra(y, biquad("campana", 420, 1.0, 2), biquad("campana", 2_300, 0.7, 4), biquad("alto", 170))
+    return y * np.minimum(1, t / 0.0012) * np.clip((t[-1] - t) / 0.05, 0, 1)
+
+
+@functools.lru_cache(None)
+def bajo(n: int, dur: float, brillo: float = 1.0) -> np.ndarray:
+    """Contrabajo pulsado. Lleva armónicos de sobra para que se siga en el altavoz de un móvil."""
+    f = midi(n)
+    t = eje(dur + 0.06)
+    y = np.zeros(len(t))
+    for k in range(1, 15):
+        a = math.sin(math.pi * k * 0.31) / k**0.75 * math.exp(-0.10 * k / brillo)
+        y += a * np.sin(PI2 * k * f * t * (1 + 0.004 * np.exp(-t / 0.03))) * np.exp(-6.908 * t * (1 + 0.20 * k) / 2.1)
+    dedo = toque(np.random.default_rng(n), 900, 0.8, 0.012)
+    y[: len(dedo)] += 0.10 * dedo[: len(y)]
+    return np.tanh(1.2 * y) * np.minimum(1, t / 0.004) * np.clip((t[-1] - t) / 0.06, 0, 1)
+
+
+@functools.lru_cache(None)
+def lamina(n: int, dur: float, golpe: float = 1.0) -> np.ndarray:
+    return marimba(midi(n), dur * (440 / midi(n)) ** 0.35, golpe)
+
+
+@functools.lru_cache(None)
+def pianito(n: int, dur: float = 0.9) -> np.ndarray:
+    """Piano de juguete: varillas de metal, con más golpe que cola."""
+    f = midi(n)
+    y = modos(f, dur, [(1, 1, dur), (2.01, 0.45, dur * 0.6), (3.02, 0.34, dur * 0.4), (5.7, 0.2, dur * 0.16), (8.3, 0.09, dur * 0.08)], 0.0012)
+    tecla = toque(np.random.default_rng(n), 1_700, 1.2, 0.012)
+    y[: len(tecla)] += 0.10 * tecla
+    return y
+
+
+@functools.lru_cache(None)
+def campana_musica(n: int, dur: float = 1.1) -> np.ndarray:
+    return campanilla(midi(n), dur, 0.7)
+
+
+@functools.lru_cache(None)
+def colchon(acorde: tuple[int, ...], dur: float, sube: float = 0.35) -> np.ndarray:
+    """Acorde tenido, cálido, con cada lado desafinado un pelo para que respire."""
+    t = eje(dur + 0.5)
+    env = np.sin(np.pi / 2 * np.clip(t / sube, 0, 1)) ** 2 * np.sin(np.pi / 2 * np.clip((t[-1] - t) / 0.6, 0, 1)) ** 2
+    lados = []
+    for lado in (-1, 1):
+        y = np.zeros(len(t))
+        for i, n in enumerate(acorde):
+            f = midi(n) * (1 + lado * 0.0018 + 0.0012 * np.sin(PI2 * (0.31 + 0.07 * i) * t + i * 2 + lado))
+            y += osc(f, len(t), [1, 0.42, 0.26, 0.13, 0.08, 0.05, 0.03], fase=i * 1.7 + lado)
+        lados.append(y * env)
+    return np.column_stack(lados)
+
+
+@functools.lru_cache(None)
+def clavecin(n: int, dur: float) -> np.ndarray:
+    """Clavecín: cuerda pinzada junto al puente, brillante y con el «clac» de soltar la tecla."""
+    f = midi(n)
+    t = eje(dur + 0.05)
+    y = np.zeros(len(t))
+    for k in range(1, 34):
+        fk = k * f * math.sqrt(1 + 0.00006 * k * k)
+        if fk > 8_000:
+            break
+        y += math.sin(math.pi * k * 0.13) / k**0.55 * np.sin(PI2 * fk * t) * np.exp(-6.908 * t * (1 + 0.05 * k) / (2.0 * (262 / f) ** 0.4))
+    y = filtra(y, biquad("alto", 180), biquad("agudos", 3_500, 0.7, -5))
+    return y * np.minimum(1, t / 0.0008) * np.clip((t[-1] - t) / 0.05, 0, 1)
+
+
+@functools.lru_cache(None)
+def pizzicato(n: int, dur: float = 0.3) -> np.ndarray:
+    f = midi(n)
+    lista = [(k, math.sin(math.pi * k * 0.2) / k**0.8 * math.exp(-0.1 * k), dur / (1 + 0.18 * k)) for k in range(1, 16)]
+    y = modos(f, dur, lista, 0.0015)
+    return filtra(y, biquad("campana", 300, 1.1, 5), biquad("campana", 750, 1.2, 3))
+
+
+@functools.lru_cache(None)
+def fanfarria(acorde: tuple[int, ...], dur: float) -> np.ndarray:
+    return sum(metal(midi(n), dur, 0.014, 0.9) for n in acorde)
+
+
+@functools.lru_cache(None)
+def percusion(cual: str, variante: int) -> np.ndarray:
+    """Percusión de casa. Cuatro variantes de cada una, para que no se repita el mismo golpe."""
+    r = azar(f"{cual}{variante}")
+    if cual == "bombo":
+        return mezcla(0.28, (0, bombo(150, 58, 0.24, 0.02), 1), (0, toque(r, 1_100, 0.8, 0.008), 0.18))
+    if cual == "bombo_fuerte":
+        return mezcla(0.24, (0, bombo(220, 62, 0.2, 0.018), 1), (0, toque(r, 2_400, 0.8, 0.007), 0.4))
+    if cual == "dedos":
+        f = r.uniform(1_750, 1_950)
+        chasca = modos(f, 0.1, [(1, 1, 0.05), (1.6, 0.6, 0.03), (2.4, 0.3, 0.02)], 0.0006)
+        return mezcla(0.12, (0, toque(r, 1_300, 1.2, 0.01), 0.35), (0.008, chasca, 0.7), (0.008, toque(r, 2_300, 1.0, 0.035), 0.8))
+    if cual == "palmas":
+        capas = [(d + r.uniform(0, 0.002), toque(r, r.uniform(1_000, 1_500), 0.9, 0.016), a) for d, a in ((0, 0.6), (0.010, 0.7), (0.021, 0.8))]
+        return mezcla(0.2, *capas, (0.03, toque(r, 1_250, 0.8, 0.11), 1))
+    if cual == "maraca":
+        t = eje(0.075)
+        return filtra(r.standard_normal(len(t)), biquad("banda", 5_600, 0.9), biquad("alto", 3_500)) * np.sin(np.pi * np.clip(t / 0.075, 0, 1)) ** 1.6
+    if cual == "charles":
+        t = eje(0.06)
+        return filtra(r.standard_normal(len(t)) * perc(t, 0.0008, 0.05), biquad("alto", 6_500), biquad("bajo", 11_000))
+    if cual == "escobilla":
+        t = eje(0.2)
+        aire = filtra(r.standard_normal(len(t)) * perc(t, 0.004, 0.17), biquad("banda", 2_600, 0.5), biquad("alto", 500))
+        return mezcla(0.2, (0, aire, 0.8), (0, modos(185, 0.12, [(1, 1, 0.09), (1.6, 0.5, 0.06)]), 0.5))
+    if cual == "caja":
+        t = eje(0.2)
+        bordon = filtra(r.standard_normal(len(t)) * perc(t, 0.001, 0.16), biquad("banda", 2_300, 0.45), biquad("bajo", 6_500))
+        return mezcla(0.2, (0, bordon, 1.1), (0, modos(196, 0.14, [(1, 1, 0.11), (1.65, 0.6, 0.07)], 0.001), 0.8))
+    if cual == "pandero":
+        t = eje(0.2)
+        y = sum(np.sin(PI2 * r.uniform(5_000, 9_000) * t + r.uniform(0, 6)) for _ in range(14))
+        return y * perc(t, 0.002, 0.13) * (0.7 + 0.3 * np.sin(PI2 * 27 * t))
+    if cual == "madera":
+        return modos(r.uniform(870, 890), 0.09, [(1, 1, 0.06), (1.51, 0.5, 0.035), (2.7, 0.3, 0.015)], 0.0006)
+    if cual == "madera_aguda":
+        return modos(r.uniform(1_165, 1_185), 0.08, [(1, 1, 0.05), (1.51, 0.5, 0.03), (2.7, 0.3, 0.015)], 0.0006)
+    if cual == "timbal":
+        return mezcla(0.32, (0, bombo(190, 118, 0.28, 0.04), 1), (0, toque(r, 900, 0.7, 0.02), 0.3))
+    if cual == "timbal_grave":
+        return mezcla(0.36, (0, bombo(140, 82, 0.32, 0.04), 1), (0, toque(r, 700, 0.7, 0.02), 0.3))
+    if cual == "plato":
+        t = eje(1.1)
+        aire = filtra(r.standard_normal((len(t), 2)), biquad("alto", 3_800), biquad("bajo", 8_500))
+        return aire * perc(t, 0.003, 1.0)[:, None]
+    raise KeyError(cual)
+
+
+def toca(tema: Tema, cual: str, pulso: float, fuerza: float = 1.0, lado: float = 0.0, bus: str | None = None):
+    tema.pon(bus or cual, pulso, percusion(cual, int(tema.azar.integers(4))), fuerza, lado)
+
+
+def segunda_voz(melodia: list, acordes: list) -> list:
+    """Debajo de cada nota, la del acorde que quede más cerca a partir de una tercera."""
+    salida = []
+    for pulso, dur, n in melodia:
+        clases = {x % 12 for x in acordes[int(pulso // 2) % len(acordes)]}
+        salida.append((pulso, dur, next(m for m in range(n - 3, n - 13, -1) if m % 12 in clases)))
+    return salida
+
+
+# ------------------------------------------------------------------ música: Spin Tops
+
+#: acorde → (bajo, quinta, cuatro cuerdas del ukelele, colchón)
+CAMPO = {
+    "C": (36, 43, (67, 60, 64, 72), (55, 60, 64, 67)),
+    "C/E": (40, 43, (67, 60, 64, 72), (55, 60, 64, 67)),
+    "C/G": (43, 36, (67, 60, 64, 72), (55, 60, 64, 67)),
+    "G/B": (35, 43, (67, 62, 67, 71), (55, 59, 62, 67)),
+    "Am7": (33, 40, (67, 60, 64, 69), (55, 60, 64, 69)),
+    "Em7": (40, 35, (67, 62, 64, 71), (55, 59, 62, 64)),
+    "F": (41, 36, (69, 60, 65, 69), (57, 60, 65, 69)),
+    "Fm6": (41, 36, (68, 62, 65, 72), (56, 60, 62, 65)),
+    "Dm7": (38, 45, (69, 62, 65, 72), (57, 60, 62, 65)),
+    "D7": (38, 45, (69, 62, 66, 72), (57, 60, 62, 66)),
+    "Gsus": (43, 38, (67, 62, 67, 72), (55, 60, 62, 67)),
+    "G7": (43, 38, (67, 62, 65, 71), (55, 59, 62, 65)),
+}
+
+
+#: realce de los medios-agudos en las voces que llevan la música: el que las hace oírse en un móvil
+PRESENCIA = biquad("agudos", 1_900, 0.7, 7)
+
+
+def musica_campo() -> tuple[np.ndarray, list[str]]:
+    """Ukelele, silbido y palmas al sol. Do mayor, 36 compases: entrada, A, A', puente, A''."""
+    armonia = "C F C G7 " + "C G/B Am7 Em7 F C/E Dm7 G7 " + "C G/B Am7 Em7 F Fm6 C/G+G7 C "
+    armonia += "Am7 Em7 F C Am7 D7 Gsus G7 " + "C G/B Am7 Em7 F Fm6 C/G+G7 C+G7"
+    tema = Tema("campo", 104, armonia, CAMPO, swing=0.58)
+    medios = tema.medios
+    A = """g4 c5 d5 e5:2 g5:2 . | d5:2 . b4 d5:3 . | c5 e5 g5 a5:2 g5:2 . | e5:2 . d5 e5:3 .
+         | f5 a5 . a5 g5 f5 a5:2 | g5:2 . e5 c5:3 . | d5 f5 . f5 a5 f5 d5:2 | f5 d5 b4 d5:2 g4:2 ."""
+    B = """g4 c5 d5 e5:2 g5:2 . | d5:2 . b4 d5:3 . | c5 e5 g5 a5:2 g5:2 . | e5:2 . g5 b5:3 .
+         | c6 a5 . a5 g5 f5 a5:2 | ab5:2 . f5 d5:3 . | g5 e5 . e5 d5 c5 d5:2 | c5:4 . . . ."""
+    calla = ".:8 | .:8 | .:8 | .:8"
+    silbido = tema.canta(f"{calla} | {A} | {B} | {calla} | e5:3 c5 e5:3 . | f#5:3 d5 f#5:3 . | g5:3 c5 d5:3 . | f5 e5 d5 b4:2 g4:2 . | {B}")
+    tema.linea("silbido", silbido, [1, 0.16, 0.09, 0.03], aire=0.05)
+    # un metalófono bajito dobla el silbido una octava arriba: lo dibuja en un altavoz pequeño
+    for p, dur, n in silbido:
+        tema.pon("brillo", p, campana_musica(n + 12, 0.5), 1 if p % 1 == 0 else 0.7, 0.3)
+    final = [x for x in silbido if x[0] >= 112]
+    voces = [m[3] for m in medios]
+    coro = segunda_voz(final, voces)
+    tema.voces += coro
+    tema.linea("coro", coro, [1, 0.18, 0.07, 0.02], aire=0.03, lado=-0.3)
+
+    for medio, (raiz, quinta, cuerdas, acorde) in enumerate(medios):
+        p = medio * 2
+        compas = medio // 2
+        puente = 20 <= compas < 24
+        # ukelele: rasgueo isleño (abajo, abajo-arriba, ‑arriba, abajo-arriba) o punteado en el puente
+        if puente:
+            for i, cual in enumerate((0, 2, 3, 1) if medio % 2 == 0 else (2, 3, 2, 1)):
+                tema.pon("ukelele", p + i / 2, nailon(cuerdas[cual], tema.dura(p + i / 2, 1), 1.2), 0.9 - 0.1 * (i % 2), -0.25)
+        else:
+            golpes = ((0, 1, 1.0, "abajo"), (1, 0.5, 0.72, "abajo"), (1.5, 1, 0.5, "arriba")) if medio % 2 == 0 else ((0.5, 0.5, 0.6, "arriba"), (1, 0.5, 0.9, "abajo"), (1.5, 0.5, 0.5, "arriba"))
+            for cuando, dur, fuerza, mano in golpes:
+                orden = cuerdas if mano == "abajo" else cuerdas[:0:-1]
+                for i, n in enumerate(orden):
+                    tema.pon("ukelele", p + cuando, nailon(n, tema.dura(p + cuando, dur), 0.85 + 0.3 * fuerza), fuerza * (1 - 0.07 * i), -0.25, i * 0.011)
+        # contrabajo: raíz y quinta, con un paso hacia el acorde que viene
+        cambia = medios[(medio + 1) % len(medios)][0]
+        if puente:
+            if medio % 2 == 0:
+                tema.pon("bajo", p, bajo(raiz, tema.dura(p, 3.6)), 0.95)
+        elif medio % 2 == 0 or medios[medio - 1][0] != raiz:
+            tema.pon("bajo", p, bajo(raiz, tema.dura(p, 1.4)), 1)
+            tema.pon("bajo", p + 1.5, bajo(quinta, tema.dura(p + 1.5, 0.45)), 0.65)
+        else:
+            tema.pon("bajo", p, bajo(quinta if quinta < raiz else raiz, tema.dura(p, 0.95)), 0.9)
+            paso = cambia + (1 if cambia < raiz else -1) * (2 if compas % 2 else 1) if cambia != raiz else quinta
+            tema.pon("bajo", p + 1.5, bajo(paso if compas % 2 else quinta, tema.dura(p + 1.5, 0.45)), 0.6)
+        if compas >= 20:
+            tema.pon("colchon", p, colchon(acorde, tema.dura(p, 2)), 1.0 if puente or compas >= 28 else 0.8)
+
+    # campanitas: saludan en la entrada y contestan al silbido en los huecos
+    campanas = "g5:2 c6 . e6:2 . . | .:2 a5 c6 . f6:2 . | g5:2 c6 . e6:2 . . | .:2 b5 d6 f6 d6 b5:2"
+    contesta = ".:8 | .:5 g6 . d6 | .:8 | .:6 b5 e6 | .:8 | .:6 d6 f6 | .:8 | .:8"
+    remata = ".:8 | .:5 g6 . d6 | .:8 | .:8 | .:8 | .:6 d6 f6 | .:8 | .:2 g5 c6 d6 g6:3"
+    vacio = " | ".join([".:8"] * 8)
+    for p, dur, n in tema.canta(f"{campanas} | {vacio} | {contesta} | {vacio} | {remata}"):
+        tema.pon("campanas", p, campana_musica(n), 0.8, 0.35)
+    # el puente lo canta la marimba
+    canto = """a4 c5 e5 g5 e5 c5 e5:2 | g4 b4 d5 g5 d5 b4 d5:2 | f4 a4 c5 f5 c5 a4 c5:2 | e4 g4 c5 e5 d5 c5 g4:2
+             | .:4 a4 c5 e5 a5 | .:4 a4 c5 f#5 a5 | .:4 g4 c5 d5 g5 | .:8"""
+    for p, dur, n in tema.canta(canto, 80):
+        tema.pon("marimba", p, lamina(n, 0.8), 1 if p % 1 == 0 else 0.8, 0.2)
+        tema.pon("marimba", p, lamina(n - 12, 0.8, 0.6), 0.45, 0.1)
+
+    for compas in range(36):
+        p = compas * 4
+        puente, lleno = 20 <= compas < 24, compas >= 28 or 12 <= compas < 20
+        for i in range(8):
+            toca(tema, "maraca", p + i / 2, (0.55, 1.0)[i % 2] * (0.8 if puente else 1), 0.4)
+        if not puente and compas != 3:
+            toca(tema, "bombo", p, 1)
+            toca(tema, "bombo", p + 2, 0.8)
+            if compas % 2:
+                toca(tema, "bombo", p + 2.5, 0.5)
+        if compas >= 2 and not puente:
+            for tiempo in (1, 3):
+                toca(tema, "dedos", p + tiempo, 1, -0.35)
+                if lleno:
+                    toca(tema, "palmas", p + tiempo, 1 if compas >= 28 else 0.6, 0.15)
+        if compas >= 28:
+            for i in (0.5, 1.5, 2.5, 3.5):
+                toca(tema, "pandero", p + i, 0.8, 0.5)
+        if compas % 8 == 3 or compas == 35:
+            # «toc, toc-toc» para avisar de que empieza otra parte
+            for cuando, cual in ((2.5, "madera"), (3, "madera_aguda"), (3.5, "madera")):
+                toca(tema, cual, p + cuando, 0.9, -0.2, "madera")
+        elif puente or compas < 4:
+            toca(tema, "madera", p + 1.5, 0.6, -0.2, "madera")
+            toca(tema, "madera_aguda", p + 3, 0.6, -0.2, "madera")
+    return tema.mezcla(
+        {
+            "silbido": (-19.5, 0.20, 0.13, PRESENCIA),
+            "brillo": (-28, 0.22, 0),
+            "coro": (-27, 0.25, 0),
+            "ukelele": (-22, 0.10, 0, PRESENCIA, biquad("campana", 3_200, 0.8, 4)),
+            "bajo": (-22, 0.02, 0),
+            "marimba": (-21.5, 0.16, 0.12, PRESENCIA),
+            "campanas": (-27.5, 0.30, 0.16),
+            "colchon": (-31, 0.25, 0, biquad("bajo", 2_200)),
+            "bombo": (-25, 0.02, 0),
+            "dedos": (-27.5, 0.16, 0),
+            "palmas": (-29, 0.18, 0),
+            "maraca": (-36, 0.06, 0),
+            "pandero": (-37, 0.12, 0),
+            "madera": (-31, 0.15, 0),
+        },
+        OBJETIVO,
+        1.3,
+    )
+
+
+# ------------------------------------------------------------------ música: Toy Car Loop
+
+#: acorde → (bajo, quinta, láminas, colchón)
+PISTA = {
+    "G6": (43, 38, (62, 67, 71, 76), (55, 59, 62, 64)),
+    "G/D": (38, 43, (62, 67, 71, 74), (55, 59, 62, 67)),
+    "Em7": (40, 35, (64, 67, 71, 74), (55, 59, 62, 64)),
+    "C7M": (36, 43, (64, 67, 71, 76), (55, 59, 64, 67)),
+    "D7": (38, 33, (62, 66, 69, 72), (54, 57, 60, 62)),
+    "E7": (40, 35, (64, 68, 71, 74), (56, 59, 62, 64)),
+    "Am7": (45, 40, (64, 67, 69, 72), (55, 57, 60, 64)),
+    "A7": (45, 40, (64, 67, 69, 73), (55, 57, 61, 64)),
+    "Bm7": (35, 42, (62, 66, 69, 74), (54, 57, 59, 62)),
+    "G7": (43, 38, (62, 65, 71, 74), (53, 55, 59, 62)),
+    "C#o": (37, 43, (64, 67, 70, 73), (55, 58, 61, 64)),
+}
+
+
+def musica_pista() -> tuple[np.ndarray, list[str]]:
+    """Piano de juguete y marimba sobre ruedas. Sol mayor, 40 compases: entrada, A, A', B, puente, A''."""
+    armonia = "G6 G6 C7M D7 " + "G6 Em7 C7M D7 G6 E7 Am7 D7 " + "G6 Em7 C7M D7 G6 E7 A7+D7 G6 "
+    armonia += "C7M D7 Bm7 Em7 Am7 D7 G6 G7 " + "C7M C#o G/D D7 " + "G6 Em7 C7M D7 G6 E7 A7+D7 G6"
+    tema = Tema("pista", 120, armonia, PISTA, swing=0.55, rejilla=0.5)
+    medios = tema.medios
+    A = """d5 g5 . g5 b5 a5 g5:2 | e5 g5 . g5 a5 g5 e5:2 | e5 g5 . c6 b5 g5 e5 g5 | a5:3 f#5 a5:2 . .
+         | b5 b5 . a5 g5 a5 b5:2 | g#5:2 . e5 g#5:2 b5:2 | c6 b5 a5 . e5 a5 c6:2 | c6 a5 f#5 d5:2 . . ."""
+    B = """d5 g5 . g5 b5 a5 g5:2 | e5 g5 . g5 a5 g5 e5:2 | e5 g5 . c6 b5 g5 e5 g5 | a5:2 f#5 a5 d6:2 . .
+         | b5 b5 . a5 g5 a5 b5:2 | d6:2 . b5 g#5:3 . | c#6 b5 a5 c#6 c6 b5 a5 f#5 | g5:3 d5 g5:2 . ."""
+    calla = " | ".join([".:8"] * 4)
+    pianito_dice = tema.canta(
+        f".:8 | .:4 g5 b5 d6:2 | .:8 | .:4 d5 e5 f#5 a5 | {A} | {B}"
+        f" | .:4 g5 b5 e6:2 | .:4 a5 c6 f#6:2 | .:4 f#5 a5 d6:2 | .:4 e5 g5 b5:2 | .:8 | .:4 a5 c6 d6:2 | .:8 | .:4 g5 b5 d6 f6"
+        f" | {calla} | {B}"
+    )
+    for p, dur, n in pianito_dice:
+        lead = 16 <= p < 80 or p >= 128
+        tema.pon("pianito", p, pianito(n), 1.0 if lead else 0.6, 0.1)
+        if lead:
+            tema.pon("doble", p, lamina(n - 12, 0.7, 0.8), 1, -0.1)
+    canta = """e5:3 g5 b5:3 . | a5:3 f#5 a5:3 . | d5:3 f#5 a5:3 . | g5:3 e5 g5:3 .
+             | c5 e5 g5 a5:3 g5:2 | f#5:3 a5 c6:3 . | b5:2 a5 g5:3 d5:2 | f5:5 . . ."""
+    flauta = tema.canta(canta, 80)
+    tema.linea("flauta", flauta, [1, 0.32, 0.2, 0.11, 0.06], aire=0.06, vibra=0.005, lado=-0.1)
+    final = [x for x in pianito_dice if x[0] >= 128]
+    coro = segunda_voz(final, [m[3] for m in medios])
+    tema.voces += coro
+    tema.linea("coro", coro, [1, 0.25, 0.1, 0.03], aire=0.04, lado=-0.3)
+
+    for medio, (raiz, quinta, laminas, acorde) in enumerate(medios):
+        p, compas = medio * 2, medio // 2
+        canto, puente = 20 <= compas < 28, 28 <= compas < 32
+        # marimba: tres-tres-dos, el traqueteo de las ruedas
+        if not puente:
+            for i, (cuando, cual) in enumerate(((0, 0), (0.75, 2), (1.5, 1)) if medio % 2 == 0 else ((0, 3), (0.75, 1), (1.5, 2))):
+                tema.pon("marimba", p + cuando, lamina(laminas[cual], 0.55, 1.2), 1 - 0.12 * i, 0.3)
+            # y un pellizco a contratiempo
+            for cuando in (0.5, 1.5):
+                for n in laminas[1:3]:
+                    tema.pon("pizzicato", p + cuando, pizzicato(n, 0.24), 0.9 if cuando < 1 else 0.7, -0.35)
+        siguiente = medios[(medio + 1) % len(medios)][0]
+        if puente:
+            tema.pon("bajo", p, bajo(raiz if medio % 2 == 0 else quinta, tema.dura(p, 1.7)), 0.9)
+        elif medio % 2 == 0:
+            tema.pon("bajo", p, bajo(raiz, tema.dura(p, 0.8), 1.2), 1)
+            tema.pon("bajo", p + 1.5, bajo(raiz, tema.dura(p + 1.5, 0.35), 1.2), 0.7)
+        else:
+            tema.pon("bajo", p, bajo(quinta if medios[medio - 1][0] == raiz else raiz, tema.dura(p, 0.8), 1.2), 0.9)
+            llega = siguiente + (2 if siguiente < raiz else -1) if siguiente != raiz else quinta
+            tema.pon("bajo", p + 1.5, bajo(llega, tema.dura(p + 1.5, 0.35), 1.2), 0.65)
+        if compas >= 20:
+            tema.pon("colchon", p, colchon(acorde, tema.dura(p, 2)), 1.0 if canto or puente else 0.7)
+
+    corre = "c5 e5 g5 b5 c6 b5 g5 e5 | c#5 e5 g5 bb5 c#6 bb5 g5 e5 | d5 g5 b5 d6 b5 g5 d5 b4 | d5 f#5 a5 c6 a5 f#5 d5 ."
+    for p, dur, n in tema.canta(corre, 112):
+        tema.pon("doble", p, lamina(n, 0.7), 0.9 if p % 1 else 1.1, 0.1)
+        tema.pon("doble", p, lamina(n - 12, 0.7), 0.5, -0.1)
+
+    for compas in range(40):
+        p = compas * 4
+        canto, puente = 20 <= compas < 28, 28 <= compas < 32
+        for i in range(16):
+            fuerza = (1.0, 0.35, 0.7, 0.45)[i % 4] * (0.7 if puente else 1)
+            toca(tema, "maraca", p + i / 4, fuerza, 0.45)
+        if not puente:
+            for cuando, fuerza in ((0, 1), (1.75, 0.45), (2, 0.85)) if compas % 2 == 0 else ((0, 1), (2, 0.85), (2.75, 0.6)):
+                toca(tema, "bombo", p + cuando, fuerza)
+            if compas >= 2:
+                for tiempo in (1, 3):
+                    toca(tema, "dedos", p + tiempo, 1, -0.3)
+                    if compas >= 32 or 12 <= compas < 20:
+                        toca(tema, "palmas", p + tiempo, 1 if compas >= 32 else 0.6, 0.15)
+            for i in (0.5, 1.5, 2.5, 3.5):
+                if compas >= 4:
+                    toca(tema, "charles", p + i, 0.8 if canto else 1, 0.25)
+        # tic-tac de madera, como un reloj de juguete
+        if compas < 4 or canto or puente:
+            for cuando, cual, fuerza in ((0.75, "madera", 0.7), (1.5, "madera_aguda", 1), (2.75, "madera", 0.7), (3.5, "madera_aguda", 0.8)):
+                toca(tema, cual, p + cuando, fuerza, -0.25, "madera")
+        if compas == 31:
+            for i in range(8):
+                toca(tema, "escobilla", p + 2 + i / 4, 0.25 + 0.1 * i, 0.0)
+        elif compas % 8 == 3 or compas == 39:
+            for cuando in (3, 3.25, 3.5):
+                toca(tema, "escobilla", p + cuando, 0.7 + cuando / 10, 0.0)
+    return tema.mezcla(
+        {
+            "pianito": (-20, 0.16, 0.10, PRESENCIA),
+            "doble": (-23.5, 0.12, 0, PRESENCIA),
+            "flauta": (-20, 0.22, 0.12, PRESENCIA),
+            "coro": (-28.5, 0.25, 0),
+            "marimba": (-24.5, 0.12, 0, PRESENCIA),
+            "pizzicato": (-27, 0.12, 0, PRESENCIA),
+            "bajo": (-21.5, 0.02, 0),
+            "colchon": (-31, 0.25, 0, biquad("bajo", 2_200)),
+            "bombo": (-24, 0.02, 0),
+            "dedos": (-27, 0.14, 0),
+            "palmas": (-29, 0.16, 0),
+            "maraca": (-35, 0.05, 0),
+            "charles": (-33, 0.05, 0),
+            "madera": (-32, 0.15, 0),
+            "escobilla": (-30, 0.12, 0),
+        },
+        OBJETIVO,
+        1.0,
+    )
+
+
+# ------------------------------------------------------------------ música: Nyx (los dos juegos)
+
+#: acorde → (bajo, notas del golpe de metal)
+NYX = {
+    "Am": (33, (57, 60, 64)),
+    "F": (41, (57, 60, 65)),
+    "E7": (40, (56, 59, 62, 64)),
+    "Dm": (38, (57, 62, 65)),
+    "F7": (41, (57, 60, 63, 65)),
+    "G": (43, (59, 62, 67)),
+    "G#o": (44, (59, 62, 65, 68)),
+    "C": (36, (55, 60, 64)),
+}
+
+
+@functools.lru_cache(None)
+def bajo_sierra(n: int, dur: float) -> np.ndarray:
+    t = eje(dur + 0.03)
+    y = osc(midi(n), len(t), SIERRA[:22]) + 0.5 * osc(midi(n) * 1.004, len(t), SIERRA[:22])
+    y = filtra(y, biquad("bajo", 900, 0.9)) * (0.35 + 0.65 * np.exp(-t / 0.09))
+    return np.tanh(0.9 * y) * np.minimum(1, t / 0.003) * np.clip((t[-1] - t) / 0.03, 0, 1)
+
+
+@functools.lru_cache(None)
+def musica_nyx() -> tuple[np.ndarray, list[str]]:
+    """Clavecín travieso y tambores. La menor, 44 compases: A, B, el ratón, sigilo, A' y subida."""
+    armonia = "Am Am F E7 Am Am F7+E7 Am " + "Dm Am E7 Am Dm Am F7 E7 " + "C G Am E7 C G F E7 "
+    armonia += "Am Am Am Am Dm Dm E7 E7 " + "Am Am F E7 Am Am F7+E7 Am " + "F G G#o E7"
+    tema = Tema("nyx", 150, armonia, NYX)
+    A = """a4 . a4 c5 e5 . d#5 e5 | e5 f5 e5 d#5 c5 . a4 . | f4 . f4 a4 c5 . b4 c5 | d5 c5 b4 c5 g#4 . e4 .
+         | a4 . a4 c5 e5 . d#5 e5 | a5 g#5 g5 f#5 e5 . f5 e5 | f5 d#5 a4 d#5 e5 d5 b4 g#4 | a4 . e4 . a4 . . ."""
+    arpegio = """d4 f4 a4 d5 a4 f4 a4 f4 | c4 e4 a4 c5 a4 e4 a4 e4 | b3 e4 g#4 d5 b4 g#4 e4 g#4 | c4 e4 a4 c5 a4 e4 c4 e4
+               | d4 f4 a4 d5 a4 f4 a4 f4 | c4 e4 a4 c5 a4 e4 a4 e4 | c4 eb4 f4 a4 c5 a4 f4 eb4 | b3 d4 e4 g#4 b4 g#4 e4 d4"""
+    # el juego del ratón: a saltitos y en mayor, para soltar un momento la tensión
+    raton = """e5 . g5 . c6 . g5 . | d5 . g5 . b5 . g5 . | c5 e5 a5 . e5 . c6 . | b5 . g#5 . e5:2 . .
+             | e5 . g5 . c6 . e6 . | d6 . b5 . g5 . d5 . | f5 a5 c6 . a5 f5 e5 f5 | e5 . g#5 b5 e6 . . ."""
+    sigilo = """.:6 e6 d#6 | e6 . . . .:4 | .:6 d#6 e6 | c6 . a5 . .:4
+              | .:6 a5 g#5 | a5 . . . .:4 | .:6 g#5 a5 | b5 . d6 . .:4"""
+    sube = "a4 c5 f5 a5 f5 a5 c6 a5 | b4 d5 g5 b5 g5 b5 d6 b5 | b4 d5 f5 g#5 b5 g#5 d6 b5 | e5 g#5 b5 d6 e6 d6 b5 g#5"
+    for p, dur, n in tema.canta(f"{A} | {arpegio} | {raton} | {sigilo} | {A} | {sube}"):
+        compas = int(p // 4)
+        fuerza = 0.65 if 8 <= compas < 16 else 0.8 if 24 <= compas < 32 else 1
+        tema.pon("clavecin", p, clavecin(n, tema.dura(p, dur) * 0.92), fuerza, 0.2)
+        if compas < 8 or compas >= 32:
+            tema.pon("pizzicato", p, pizzicato(n - 12, 0.26), 1, -0.3)
+    canto = """d5:2 f5 a5:3 g#5 a5 | e5:2 a5 c6:3 b5 a5 | g#5:2 b5 d6:2 c6 b5 g#5 | a5:2 e5 c5:2 . . .
+             | d5:2 f5 a5:3 a#5 a5 | e5:2 a5 c6:3 d6 c6 | a5 c6 . d6 d#6 c6 a5 f5 | e5 g#5 b5 d6 e6:2 . ."""
+    contesta = "e5:4 g5:4 | d5:4 g5:4 | f5:4 a5:4 | g#5:4 b5:4"
+    # en la vuelta del tema, una segunda melodía larga por encima
+    encima = "e5:4 c5:4 | e5:8 | f5:4 a5:4 | g#5:4 b4:4 | e5:4 a5:4 | c6:4 a5:4 | d#5:4 g#5:4 | a5:6 . ."
+    linea = tema.canta(canto, 32) + tema.canta(contesta, 80) + tema.canta(encima, 128)
+    tema.linea("canto", linea, [1, 0.16, 0.46, 0.10, 0.24, 0.06, 0.12, 0.03, 0.06], aire=0.05, vibra=0.008)
+    # el paso de puntillas del sigilo
+    paso = """a3 . bb3 . a3 . g#3 . | a3 . b3 . c4 . bb3 . | a3 . bb3 . a3 . g#3 . | a3 . b3 . c4 . bb3 .
+            | d3 . eb3 . d3 . c#3 . | d3 . f3 . a3 . f3 . | e3 . f3 . e3 . d3 . | e3 . g#3 . b3 . d4 ."""
+    for p, dur, n in tema.canta(paso, 96):
+        for octava in (0, 12):
+            tema.pon("pizzicato", p, pizzicato(n + octava, 0.34), 1.5 - octava / 30, -0.2 + octava / 40)
+
+    for medio, (raiz, golpe) in enumerate(tema.medios):
+        p, compas = medio * 2, medio // 2
+        if 24 <= compas < 32:
+            continue
+        for i in range(0, 4, 2 if 16 <= compas < 24 else 1):
+            n = raiz + (12 if i == 3 and medio % 2 else 0)
+            tema.pon("bajo", p + i / 2, bajo_sierra(n, tema.dura(p + i / 2, 0.36)), 1 if i % 2 == 0 else 0.75)
+        if compas >= 40:
+            for cuando in (0, 1.5) if medio % 2 == 0 else (1,):
+                tema.pon("metal", p + cuando, fanfarria(golpe, 0.2), 1, 0.1)
+        elif compas % 4 == 3 and medio % 2:
+            for cuando in (0, 0.5):
+                tema.pon("metal", p + cuando, fanfarria(golpe, 0.16), 1, 0.1)
+        elif (8 <= compas < 16 or 32 <= compas < 40) and medio % 2 == 0:
+            tema.pon("metal", p, fanfarria(golpe, 0.24), 0.7, 0.1)
+
+    for compas in range(tema.compases):
+        p = compas * 4
+        if 24 <= compas < 32:
+            # sigilo: un reloj, y el corazón debajo
+            for i in range(8):
+                toca(tema, "madera_aguda" if i % 2 == 0 else "madera", p + i / 2, 0.9 if i % 2 == 0 else 0.6, -0.3 if i % 2 else 0.3, "madera")
+            for cuando in (0, 0.5):
+                toca(tema, "timbal_grave", p + cuando, 0.8, 0, "timbales")
+            if compas >= 28:
+                for tiempo in (1, 3):
+                    toca(tema, "dedos", p + tiempo, 1, -0.3)
+            if compas == 31:
+                for i in range(8):
+                    toca(tema, "caja", p + 2 + i / 4, 0.2 + 0.1 * i, 0)
+            continue
+        raton_dentro = 16 <= compas < 24
+        for tiempo in (0, 2) if raton_dentro else range(4):
+            toca(tema, "bombo_fuerte", p + tiempo, 1 if tiempo % 2 == 0 else 0.8, 0, "bombo")
+        for i in range(16):
+            toca(tema, "maraca", p + i / 4, (1, 0.4, 0.7, 0.4)[i % 4], 0.4)
+        redobla = compas % 8 == 7 and compas < 40 or compas == tema.compases - 1
+        for cuando in (1,) if redobla else (1, 3):
+            toca(tema, "dedos" if raton_dentro else "caja", p + cuando, 1, 0)
+        if redobla:
+            for i, cual in enumerate(("caja", "caja", "timbal", "timbal", "timbal_grave", "timbal_grave", "timbal_grave", "caja")):
+                toca(tema, cual, p + 2 + i / 4, 0.75 + 0.04 * i, 0.4 - 0.1 * i, "caja" if cual == "caja" else "timbales")
+        elif compas % 2:
+            toca(tema, "caja", p + 3.75, 0.4, 0)
+        if compas in (0, 8, 16, 32, 40):
+            toca(tema, "plato", p, 1, 0)
+    return tema.mezcla(
+        {
+            "clavecin": (-20.5, 0.12, 0.06),
+            "pizzicato": (-25, 0.12, 0),
+            "canto": (-20, 0.16, 0.10),
+            "bajo": (-21, 0.02, 0),
+            "metal": (-24, 0.16, 0),
+            "bombo": (-21.5, 0.02, 0),
+            "caja": (-23.5, 0.10, 0),
+            "timbales": (-25, 0.10, 0),
+            "dedos": (-27, 0.14, 0),
+            "maraca": (-34, 0.05, 0),
+            "madera": (-28, 0.15, 0),
+            "plato": (-31, 0.10, 0),
+        },
+        OBJETIVO,
+        0.9,
+    )
 
 
 # ------------------------------------------------------------------ archivos
@@ -1004,19 +1793,24 @@ def revisa_pista(nombre: str, x: np.ndarray, muestras: int) -> tuple[list[str], 
     trozos = agudo[: len(agudo) // 240 * 240].reshape(-1, 240).sum(axis=1)
     clic = 10 * math.log10(trozos[SR // 240 - 1 : SR // 240 + 1].max() / np.percentile(trozos, 95) + 1e-9)
     tramos = [lufs(t) for t in np.array_split(x, 8)]
+    octavas = bandas(x)
     lineas = [
         f"{nombre}: {len(x) / SR:.3f} s · pico {pico:.1f} dBFS · RMS {db(math.sqrt(float((x**2).mean()))):.1f} · {fuerte:.1f} LUFS"
         f" · continua {continua:.4f} · centro {centro:.0f} Hz",
         f"    empalme: salto {salto:.2f}× el habitual, agudos {clic:+.1f} dB · por octavos: "
         + " ".join(f"{t:.0f}" for t in tramos),
+        "    octavas 63 Hz-8 kHz: " + " ".join(f"{v:.1f}" for v in octavas),
     ]
+    lejos = max(abs(v - meta) for v, meta in zip(octavas[2:], list(VARA.values())[2:]))
     males = []
     for mal, que in (
         (not np.isfinite(x).all(), "tiene valores no numéricos"),
         (len(x) != muestras, f"cambia de longitud al codificar ({len(x)} muestras en vez de {muestras})"),
+        (not 60 <= len(x) / SR < 420, f"dura {len(x) / SR:.0f} s"),
         (pico > -1, f"satura ({pico:.1f} dBFS)"),
+        (abs(fuerte - OBJETIVO) > 0.7, f"no está a su volumen ({fuerte:.1f} LUFS)"),
         (continua > 0.003, f"lleva continua ({continua:.4f})"),
-        (centro > 3_500, f"suena chillona ({centro:.0f} Hz)"),
+        (lejos > 2.5, f"se aparta {lejos:.1f} dB del reparto por octavas"),
         (salto > 1.5 or clic > 6, "se oye el empalme del bucle"),
     ):
         if mal:
@@ -1082,7 +1876,10 @@ def main() -> int:
         carpeta = ROOT / proyecto / "audio"
         carpeta.mkdir(exist_ok=True)
         x, regiones = atlas(proyecto)
-        audios = {"efectos": x}
+        musica, choques = globals()[PROYECTOS[proyecto]["musica"]]()
+        nyx, choques_nyx = musica_nyx()
+        males += [f"{proyecto}: {c}" for c in choques + choques_nyx]
+        audios = {"efectos": x, "musica": musica, "nyx": nyx}
         cambiados = set()
         print(f"\n== {proyecto}")
         for nombre, señal in audios.items():
@@ -1096,6 +1893,8 @@ def main() -> int:
                 lineas, mal = revisa_efectos(oido, regiones)
             else:
                 lineas, mal = revisa_pista(nombre, oido, len(señal))
+                if len(ogg) >= 3 * 1024 * 1024:
+                    mal.append(f"{nombre} pesa {len(ogg) / 1024 / 1024:.1f} MB")
             print("\n".join(lineas) + f"\n    {ruta.relative_to(ROOT)}: {len(ogg) / 1024:.0f} KB")
             males += [f"{proyecto}: {m}" for m in mal]
             if args.hojas:

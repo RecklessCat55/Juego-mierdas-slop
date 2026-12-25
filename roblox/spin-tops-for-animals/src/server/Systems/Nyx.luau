@@ -30,7 +30,10 @@ local Nyx = {}
 local SEND = 1 / 12
 type Fight = {
 	state: Bowl.State,
+	--- hora del servidor en la que acaba
 	endsAt: number,
+	--- cuántas personas a la vez cuentan ya en la vida de Nyx
+	counted: number,
 	damage: { [Player]: number },
 	readyAt: { [Player]: number },
 }
@@ -121,9 +124,15 @@ function Nyx.begin()
 		return
 	end
 	local state = Bowl.new(1, Rng.new(os.time()))
-	local current: Fight = { state = state, endsAt = os.clock() + Config.Nyx.duration, damage = {}, readyAt = {} }
+	local current: Fight = {
+		state = state,
+		endsAt = workspace:GetServerTimeNow() + Config.Nyx.duration,
+		counted = 1,
+		damage = {},
+		readyAt = {},
+	}
 	fight = current
-	Net.sendAll("Nyx", "begin", Config.Nyx.duration, state.maxHp)
+	Net.sendAll("Nyx", "begin", current.endsAt, state.maxHp)
 	local acc = 0
 	loop = RunService.Heartbeat:Connect(function(dt: number)
 		local hits, fallen, rescues = Bowl.step(state, math.min(dt, 0.1))
@@ -158,7 +167,7 @@ function Nyx.begin()
 		end
 		if state.hp <= 0 then
 			finish(current, true)
-		elseif os.clock() >= current.endsAt then
+		elseif workspace:GetServerTimeNow() >= current.endsAt then
 			finish(current, false)
 		end
 	end)
@@ -186,12 +195,14 @@ local function join(player: Player, on: boolean)
 	end
 	if on and not joined[player] then
 		joined[player] = true
-		-- la primera persona ya está contada en la vida inicial
-		local others = 0
+		-- Nyx sólo crece cuando hay más gente a la vez que nunca: salir y volver
+		-- a entrar no la cura
+		local inside = 0
 		for _ in joined do
-			others += 1
+			inside += 1
 		end
-		if others > 1 then
+		if inside > current.counted then
+			current.counted = inside
 			Bowl.addPlayer(current.state)
 		end
 	elseif not on then
@@ -206,7 +217,7 @@ function Nyx.init()
 		Pub.set(player, "fighting", false)
 		local current = fight
 		if current then
-			Net.send(player, "Nyx", "begin", math.max(1, current.endsAt - os.clock()), current.state.maxHp)
+			Net.send(player, "Nyx", "begin", current.endsAt, current.state.maxHp)
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)

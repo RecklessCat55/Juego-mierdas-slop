@@ -10,6 +10,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # los tipos de Roblox de la misma versión que luau-lsp (rokit.toml)
+      TIPOS_URL: https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.71.0/scripts/globalTypes.d.luau
+      TIPOS_SHA: e722cb7e0c4f50402f29c1d60d45fa9be107a5166627b0d3fa503c307df4069f
     steps:
       - uses: actions/checkout@v4
       - uses: CompeyDev/setup-rokit@v0.1.2
@@ -17,5 +21,19 @@ jobs:
         run: stylua --check src
       - name: Lint
         run: selene src
+      - name: Tipos
+        run: |
+          curl -sSfL "$TIPOS_URL" -o "$RUNNER_TEMP/roblox.d.luau"
+          echo "$TIPOS_SHA  $RUNNER_TEMP/roblox.d.luau" | sha256sum --check
+          # las pruebas no van en el juego compilado, pero sí se analizan
+          grep -v globIgnorePaths default.project.json > todo.project.json
+          rojo sourcemap todo.project.json -o sourcemap.json
+          for solver in false true; do
+            luau-lsp analyze --definitions=@roblox="$RUNNER_TEMP/roblox.d.luau" \
+              --definitions=@testez=testez.d.luau --sourcemap=sourcemap.json \
+              --ignore="**/Vendor/**" --flag:LuauSolverV2=$solver src
+          done
+      - name: Unitarias
+        run: lune run tests/specs
       - name: Compila
         run: rojo build default.project.json --output build/ci.rbxl
