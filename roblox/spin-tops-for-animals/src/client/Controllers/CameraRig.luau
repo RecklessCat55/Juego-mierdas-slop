@@ -33,6 +33,8 @@ local close = 0
 local wide = 0
 --- grados de apertura extra que quedan del último «empujón»
 local kick = 0
+--- apertura fija (la Fiebre)
+local lift = 0
 
 local function camera(): Camera
 	return workspace.CurrentCamera
@@ -88,6 +90,10 @@ function CameraRig.burst(degrees: number)
 	end
 end
 
+function CameraRig.lift(degrees: number)
+	lift = if Fx.isCalm() then 0 else degrees
+end
+
 function CameraRig.stadium(center: Vector3, angle: number)
 	enter("nyx")
 	local offset = Vector3.new(math.sin(angle) * 66, 58, math.cos(angle) * 66)
@@ -120,7 +126,7 @@ function CameraRig.start()
 		close = math.max(0, close - dt * 1.8)
 		wide = math.max(0, wide - dt * 2.2)
 		kick = math.max(0, kick - dt * 30)
-		cam.FieldOfView = FOV + kick
+		cam.FieldOfView = FOV + kick + lift
 		if blend < 1 then
 			blend = math.min(1, blend + dt / BLEND_SECONDS)
 			local t = 1 - (1 - blend) ^ 3

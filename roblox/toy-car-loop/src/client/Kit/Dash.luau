@@ -16,6 +16,9 @@ local Net = require(Shared.Kit.Net)
 
 local Common = require(script.Parent.Common)
 local Counter = require(script.Parent.Counter)
+local Show = require(script.Parent.Show)
+local Pop = require(script.Parent.Pop)
+local Fx = require(script.Parent.Fx)
 local Panels = require(script.Parent.Panels)
 local Sfx = require(script.Parent.Sfx)
 local Store = require(script.Parent.Store)
@@ -52,10 +55,8 @@ local FINGER = 44
 --- alto de cada mejora y hueco entre ellas, en partes de la columna
 local ROW = 0.232
 local GAP = 0.022
---- «TODO» junto a su mejora o, para no pisar al de la fila de al lado, una columna más allá
---- (en anchos del botón de la mejora)
-local NEAR = UDim2.fromScale(-0.06, 0.5)
-local FAR = UDim2.fromScale(-0.52, 0.5)
+--- «TODO»: una columna pegada a su mejora (en anchos del botón de la mejora)
+local BESIDE = UDim2.fromScale(-0.04, 0.5)
 
 local boosts: TextLabel
 
@@ -101,15 +102,33 @@ local function pill(gui: Instance, position: UDim2, size: UDim2, icon: string, c
 	return root, label
 end
 
+local LETTERS = { Ui.YELLOW, Ui.TEAL, Ui.PINK, Ui.PURPLE, Ui.ORANGE }
+
 --- Dinero, dinero por segundo (`cps`), gemas y potenciadores. Devuelve la caja del dinero.
-function Dash.money(gui: Instance): GuiObject
+function Dash.money(gui: Instance, celebrate: boolean?): GuiObject
 	local cash, cashText = pill(gui, UDim2.fromScale(0.008, 0.01), UDim2.fromScale(0.215, 0.115), "💵", Ui.GREEN)
 	local counter = Counter.new(function(value: number)
 		cashText.Text = Fmt.cash(value)
 	end)
 	local first = true
+	--- letra más alta vista (0 = sin letra, 1 = K, 2 = M…): cambiar de letra es enorme
+	local letter = 0
 	Store.on("cash", function(value: number)
 		counter.set(value, first)
+		local reached = math.max(0, math.floor(math.log10(math.max(1, value)) / 3 + 1e-9))
+		if reached > letter then
+			letter = reached
+			cashText.TextColor3 = LETTERS[math.min(reached, #LETTERS)]
+			if celebrate and not first then
+				Show.big(5, 1.6, function(small: boolean)
+					Show.mark(5, "letter")
+					Pop.word(Fmt.cash(value), "giant", { quiet = small })
+					Ui.pop(cash, 1.4)
+					Sfx.play("jackpot")
+					Fx.confetti(if small then 16 else 50)
+				end)
+			end
+		end
 		first = false
 	end)
 	local rate = Ui.text({
@@ -123,7 +142,8 @@ function Dash.money(gui: Instance): GuiObject
 	Store.on("cps", function(value: number)
 		rate.Text = `+{Fmt.cash(value)}/s`
 	end)
-	local _, gems = pill(gui, UDim2.fromScale(0.232, 0.018), UDim2.fromScale(0.115, 0.09), "💎", Ui.TEAL)
+	local gemsPill, gems = pill(gui, UDim2.fromScale(0.232, 0.018), UDim2.fromScale(0.115, 0.09), "💎", Ui.TEAL)
+	gemsPill.Name = "Gems"
 	Store.on("gems", function(value: number)
 		gems.Text = Fmt.short(value)
 	end)
@@ -361,7 +381,6 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 		level: TextLabel,
 		cost: TextLabel,
 		color: Color3,
-		order: number,
 		all: All,
 		price: (level: number) -> number,
 		following: (level: number) -> number,
@@ -427,14 +446,18 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 		end)
 		-- fuera del botón y con hueco: no se toca uno queriendo el otro
 		all.root.AnchorPoint = Vector2.new(1, 0.5)
-		all.root.Position = NEAR
+		all.root.Position = BESIDE
 		all.root.Size = UDim2.fromScale(0.42, 1)
+		-- el mínimo de dedo sólo de ancho: de alto, lo que mida su mejora
+		local least = all.root:FindFirstChildOfClass("UISizeConstraint")
+		if least then
+			least.MinSize = Vector2.new(FINGER, 0)
+		end
 		view = {
 			button = button,
 			level = level,
 			cost = cost,
 			color = item.color,
-			order = order,
 			all = all,
 			price = price,
 			following = following,
@@ -463,22 +486,11 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 			end
 		end
 	end
-	--- En pantallas bajas las filas miden menos que un dedo: los «TODO» van en zigzag.
-	local function spread()
-		local tight = holder.AbsoluteSize.Y * (ROW + GAP) < FINGER
-		for _, view in views do
-			local spot = if tight and view.order % 2 == 0 then FAR else NEAR
-			if view.all.root.Position ~= spot then
-				view.all.root.Position = spot
-			end
-		end
-	end
 	local function paintAll()
 		local levels = Store.get("up")
 		if not levels then
 			return
 		end
-		spread()
 		local cash, now = Store.number("cash"), os.clock()
 		for id, view in views do
 			if view.button.root.Visible and now >= view.wait then

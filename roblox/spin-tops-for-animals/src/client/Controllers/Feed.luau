@@ -88,17 +88,23 @@ local function addLine(catch: Catch)
 	end)
 end
 
+--- lo nuevo visto a media tirada: al acabar sale en grande
+local later: Catch? = nil
+
 --- Tarjeta 3D: entra botando, brilla y se va sola.
 local function reveal(catch: Catch)
 	showing = true
 	local color = colorOf(catch.species, catch.mutation)
 	-- con la peonza en marcha, la tarjeta se aparta: que no tape la jugada
 	local aside = RunView.isPlaying()
+	if aside then
+		later = catch
+	end
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
-		Size = if aside then UDim2.fromScale(0.18, 0.36) else UDim2.fromScale(0.24, 0.5),
-		-- apartada y por debajo de los potenciadores, que también viven a la izquierda
-		Position = if aside then UDim2.fromScale(0.29, 0.56) else UDim2.fromScale(0.5, 0.45),
-		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = if aside then UDim2.fromScale(0.17, 0.34) else UDim2.fromScale(0.24, 0.5),
+		-- durante la tirada, pequeña abajo a la izquierda
+		Position = if aside then UDim2.fromScale(0.012, 0.985) else UDim2.fromScale(0.5, 0.45),
+		AnchorPoint = if aside then Vector2.new(0, 1) else Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.lighter(color, 0.35),
 		GroupTransparency = 1,
 		Parent = gui,
@@ -220,6 +226,17 @@ function Feed.start()
 		})
 		lines[index] = { label = label, key = "", count = 0, cash = 0, dies = 0 }
 	end
+	Hud.tidy(holder, false)
+	RunView.Ended:Connect(function()
+		local held = later
+		later = nil
+		if held then
+			table.insert(queue, 1, held)
+			if not showing then
+				task.spawn(pump)
+			end
+		end
+	end)
 	Net.on("Catch", onCatch)
 	Net.on("Shout", function(who: string, id: string, size: number, mutation: number)
 		Toast.show(Loc.t("shout", { who = who, what = Names.pet(id, size, mutation) }), "epic")

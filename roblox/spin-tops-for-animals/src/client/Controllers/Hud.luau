@@ -5,7 +5,10 @@
 	móvil en horizontal: nada importante bajo el joystick ni bajo el botón de saltar.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
@@ -19,13 +22,20 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Dash = require(Kit.Dash)
+local Loot = require(Kit.Loot)
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
+local Sfx = require(Kit.Sfx)
+local Show = require(Kit.Show)
 local Store = require(Kit.Store)
+local Tally = require(Kit.Tally)
 local Ui = require(Kit.Ui)
 
+local FeverView = require(script.Parent.FeverView)
 local Field = require(script.Parent.Field)
+local Launcher = require(script.Parent.Launcher)
 local RunView = require(script.Parent.RunView)
+local Stage = require(script.Parent.Stage)
 
 local Hud = {}
 
@@ -227,12 +237,14 @@ local function buildBottom()
 	})
 end
 
---- El combo es un contador vivo (Kit.Pop); al acabar la tirada recuenta lo ganado, enseña
---- el multiplicador y vuela hacia el dinero.
+--- El combo es un contador vivo (Kit.Pop); al acabar la tirada, el recuento (Kit.Tally)
+--- enseña lo ganado y los multiplicadores que ya lo han multiplicado.
 local function buildCombo()
-	local count, best, money = 0, 0, 0
+	local count, best, money, boosted, record, runs, round = 0, 0, 0, 0, 0, 0, 0
 	RunView.Started:Connect(function()
-		count, money = 0, 0
+		count, money, boosted = 0, 0, 0
+		round += 1
+		Tally.finish()
 	end)
 	RunView.Combo:Connect(function(combo: number)
 		count = combo
@@ -240,18 +252,201 @@ local function buildCombo()
 			Pop.combo(combo, best, Store.get("auto") == true)
 		end
 	end)
-	Net.on("Catch", function(_species, _size, _mutation, _kept, cash: number)
+	Net.on("Catch", function(_species, _size, _mutation, _kept, cash: number, _new, _combo, mult: number?)
 		money += cash
+		-- lo que ha puesto la Fiebre
+		boosted += cash - cash / (mult or 1)
 	end)
 	RunView.Ended:Connect(function()
-		local animals = Config.Animals
-		Pop.comboEnd(money, {
-			mult = math.min(animals.comboMax, 1 + animals.comboStep * (count - 1)),
-			target = cashPill,
-		})
-		best = math.max(best, count)
-		count, money = 0, 0
+		local mine = round
+		-- los últimos cobros llegan un instante después
+		task.delay(Config.Run.lag + 0.15, function()
+			if mine ~= round or Store.get("fighting") == true then
+				return
+			end
+			Pop.comboHide()
+			if money <= 0 then
+				-- tirada sólo contra el muro: se recuenta lo que queda de él
+				local left = Store.number("wall")
+				local max = Economy.wallHp(math.max(1, Store.number("zone")))
+				if left > 0 and left < max then
+					Pop.word(`🧱 {math.ceil(100 * left / max)}%`, "crack", { quiet = true })
+					Sfx.play("crack")
+					Show.mark(2, "wall_left")
+				end
+				return
+			end
+			local animals = Config.Animals
+			local mults: { Tally.Mult } = {}
+			local function mult(key: string, value: number, color: Color3)
+				if value >= 1.05 then
+					local text = string.gsub(string.format("%.1f", value), "%.0$", "")
+					table.insert(mults, { text = Loc.t(key, { n = text }), value = value, color = color })
+				end
+			end
+			mult("tally_combo", math.min(animals.comboMax, 1 + animals.comboStep * (count - 1)), Ui.YELLOW)
+			mult("tally_fever", money / math.max(1, money - boosted), Ui.PINK)
+			runs += 1
+			local beaten = runs > 3 and money > record
+			record = math.max(record, money)
+			Loot.toCounter(cashPill, nil, Loot.tier(money, Store.number("cps")))
+			Tally.play({
+				total = money,
+				mults = mults,
+				record = if beaten then Loc.t("tally_record") else nil,
+				small = Store.get("auto") == true,
+				onRecord = function()
+					local character = (Players.LocalPlayer :: Player).Character
+					local root = character and character:FindFirstChild("HumanoidRootPart")
+					if root and root:IsA("BasePart") then
+						Stage.ring(root.Position, 2, 60, Ui.YELLOW, 0.7)
+					end
+				end,
+			})
+			best = math.max(best, count)
+		end)
 	end)
+end
+
+-- ---------------------------------------------------------------- escenario limpio
+--- Conduciendo, lo que no hace falta sale de la pantalla («hidden»); con el automático
+--- se queda a media transparencia («half») y opaco un rato si se toca; si no, «full».
+local SLIDE = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local SOLID = 4
+local NYX_SIZE, NYX_SMALL = UDim2.fromScale(0.17, 0.075), UDim2.fromScale(0.13, 0.06)
+
+type Aside = {
+	root: GuiObject,
+	home: UDim2,
+	away: UDim2,
+	tween: Tween?,
+	fade: boolean,
+	--- transparencias de antes de fundirlo
+	was: { { object: any, property: string, value: number } },
+}
+
+local asides: { Aside } = {}
+local stage = "full"
+local solidUntil = 0
+--- ha cogido el volante en esta tirada automática: cuenta como conducida hasta que acabe
+local taken = false
+
+local function shade(aside: Aside, object: Instance)
+	local function dim(property: string)
+		local value = (object :: any)[property]
+		if value < 1 then
+			table.insert(aside.was, { object = object, property = property, value = value })
+			local half = 1 - (1 - value) * 0.5
+			(object :: any)[property] = half
+		end
+	end
+	if object:IsA("GuiObject") then
+		dim("BackgroundTransparency")
+		if object:IsA("TextLabel") or object:IsA("TextButton") then
+			dim("TextTransparency")
+		end
+	elseif object:IsA("UIStroke") then
+		-- el contorno de letra sigue solo a su texto (Ui.outline)
+		local parent = object.Parent
+		local letters = parent and (parent:IsA("TextLabel") or parent:IsA("TextButton"))
+		if not letters or object.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			dim("Transparency")
+		end
+	end
+end
+
+local function faded(aside: Aside, on: boolean)
+	if not aside.fade or on == (#aside.was > 0) then
+		return
+	end
+	if on then
+		shade(aside, aside.root)
+		for _, object in aside.root:GetDescendants() do
+			shade(aside, object)
+		end
+	else
+		for _, entry in aside.was do
+			entry.object[entry.property] = entry.value
+		end
+		table.clear(aside.was)
+	end
+end
+
+local function touched()
+	solidUntil = os.clock() + SOLID
+end
+
+local function watch(object: Instance)
+	if object:IsA("GuiButton") then
+		object.MouseButton1Down:Connect(touched)
+	end
+end
+
+--- Apunta algo que estorba al conducir. Sale por el lado del que está más cerca.
+--- `fade` = false para lo que ya gestiona su propia transparencia.
+function Hud.tidy(root: GuiObject, fade: boolean?)
+	local home = root.Position
+	local x, y = home.X.Scale, home.Y.Scale
+	local away = if x < 0.3
+		then home - UDim2.fromScale(0.45, 0)
+		elseif x > 0.7 then home + UDim2.fromScale(0.45, 0)
+		elseif y < 0.5 then home - UDim2.fromScale(0, 0.35)
+		else home + UDim2.fromScale(0, 0.35)
+	table.insert(asides, { root = root, home = home, away = away, fade = fade ~= false, was = {} })
+	watch(root)
+	for _, object in root:GetDescendants() do
+		watch(object)
+	end
+end
+
+--- Cómo está la pantalla ahora: «full», «half» o «hidden».
+function Hud.stage(): string
+	return stage
+end
+
+local function wanted(): string
+	local playing = RunView.isPlaying()
+	if not playing then
+		taken = false
+		return "full"
+	end
+	taken = taken or RunView.steering()
+	local character = (Players.LocalPlayer :: Player).Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if Panels.current() or Store.get("fighting") == true or (humanoid and humanoid.Health <= 0) then
+		return "full"
+	end
+	if Store.get("auto") ~= true or taken then
+		return "hidden"
+	end
+	return if os.clock() < solidUntil then "full" else "half"
+end
+
+local function setStage()
+	local next = wanted()
+	if next == stage then
+		return
+	end
+	local moved = (next == "hidden") ~= (stage == "hidden")
+	stage = next
+	for _, aside in asides do
+		faded(aside, next == "half")
+		if moved then
+			if aside.tween then
+				aside.tween:Cancel()
+			end
+			local tween = TweenService:Create(
+				aside.root,
+				SLIDE,
+				{ Position = if next == "hidden" then aside.away else aside.home }
+			)
+			aside.tween = tween
+			tween:Play()
+		end
+	end
+	if moved then
+		Ui.tween(nyxButton.root, SLIDE, { Size = if next == "hidden" then NYX_SMALL else NYX_SIZE })
+	end
 end
 
 --- Una vez por segundo: relojes, avisos y globos rojos.
@@ -333,7 +528,7 @@ end
 
 function Hud.start()
 	gui = Ui.screen("Hud", 10)
-	cashPill = Dash.money(gui)
+	cashPill = Dash.money(gui, true)
 	Dash.corner(gui)
 	menu = Dash.menu(gui, MENU, unlocked)
 	upgrades = Dash.upgrades(gui, UPGRADES, {
@@ -346,7 +541,18 @@ function Hud.start()
 	buildTop()
 	buildBottom()
 	Pop.start()
+	Loot.setCounter(cashPill)
+	FeverView.watch(Hud.upgradeButton)
 	buildCombo()
+	-- quedan el dinero, las gemas y el contador de Nyx; el resto se aparta al conducir
+	for _, child in gui:GetChildren() do
+		if child:IsA("GuiObject") and child ~= cashPill and child.Name ~= "Gems" and child ~= nyxButton.root then
+			Hud.tidy(child)
+		end
+	end
+	Hud.tidy(Launcher.autoButton())
+	Hud.tidy(Launcher.wallButton())
+	RunService.Heartbeat:Connect(setStage)
 	-- al abrir una zona nueva se juega en ella: menos pasos para quien empieza
 	RunView.Ended:Connect(function()
 		-- se gasta al usarla: después se puede volver a una zona anterior

@@ -9,7 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
+local Bowl = require(Shared.Util.Bowl)
 local Config = require(Shared.Config)
+local Contact = require(Shared.Util.Contact)
 local Fmt = require(Shared.Kit.Fmt)
 local Layout = require(Shared.Util.Layout)
 local Loc = require(Shared.Kit.Loc)
@@ -48,8 +50,6 @@ type Body = {
 local NyxView = {}
 
 local BANDS = { "soft", "medium", "hard" }
-local SCALE = 1.8
-local BOSS_SCALE = 3.4
 local OWN_RING: Make.Piece = {
 	s = "cyl",
 	z = Vector3.new(0.12, 4.6, 4.6),
@@ -96,12 +96,17 @@ local function bodyOf(key: number, x: number, z: number): Body
 		end
 	end
 	local pieces = TopArt.pieces(top)
+	-- tamaño dibujado = tamaño de choque
+	local radius = Contact.topRadius(top, 1)
+	local scale = (if key == 0 then Bowl.BOSS_RADIUS else Bowl.TOP_RADIUS) / radius
 	if key == Store.get("plot") then
-		-- aro amarillo: «ésta es la tuya»
+		-- aro amarillo (asoma por fuera): «ésta es la tuya»
 		pieces = table.clone(pieces)
-		table.insert(pieces, OWN_RING)
+		local ring = table.clone(OWN_RING)
+		ring.z = Vector3.new(0.12, (radius + 0.5) * 2, (radius + 0.5) * 2)
+		table.insert(pieces, ring)
 	end
-	local model, root = Make.rig("Bowl" .. key, pieces, if key == 0 then BOSS_SCALE else SCALE)
+	local model, root = Make.rig("Bowl" .. key, pieces, scale)
 	model.Parent = folder
 	local fresh: Body = {
 		model = model,

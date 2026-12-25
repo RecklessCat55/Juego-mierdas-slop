@@ -688,6 +688,11 @@ function Sfx.musicSpeed(value: number)
 	end
 end
 
+--- Volumen que está sonando en la música ahora mismo (0 si no suena nada).
+function Sfx.loudness(): number
+	return if track and track.IsPlaying then track.PlaybackLoudness else 0
+end
+
 --- Crea las voces de la reserva y apunta sus archivos.
 local function warm(def: Def, files: { [string]: boolean })
 	if def.builtin then

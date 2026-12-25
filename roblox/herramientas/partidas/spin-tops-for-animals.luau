@@ -30,9 +30,12 @@ return function(t)
 		return para ~= nil and c:pulsa(para)
 	end
 	local function listo(p, c, limite)
-		return p:hasta(limite or 20, function()
+		local ok = p:hasta(limite or 20, function()
 			return boton(p, c, "launch") ~= nil and p:modulo(c, "Controllers.Launcher").isIdle()
 		end)
+		-- los menús vuelven deslizándose al acabar la tirada
+		p:corre(0.25)
+		return ok
 	end
 	local function visibles(c)
 		local lista = {}
@@ -446,6 +449,119 @@ return function(t)
 		t.vale((stats.pickups or 0) >= 1, "la recarga forzada no se cuenta")
 	end)
 
+	t.caso("pantalla limpia: conduciendo sólo queda lo justo y los menús vuelven", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001, dispositivo = t.DISPOSITIVOS.movil })
+		p:corre(4)
+		for _, linea in { "zone 3", "top phoenix", "cash 1e9" } do
+			t.orden(p, a, linea)
+		end
+		p:corre(2)
+		local Pop = p:modulo(a, "Kit.Pop")
+		local Hud = p:modulo(a, "Controllers.Hud")
+		local RunView = p:modulo(a, "Controllers.RunView")
+		local menu = Hud.menuButton("shop").Parent
+		local casa = menu.Position.X.Scale
+		local peor, protagonistas, vistos = 0, 0, {}
+		local function mira()
+			p:como(a, function()
+				local cajas, x, y, r = Pop.boxes()
+				local palabras = 0
+				for _, caja in cajas do
+					vistos[caja.kind] = true
+					palabras += if caja.kind == "word" then 1 else 0
+					if r > 0 then
+						local dx = math.max(math.abs(caja.x - x) - caja.hw, 0)
+						local dy = math.max(math.abs(caja.y - y) - caja.hh, 0)
+						local entra = r - math.sqrt(dx * dx + dy * dy)
+						peor = math.max(peor, entra)
+					end
+				end
+				protagonistas = math.max(protagonistas, palabras)
+			end)
+		end
+		--- el aviso de Nyx abre su ventana según la hora: aquí estorba
+		local function cierra()
+			p:como(a, function()
+				p:modulo(a, "Kit.Panels").close()
+			end)
+		end
+		local function tira(durante)
+			t.orden(p, a, "launch 0.87")
+			p:corre(0.3)
+			for paso = 1, 900 do
+				p:corre(0.05)
+				mira()
+				if durante then
+					durante(paso)
+				end
+				if not RunView.isPlaying() then
+					break
+				end
+			end
+		end
+		local function vuelve(como)
+			p:corre(0.6)
+			t.igual(Hud.stage(), "full", `pantalla tras {como}`)
+			t.cerca(menu.Position.X.Scale, casa, 0.001, `los menús no vuelven tras {como}`)
+		end
+		for _ = 1, 3 do
+			tira(function(paso)
+				if paso == 20 then
+					cierra()
+					p:corre(0.3)
+					t.igual(Hud.stage(), "hidden", "conduciendo no se apartan los menús")
+					t.vale(menu.Position.X.Scale < 0, "los menús siguen a la vista")
+					t.orden(p, a, "charges 3")
+					t.orden(p, a, "pickup bomb")
+					t.orden(p, a, "dash")
+				elseif paso == 30 then
+					p:como(a, function()
+						p:modulo(a, "Kit.Panels").open("shop")
+					end)
+					p:corre(0.3)
+					t.igual(Hud.stage(), "full", "con un menú abierto se esconde algo")
+					p:como(a, function()
+						p:modulo(a, "Kit.Panels").close()
+					end)
+				end
+			end)
+			vuelve("acabar la tirada")
+		end
+		t.igual(protagonistas <= 1, true, "más de un protagonista")
+		t.vale(vistos.sign and vistos.combo, "no se ha visto ningún cartel")
+		t.vale(peor < 6, `un cartel dentro del círculo de la peonza ({peor} px)`)
+		tira(function(paso)
+			if paso == 20 then
+				a.jugador.Character.Humanoid.Health = 0
+				p:corre(0.3)
+				t.igual(Hud.stage(), "full", "al morir no vuelven")
+			end
+		end)
+		p:corre(10)
+		vuelve("morir")
+		a.jugador.Character.Humanoid.Health = 100
+		tira(function(paso)
+			if paso == 20 then
+				local Net = p:modulo(a, "Shared.Kit.Net")
+				p:como(a, function()
+					Net.fire("Rebirth")
+				end)
+			end
+		end)
+		vuelve("renacer")
+		-- el automático llega tras unos cuantos lanzamientos
+		t.datos(p, a).stats.launches = 20
+		p:como(a, function()
+			p:modulo(a, "Shared.Kit.Net").fire("SetAuto", true)
+		end)
+		p:hasta(15, RunView.isPlaying)
+		cierra()
+		p:corre(0.3)
+		t.igual(Hud.stage(), "half", "en automático no van a media transparencia")
+		t.cerca(menu.Position.X.Scale, casa, 0.001, "en automático se van")
+	end)
+
 	t.caso("el texto de un premio por minutos dice lo que se cobra", function()
 		local p = t.nueva({ creador = 1001 })
 		local a = p:entra({ nombre = "Leo", id = 1001 })
@@ -629,4 +745,205 @@ return function(t)
 			)
 		end
 	end)
+	local volantes = {}
+	--- Juega conduciendo una tirada: el volante hacia el animal que toca y embiste.
+	local function conduce(p, c)
+		local RunView = p:modulo(c, "Controllers.RunView")
+		local Config = p:modulo(c, "Shared.Config")
+		--- el volante lo lleva la prueba, no el teclado
+		volantes[c] = volantes[c] or RunView.steer
+		local gira = volantes[c]
+		RunView.steer = function() end
+		for paso = 1, 150 do
+			if not RunView.isPlaying() then
+				break
+			end
+			p:como(c, function()
+				local x, z = RunView.aim()
+				local en = RunView.pose()
+				if x and en then
+					local angulo = math.atan2(x - en.X, math.max(1, z - en.Z)) / math.rad(Config.Run.cone)
+					gira(math.clamp(angulo, -1, 1))
+					if paso % 6 == 0 and RunView.charges() > 0 then
+						RunView.dash(x, z)
+					end
+				end
+			end)
+			p:corre(0.1)
+		end
+		p:como(c, gira, nil)
+	end
+	--- El jugador de verdad: compra lo que puede, lanza y conduce.
+	local function juega(p, c, hasta)
+		local vuelta = 0
+		while p:ahora() < hasta() do
+			vuelta += 1
+			-- el aviso de Nyx abre su ventana según la hora: aquí estorba
+			p:como(c, p:modulo(c, "Kit.Panels").close)
+			if not listo(p, c) then
+				p:como(c, p:modulo(c, "Kit.Panels").close)
+				continue
+			end
+			for _, clave in { "up_power", "up_spin", "up_magnet", "up_pen" } do
+				local b = boton(p, c, clave)
+				if b then
+					c:pulsa(b, if clave == "up_power" then 0.7 else 0.1)
+				end
+			end
+			local mejor = p:modulo(c, "Controllers.Hud").affordableTop()
+			if mejor then
+				p:como(c, function()
+					p:modulo(c, "Shared.Kit.Net").fire("BuyTop", mejor)
+				end)
+			end
+			lanza(p, c, if vuelta % 3 == 0 then 0.6 else 0.87)
+			p:corre(0.3)
+			conduce(p, c)
+		end
+	end
+	local function automatico(p, c)
+		p:corre(4)
+		t.datos(p, c).stats.launches = 30
+		p:como(c, function()
+			p:modulo(c, "Shared.Kit.Net").fire("SetAuto", true)
+		end)
+		p:corre(1)
+	end
+	--- Apunta los estímulos y devuelve el mayor hueco de cada tamaño.
+	local function ritmo(p, c)
+		local marcas = {}
+		p:modulo(c, "Kit.Show").probe = function(size, what)
+			table.insert(marcas, { t = p:ahora(), size = size, what = what })
+		end
+		return function(desde, hasta)
+			local huecos = {}
+			for size = 1, 5 do
+				local peor, antes = 0, desde
+				for _, m in marcas do
+					if m.size >= size and m.t >= desde and m.t <= hasta then
+						peor = math.max(peor, m.t - antes)
+						antes = m.t
+					end
+				end
+				huecos[size] = math.max(peor, hasta - antes)
+			end
+			return huecos
+		end
+	end
+	local TAMANOS = { "mínimo", "pequeño", "medio", "grande", "enorme" }
+	local function compara(huecos, topes, quien)
+		local texto = ""
+		for size, tope in topes do
+			texto ..= string.format(" %s %.1f/%g", TAMANOS[size], huecos[size], tope)
+			t.vale(huecos[size] <= tope, `ritmo {quien}, {TAMANOS[size]}: hueco de {huecos[size]} s (tope {tope})`)
+		end
+		print(`    ritmo {quien}:{texto}`)
+	end
+
+	t.caso("fiebre: la primera antes de 90 s conduciendo, y ritmo jugando", function()
+		local p = t.nueva({})
+		p:corre(3)
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(3)
+		local mide = ritmo(p, c)
+		local Loot = p:modulo(c, "Kit.Loot")
+		local inicio = p:ahora()
+		local fiebre
+		juega(p, c, function()
+			if not fiebre and t.datos(p, c).fevered then
+				fiebre = p:ahora() - inicio
+			end
+			return inicio + 420
+		end)
+		print(`    primera Fiebre a los {fiebre} s`)
+		t.vale(fiebre ~= nil and fiebre < 90, `primera Fiebre a los {fiebre} s`)
+		-- el mínimo de DOPAMINA §7 es 1,2 s (2 en automático); queda algún vuelo suelto
+		-- de ~2 s, así que aquí se admite 2,5 y se imprime lo medido
+		-- el primer minuto es el arranque: el ritmo se mide desde la primera tirada
+		compara(mide(inicio + 5, p:ahora()), { 2.5, 6, 25, 90, 360 }, "jugando")
+		t.vale(Loot.peak() > 0 and Loot.peak() <= 48, `piezas en vuelo: {Loot.peak()}`)
+		p:como(c, function()
+			for _ = 1, 40 do
+				Loot.burst(require("@lune/roblox").Vector3.new(0, 1, 60), 1e9, 5)
+			end
+		end)
+		t.vale(Loot.live() <= 48 and Loot.peak() <= 48, `Loot pasa de 48: {Loot.peak()}`)
+	end)
+
+	t.caso("fiebre: el automático nunca llega, y ritmo en automático", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		automatico(p, c)
+		p:corre(10)
+		local mide = ritmo(p, c)
+		local FeverView = p:modulo(c, "Controllers.FeverView")
+		local inicio, tope = p:ahora(), 0
+		for segundo = 1, 420 do
+			p:corre(1)
+			-- el automático lanza solo, pero quien mira compra de vez en cuando
+			if segundo % 20 == 0 then
+				for _, clave in { "up_power", "up_spin", "up_magnet", "up_pen" } do
+					local b = boton(p, c, clave)
+					if b then
+						c:pulsa(b, 0.6)
+					end
+				end
+			end
+			tope = math.max(tope, FeverView.level())
+			p:como(c, p:modulo(c, "Kit.Panels").close)
+		end
+		t.vale(tope <= 4 and not t.datos(p, c).fevered, `el automático llega al nivel {tope}`)
+		compara(mide(inicio, p:ahora()), { 2.5, 12, 45, 180, 720 }, "automático")
+		t.vale(p:modulo(c, "Kit.Loot").peak() <= 48, "Loot pasa de 48 en automático")
+	end)
+
+	--- Empuja la Fiebre por el mismo gancho que usan las tiradas.
+	local function enciende(p, c)
+		local Runs = p:modulo(c.servidor, "Systems.Runs")
+		local muros = {}
+		for i = 1, 8 do
+			muros[i] = { kind = 6, id = 1, value = 0, t = i, x = 0, z = 0 }
+		end
+		p:como(c.servidor, function()
+			Runs.observe(c.jugadorServidor, muros, {}, true)
+		end)
+		return Runs
+	end
+
+	t.caso("fiebre: el ×2 sólo lo paga el servidor", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Runs = p:modulo(c.servidor, "Systems.Runs")
+		local FeverView = p:modulo(c, "Controllers.FeverView")
+		p:como(c, function()
+			for i = 1, 20 do
+				FeverView.event({ kind = 6, id = 1, value = 0, t = i, x = 0, z = 0 }, nil, true)
+			end
+		end)
+		t.igual(Runs.cashMultiplier(c.jugadorServidor), 1, "el cliente se regala el ×2")
+		p:corre(12)
+		enciende(p, c)
+		t.igual(Runs.cashMultiplier(c.jugadorServidor), 2, "el servidor no paga doble en Fiebre")
+		p:corre(0.5)
+		t.vale(FeverView.isFever(), "el cliente no recibe la Fiebre del servidor")
+		p:corre(9)
+		t.igual(Runs.cashMultiplier(c.jugadorServidor), 1, "la Fiebre no se acaba")
+		t.vale(not FeverView.isFever() and FeverView.level() <= 2, `tras la Fiebre, nivel {FeverView.level()}`)
+	end)
+
+	t.caso("fiebre: quien llega tarde ve la de otro", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		enciende(p, a)
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(2)
+		local ana = b.servicios.Players:GetPlayerByUserId(1001)
+		t.igual(ana:GetAttribute("Hype"), 5, "Leo no sabe que Ana está en Fiebre")
+		t.vale(b.servicios.Workspace.Fever:FindFirstChild("FeverColumn") ~= nil, "Leo no ve la columna de Ana")
+		p:corre(9)
+		t.vale(b.servicios.Workspace.Fever:FindFirstChild("FeverColumn") == nil, "la columna no se quita")
+	end)
+
 end

@@ -275,7 +275,7 @@ ingresos). Se anuncian con 3 s de aviso.
 - **Botón «TODO»** en cada mejora: gasta todo el dinero en ella de una vez y dice cuántos niveles
   compra. Nadie debe tener que pulsar cien veces.
 - **Música conocida que pegue con cada juego**, del acuerdo de Monstercat con Roblox: «Crab Rave»
-  en el campo, «EPIC» contra Nyx y los jefes, «PLAY» en Toy Car Loop. Si una no carga, suena la
+  en el campo, «Neon» (5410080857) contra Nyx y los jefes, «PLAY» en Toy Car Loop. Si una no carga, suena la
   siguiente de su lista.
 
 ## 12. Tirar la peonza (fase 2)
