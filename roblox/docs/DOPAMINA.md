@@ -106,6 +106,14 @@ canción**, y ampliarlo la cambia. Las puertas se encienden en ola al paso, y pa
 En las carreras: líneas de velocidad con el turbo, chispas que cambian de color al cargar el derrape, «¡POR LOS
 PELOS!» al rozar a otro (carga turbo) y golpe de cifra al ganar puesto.
 
+### Escenario limpio
+
+Para que se vea todo esto hay que hacerle sitio. Mientras la peonza gira o corres una carrera, los menús de los lados
+y las mejoras **se apartan** (0,2 s) y vuelven al acabar; quedan dinero, medidor de Fiebre y el botón de acción.
+En automático no se apartan: se quedan a media transparencia y vuelven al tocar.
+En el móvil los botones TODO dejan el zigzag: una sola columna pegada a su mejora, con su misma altura, como si fuese
+la oreja del mismo botón.
+
 ## 7. Ritmo que se comprueba
 
 Los bots apuntan cada estímulo por tamaño y la prueba falla si pasa más tiempo del debido:
