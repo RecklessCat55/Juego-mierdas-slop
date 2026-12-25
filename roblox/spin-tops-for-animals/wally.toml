@@ -1,0 +1,13 @@
+[package]
+name = "recklesscat55/spin-tops-for-animals"
+version = "1.0.0"
+registry = "https://github.com/UpliftGames/wally-index"
+realm = "shared"
+
+# Sin dependencias externas: el kit va dentro de src/*/Kit y ProfileStore en
+# src/server/Kit/Vendor (Apache-2.0). Ejemplos por si hicieran falta:
+[dependencies]
+# Trove = "sleitnick/trove@1.4.0"
+
+[server-dependencies]
+# ProfileStore = "lm-loleris/profilestore@1.0.3"

@@ -8,6 +8,10 @@
   'use strict';
   const $ = (id) => document.getElementById(String(id).replace(/^#/, ''));
   const SET = { get reduce() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } };
+  const SIDES = [-1, 1], SPARK_ANGLES = [0, 1.05, 2.1, 3.14, 4.2, 5.25];
+  const ICE_FLAKES = [[-30, -28], [-16, -31], [8, -30], [26, -27]];
+  const SHOULDER_X = [-44, -20, 20, 44], HAND_SPARKS = [[-3, -4], [1, -5], [4, -2]];
+  const GLOVE_WIDTHS = [6.6, 4.2];
   // Cómo viste a Nyx cada clima: tinte, objeto, intemperie y color del aura.
   const NYX_WX = {
     despejado: { tint: 'rgba(255,214,150,.08)', prop: 'none', air: 'glint' },
@@ -334,7 +338,7 @@
     const sway = Math.sin(k * 1.7) * 2;
     if (id === 'calor') {                                    // gafas de sol
       ctx.save();
-      for (const sd of [-1, 1]) {
+      for (const sd of SIDES) {
         ctx.beginPath(); ctx.ellipse(sd * 14, -12, 12.4, 8.8, sd * 0.1, 0, 6.283);
         const lg = ctx.createLinearGradient(sd * 14 - 8, -20, sd * 14 + 8, -4);
         lg.addColorStop(0, dead ? 'rgba(90,80,90,.7)' : 'rgba(150,225,255,.55)');
@@ -423,7 +427,7 @@
       if (ctx.roundRect) ctx.roundRect(-36, -30, 72, 32, 13); else ctx.rect(-36, -30, 72, 32);
       ctx.fillStyle = dead ? '#20242c' : '#0d1220'; ctx.fill();
       ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.stroke();
-      for (const sd of [-1, 1]) {
+      for (const sd of SIDES) {
         ctx.beginPath(); ctx.arc(sd * 14, -14, 9.8, 0, 6.283);
         const lg = ctx.createRadialGradient(sd * 14 - 3, -18, 1, sd * 14, -14, 10);
         lg.addColorStop(0, dead ? 'rgba(150,170,190,.5)' : 'rgba(205,240,255,.9)');
@@ -437,7 +441,7 @@
       ctx.lineWidth = 3;                                     // correa
       ctx.beginPath(); ctx.moveTo(-36, -16); ctx.lineTo(-44, -22); ctx.moveTo(36, -16); ctx.lineTo(44, -22); ctx.stroke();
       ctx.fillStyle = 'rgba(240,250,255,.9)';               // escarcha
-      for (const p of [[-30, -28], [-16, -31], [8, -30], [26, -27]]) {
+      for (const p of ICE_FLAKES) {
         ctx.beginPath(); ctx.arc(p[0], p[1], 2.6, 0, 6.283); ctx.fill();
       }
       ctx.restore();
@@ -487,7 +491,7 @@
       mg.addColorStop(1, dead ? '#2a262c' : '#121016');
       ctx.fillStyle = mg; ctx.fill();
       ctx.strokeStyle = INK; ctx.lineWidth = 2.8; ctx.stroke();
-      for (const sd of [-1, 1]) {                            // cartuchos
+      for (const sd of SIDES) {                            // cartuchos
         ctx.beginPath(); ctx.arc(sd * 13, 16, 5.2, 0, 6.283);
         ctx.fillStyle = dead ? '#3a3640' : '#1b1820'; ctx.fill();
         ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke();
@@ -553,7 +557,7 @@
         ctx.beginPath(); ctx.arc(x, y, 2.8, 0, 6.283); ctx.fill();
         if (ph > 0.75) {
           ctx.strokeStyle = 'rgba(255,255,255,' + (1.1 - ph) + ')'; ctx.lineWidth = 1.5;
-          for (const a of [0, 1.05, 2.1, 3.14, 4.2, 5.25]) {
+          for (const a of SPARK_ANGLES) {
             ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 4, y + Math.sin(a) * 4);
             ctx.lineTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9); ctx.stroke();
           }
@@ -625,14 +629,16 @@
   function nyxFrame() {
     const ms = performance.now();
     // suelta lienzos que ya no están en el documento (overlays que se cerraron)
-    if (NYX.list.some((o) => o.cv && o.cv.isConnected === false)) {
+    let detached = false;
+    for (let i = 0; i < NYX.list.length; i++) if (!NYX.list[i].cv || NYX.list[i].cv.isConnected === false) { detached = true; break; }
+    if (detached) {
       NYX.list = NYX.list.filter((o) => o.cv && o.cv.isConnected !== false);
       if (!NYX.list.length && NYX.raf) { cancelAnimationFrame(NYX.raf); NYX.raf = 0; return; }
     }
     // parpadeo esporádico (rápido: 90 ms)
     if (!NYX.blinkAt) NYX.blinkAt = ms + 2200 + Math.random() * 3000;
     if (ms > NYX.blinkAt && NYX.blinkUntil < ms) { NYX.blinkUntil = ms + 90; NYX.blinkAt = ms + 2400 + Math.random() * 3800; }
-    NYX.list.forEach((o) => nyxPaint(o, ms - o.t0, ms));
+    for (let i = 0; i < NYX.list.length; i++) { const o = NYX.list[i]; nyxPaint(o, ms - o.t0, ms); }
   }
 
   /* ---------------- pintor ----------------
@@ -747,7 +753,7 @@
 
     // ---------------- estelas de luz (cintas TRON) ----------------
     if (!eyesOnly) {
-      for (const sd of [-1, 1]) {
+      for (const sd of SIDES) {
         const ph = k * 2.2 + sd;
         ctx.save();
         ctx.strokeStyle = dead ? 'rgba(150,120,140,.25)' : 'rgba(255,34,68,.5)';
@@ -783,7 +789,7 @@
       ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
       ctx.strokeStyle = dead ? 'rgba(90,70,90,.5)' : 'rgba(216,90,160,.55)';
       ctx.lineWidth = 2;
-      for (const gx of [-44, -20, 20, 44]) {
+      for (const gx of SHOULDER_X) {
         ctx.beginPath(); ctx.moveTo(gx * 0.8, -20);
         ctx.quadraticCurveTo(gx * 1.15, 24, gx + sway * 0.4, 62);
         ctx.stroke();
@@ -804,7 +810,7 @@
       sg.addColorStop(1, '#0a0810');
       ctx.fillStyle = sg; ctx.fill();
       ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.stroke();
-      for (const sd of [-1, 1]) {                              // hombreras
+      for (const sd of SIDES) {                              // hombreras
         ctx.beginPath();
         ctx.moveTo(sd * 22, 52);
         ctx.bezierCurveTo(sd * 40, 50, sd * 50, 60, sd * 52, 76);
@@ -858,7 +864,7 @@
 
     // ---------------- cabeza ----------------
     if (!eyesOnly && p > 0.02) {
-      for (const sd of [-1, 1]) {                              // orejas élficas
+      for (const sd of SIDES) {                              // orejas élficas
         ctx.beginPath();
         ctx.moveTo(sd * 30, -4); ctx.lineTo(sd * 45, -13); ctx.lineTo(sd * 31, 8);
         ctx.closePath();
@@ -884,14 +890,14 @@
       ctx.save(); ctx.globalAlpha = Math.min(1, p);
       const EX = 14.5, EY = -8;
       ctx.strokeStyle = dead ? '#8a7a88' : '#d8699f'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-      for (const sd of [-1, 1]) {                              // cejas
+      for (const sd of SIDES) {                              // cejas
         ctx.beginPath();
         ctx.moveTo(sd * 7, EY - 12 + (E.brow < 0 ? -E.brow * 0.45 : -E.brow * 0.5));
         ctx.lineTo(sd * 22, EY - 15 + (E.brow > 0 ? -E.brow * 0.35 : E.brow * 0.15));
         ctx.stroke();
       }
       const lid = exprName === 'smug' ? 0.6 : 1;
-      for (const sd of [-1, 1]) {
+      for (const sd of SIDES) {
         const ex = sd * EX, ey = EY;
         const wide = E.eye === 'wide' ? 1.22 : 1;
         if (E.eye === 'arc' || (exprName === 'wink' && sd === 1)) {
@@ -949,7 +955,7 @@
       }
       if (E.blush > 0.02) {
         ctx.fillStyle = 'rgba(255,90,150,' + E.blush + ')';
-        for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sd * 22, 4, 6.5, 3.4, sd * 0.25, 0, 6.283); ctx.fill(); }
+        for (const sd of SIDES) { ctx.beginPath(); ctx.ellipse(sd * 22, 4, 6.5, 3.4, sd * 0.25, 0, 6.283); ctx.fill(); }
       }
       ctx.strokeStyle = 'rgba(28,15,38,.4)'; ctx.lineWidth = 1.5;   // nariz
       ctx.beginPath(); ctx.moveTo(0, 4); ctx.lineTo(1.6, 7.5); ctx.stroke();
@@ -992,7 +998,7 @@
       bg2.addColorStop(0, HAIR_C); bg2.addColorStop(1, HAIR_A);
       ctx.fillStyle = bg2; ctx.fill();
       ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.stroke();
-      for (const sd of [-1, 1]) {
+      for (const sd of SIDES) {
         ctx.beginPath();
         ctx.moveTo(sd * 30, -18);
         ctx.bezierCurveTo(sd * 38, -6, sd * 37, 16, sd * 32, 34 + sway * 0.3);
@@ -1006,7 +1012,7 @@
 
     // ---------------- cuernos de carnero segmentados ----------------
     {
-      for (const sd of [-1, 1]) {
+      for (const sd of SIDES) {
         const pts = [[sd * 28, -32]];
         const q = (a, c, b, n) => {
           for (let i = 1; i <= n; i++) {
@@ -1064,8 +1070,8 @@
       for (let f = 0; f < 5; f++) {                              // dedos
         const a2 = f === 4 ? -0.15 : -2.45 + f * 0.55;
         const ln = f === 4 ? 13 : 17 - Math.abs(f - 1.4) * 2;
-        for (const [lw, col] of [[6.6, '#000'], [4.2, GLOVE]]) {
-          ctx.lineWidth = lw; ctx.strokeStyle = col;
+        for (let wi = 0; wi < GLOVE_WIDTHS.length; wi++) {
+          ctx.lineWidth = GLOVE_WIDTHS[wi]; ctx.strokeStyle = wi ? GLOVE : '#000';
           ctx.beginPath(); ctx.moveTo(Math.cos(a2) * 6, -2 + Math.sin(a2) * 6);
           ctx.lineTo(Math.cos(a2) * ln, -2 + Math.sin(a2) * ln); ctx.stroke();
         }
@@ -1075,7 +1081,7 @@
       ctx.strokeStyle = '#000'; ctx.lineWidth = 2.2; ctx.stroke();
       ctx.save();
       ctx.fillStyle = VIO; ctx.shadowColor = VIO; ctx.shadowBlur = 5;
-      for (const kd of [[-3, -4], [1, -5], [4, -2]]) { ctx.beginPath(); ctx.arc(kd[0], kd[1], 1.4, 0, 6.283); ctx.fill(); }
+      for (const kd of HAND_SPARKS) { ctx.beginPath(); ctx.arc(kd[0], kd[1], 1.4, 0, 6.283); ctx.fill(); }
       ctx.restore();
       ctx.restore();
     }
@@ -1097,7 +1103,7 @@
         cg2.addColorStop(1, '#0b0810');
         ctx.fillStyle = cg2; ctx.fill();
         ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.stroke();
-        for (const sd of [-1, 1]) {
+        for (const sd of SIDES) {
           ctx.beginPath();
           ctx.moveTo(sd * 8, -22); ctx.lineTo(sd * 14, -42); ctx.lineTo(sd * 20, -20);
           ctx.closePath();
@@ -1133,7 +1139,7 @@
       hg.addColorStop(1, '#0b0810');
       ctx.fillStyle = hg; ctx.fill();
       ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.stroke();
-      for (const sd of [-1, 1]) {                               // orejas de gata
+      for (const sd of SIDES) {                               // orejas de gata
         ctx.beginPath();
         ctx.moveTo(sd * 8, -46); ctx.lineTo(sd * 17, -70); ctx.lineTo(sd * 24, -42);
         ctx.closePath();

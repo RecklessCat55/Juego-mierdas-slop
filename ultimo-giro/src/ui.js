@@ -14,6 +14,50 @@
 
   /* ============================ PERSISTENCIA ============================ */
   const KEY = 'ultimogiro.meta.v1', RKEY = 'ultimogiro.run.v1';
+  const DEFAULT_CONTROLS = {
+    kb: { left: 'ArrowLeft', right: 'ArrowRight', launch: 'Space', back: 'Escape', help: 'KeyH', speed: 'KeyF' },
+    pad: { left: 14, right: 15, launch: 0, back: 1, pause: 9, help: 2, speed: 3 },
+  };
+  const ASCENSION_MODS = ['goal', 'force', 'spin', 'toll'];
+  const emptyAscension = () => ({ level: 0, rules: { goal: 0, force: 0, spin: 0, toll: 0 }, pending: null, records: {}, last: null, available: false, heat: 0 });
+  function cleanRuleCounts(rules, level) {
+    if (!rules || typeof rules !== 'object' || Array.isArray(rules) || Object.keys(rules).some((k) => !ASCENSION_MODS.includes(k))) return null;
+    const clean = Object.fromEntries(ASCENSION_MODS.map((k) => [k, rules[k] === undefined ? 0 : rules[k]]));
+    if (ASCENSION_MODS.some((k) => !Number.isInteger(clean[k]) || clean[k] < 0 || clean[k] > level) || ASCENSION_MODS.reduce((sum, k) => sum + clean[k], 0) !== level) return null;
+    return clean;
+  }
+  function normalizeAscension(saved) {
+    const a = emptyAscension();
+    if (!saved || !Number.isInteger(saved.level) || saved.level < 0 || saved.level > 999) return a;
+    const rules = cleanRuleCounts(saved.rules, saved.level);
+    if (!rules) return a;
+    a.level = saved.level; a.rules = rules; a.available = saved.available === true;
+    a.heat = Number.isFinite(saved.heat) && saved.heat >= 0 && saved.heat <= 100 ? saved.heat : 0;
+    if (saved.records && typeof saved.records === 'object' && !Array.isArray(saved.records)) {
+      for (const [key, value] of Object.entries(saved.records)) {
+        const level = Number(key);
+        if (!Number.isInteger(level) || level < 1 || level > 999 || !value || typeof value !== 'object') continue;
+        a.records[level] = {
+          attempts: Number.isInteger(value.attempts) && value.attempts >= 0 ? value.attempts : 0,
+          wins: Number.isInteger(value.wins) && value.wins >= 0 ? value.wins : 0,
+          bestStage: Number.isInteger(value.bestStage) && value.bestStage >= 0 ? Math.min(value.bestStage, G.TOTAL) : 0,
+          bestHit: Number.isFinite(value.bestHit) && value.bestHit >= 0 ? value.bestHit : 0,
+          seed: Number.isInteger(value.seed) && value.seed >= 0 && value.seed <= 0xFFFFFFFF ? value.seed : null,
+          kit: G.KIT_BY_ID[value.kit] ? value.kit : null,
+        };
+      }
+    }
+    const last = saved.last;
+    if (last && G.KIT_BY_ID[last.kit] && Number.isInteger(last.seed) && last.seed >= 0 && last.seed <= 0xFFFFFFFF && Number.isFinite(last.heat) && last.heat >= 0 && last.heat <= 100) a.last = { kit: last.kit, seed: last.seed, heat: last.heat };
+    const p = saved.pending;
+    if (p && p.level === a.level + 1 && ASCENSION_MODS.includes(p.mod) && G.KIT_BY_ID[p.kit] && Number.isInteger(p.seed) && p.seed >= 0 && p.seed <= 0xFFFFFFFF && Number.isFinite(p.heat) && p.heat >= 0 && p.heat <= 100) {
+      const pendingRules = cleanRuleCounts(p.rules, p.level);
+      if (pendingRules && pendingRules[p.mod] === a.rules[p.mod] + 1 && ASCENSION_MODS.every((k) => k === p.mod || pendingRules[k] === a.rules[k])) {
+        a.pending = { level: p.level, mod: p.mod, rules: pendingRules, kit: p.kit, seed: p.seed, heat: p.heat };
+      }
+    }
+    return a;
+  }
   function sget(k) {
     try { const s = PF.storage ? PF.storage.get(k) : localStorage.getItem(k); return s ? JSON.parse(s) : null; } catch (e) { return null; }
   }
@@ -23,11 +67,22 @@
   function defMeta() {
     return { v: 1, runs: 0, wins: 0, bestStage: 0, bosses: 0, heat: 0, perfects: 0, counterWins: 0, bestHit: 0,
       achv: {}, kitsWon: {}, daily: {}, history: [], tut: {},
-      set: { music: 0.55, sfx: 0.8, shake: 1, flash: 1, crt: 1, lang: null } };
+      set: { music: 0.55, sfx: 0.8, shake: 1, flash: 1, crt: 1, lang: null, controls: { kb: Object.assign({}, DEFAULT_CONTROLS.kb), pad: Object.assign({}, DEFAULT_CONTROLS.pad) } },
+      ascension: emptyAscension() };
   }
   const META = (function () {
     const m = Object.assign(defMeta(), sget(KEY) || {});
     m.set = Object.assign(defMeta().set, m.set || {});
+    const savedControls = m.set.controls || {};
+    m.set.controls = {};
+    for (const device of ['kb', 'pad']) {
+      const defs = DEFAULT_CONTROLS[device], saved = savedControls[device] || {};
+      const candidate = Object.fromEntries(Object.keys(defs).map((k) => [k, saved[k] === undefined ? defs[k] : saved[k]]));
+      const values = Object.values(candidate), unique = new Set(values).size === values.length;
+      const valid = unique && values.every((v) => device === 'kb' ? (typeof v === 'string' && v.length > 0 && v.length <= 32) : (Number.isInteger(v) && v >= 0 && v <= 16));
+      m.set.controls[device] = valid ? candidate : Object.assign({}, defs);
+    }
+    m.ascension = normalizeAscension(m.ascension);
     for (const k of ['achv', 'kitsWon', 'daily', 'tut']) if (!m[k] || typeof m[k] !== 'object') m[k] = {};
     if (!Array.isArray(m.history)) m.history = [];
     return m;
@@ -51,18 +106,27 @@
       force: 'FUERZA', multi: 'MULTI', pieces: 'Piezas', stickers: 'Pegatinas', empty: 'hueco libre', boons: 'Botín',
       lvl: 'Nv', next: 'Próximo duelo', now: 'Este duelo', top: 'Su peonza', arena: 'Estadio', weather: 'Clima',
       counter: 'Viene preparada', readsYou: 'Ha visto que el {0} % de tu daño sale de {1}.', heat: 'Resentimiento de Nyx',
-      goal: 'Giro de su peonza', toArena: '¡A la pista!', aimHint: 'Ratón o ← →: desde dónde lanzas · Clic o Espacio: lanza en la zona dorada',
-      aimPad: 'Stick: desde dónde lanzas · A: lanza en la zona dorada', perfect: '¡LANZAMIENTO PERFECTO!', sudden: 'MUERTE SÚBITA',
+      goal: 'Giro de su peonza', contractTitle: 'CONTRATO OPCIONAL DE NYX', contractHint: 'Sin penalización: el premio se cobra al ganar.', contractSkip: 'Sin contrato', contractActive: 'CONTRATO ACTIVO', contractPaid: 'Contrato cumplido · +{0} ◈', contractMissed: 'Contrato no cumplido · sin penalización', previewLabel: 'FUERZA × MULTI', previewPower: 'PODER', previewSpin: 'GIRO', previewSpecial: 'Sin cambio directo de estadísticas · lee el efecto', toArena: '¡A la pista!', aimHint: 'Ratón o {0}/{1}: desde dónde lanzas · {2}: lanza en la zona dorada',
+      aimPad: 'Stick: desde dónde lanzas · {0}: lanza en la zona dorada', perfect: '¡LANZAMIENTO PERFECTO!', sudden: 'MUERTE SÚBITA',
       pause: 'PAUSA', resume: 'Seguir', abandon: 'Abandonar run', abandonQ: '¿Abandonar? Cuenta como derrota.', yes: 'Sí, abandonar',
       stopped: '¡PARADA!', spun: 'SIN GIRO', out: '¡FUERA!', wall: '¡MURO!', crit: 'CRÍTICO', selfout: 'TE HAN SACADO', streak: 'RACHA',
-      pay: { duelo: 'Duelo ganado', sobrante: 'Giro sobrante', ahorro: 'Ahorro (1 por cada 5 ◈)', aguante: 'Aguantaste su contramedida', aurora: 'Luz cosechada (aurora)', hucha: 'Hucha', apuesta: 'Apuesta' },
+      pay: { contract: 'Contrato de Nyx', duelo: 'Duelo ganado', sobrante: 'Giro sobrante', ahorro: 'Ahorro (1 por cada 5 ◈)', aguante: 'Aguantaste su contramedida', aurora: 'Luz cosechada (aurora)', hucha: 'Hucha', apuesta: 'Apuesta' },
       total: 'Total', go: 'Seguir', shop: 'Taller', reroll: 'Cambiar ({0} ◈)', slot: '+1 hueco ({0} ◈)', nextDuel: 'Siguiente duelo ➤',
       buy: 'Comprar', full: 'Sin hueco', replaces: 'Sustituye a: {0}', up: 'Mejorar', sell: 'Vender', loot: 'Botín de jefe', lootSub: 'Elige uno. Es para toda la run.',
       won: '¡EL BARRIO ES TUYO!', lost: 'FIN DE LA RUN', endless: 'Seguir sin fin', again: 'Otra run', menu: 'Menú',
+      ascend: 'Ascender', ascendLevel: 'Ascender · nivel {0}', ascensionTitle: 'LA ESCALERA DE NYX', ascensionLead: 'La campaña vuelve al taller. Elige una regla que Nyx mantendrá activa en cada duelo; cada ascensión la acumula.',
+      ascensionGoal: 'Vuelta de hierro', ascensionGoalD: '+4 % de giro para la peonza de Nyx por nivel.', ascensionForce: 'Golpe de Nyx', ascensionForceD: '+4 % de fuerza para Nyx por nivel.', ascensionSpin: 'Desgaste', ascensionSpinD: '−4 % de giro inicial para tu peonza por nivel (mínimo 40 %).', ascensionToll: 'Tributo', ascensionTollD: '−5 % del oro de duelos por nivel (máximo 50 %).',
+      ascensionSeed: 'Semilla reproducible', ascensionStack: 'Reglas acumuladas', ascensionStart: 'Empezar Ascensión {0}', ascensionRetry: 'Reintentar Ascensión {0}', ascensionRecords: 'Récords por nivel', ascensionEmpty: 'Aún no hay registros.', ascensionChoose: 'Elige una regla para la nueva ascensión.', ascensionLevel: 'NIVEL', ascensionAttempts: 'INTENTOS', ascensionWins: 'VICTORIAS', ascensionStage: 'MEJOR TRAMO', ascensionSeedCol: 'SEMILLA', ascensionLocked: 'La regla elegida queda fija al reintentar este nivel.', ascensionRange: 'La semilla debe estar entre 0 y 4294967295.' ,
       reached: 'Has llegado al barrio {0}, duelo {1}.', causeGiro: 'Te quedaste sin giro con su peonza al {0} %. Le faltaron {1} de daño.',
       causeTime: 'Muerte súbita: el desgaste se triplica a partir de los {0} s. Le quedaban {1} de giro.',
       perSec: 'Necesitabas {0} de daño por segundo y hiciste {1}.', bestHit: 'Mejor golpe', bestStreak: 'Mejor racha', dmg: 'Daño total',
       srcs: 'De dónde salió tu daño', src: { base: 'choques', crit: 'críticos', racha: 'racha', roce: 'roce', muro: 'muro', espinas: 'espinas', clima: 'clima' },
+      hitBreakdown: 'Ver fórmula del mejor choque', hitForce: 'FUERZA', hitMulti: 'MULTI TOTAL', hitImpact: 'IMPACTO', hitContact: 'CONTACTO', hitBody: 'PEONZA', hitWeather: 'CLIMA',
+      hintTitle: 'Pista para la siguiente run', hintCounter: 'Nyx leyó {0}. Cambia parte de tu daño o monta para aguantar esa respuesta.', hintTime: 'La muerte súbita triplica tu desgaste desde los 50 s. Busca más daño por choque o menos desgaste.', hintDamage: 'Te faltó daño: prioriza fuerza y multi, o encadena golpes; sumar sólo giro no cierra la brecha.',
+      bossPhase: { coraza: 'LA CORAZA SE ABRE', sedienta: 'LA SEDIENTA APRIETA', gemelas: 'QUEDA UNA GEMELA', ancla: 'EL ANCLA DESPIERTA', puas: 'LAS PÚAS MUERDEN MÁS', espejo: 'EL ESPEJO ACELERA' },
+      ledger: { title: 'LIBRO DE CUENTAS', in: 'ENTRADAS', out: 'SALIDAS', recent: 'Últimos movimientos', kind: { start: 'Oro inicial', opening: 'Saldo al reanudar', duelo: 'Duelo ganado', sobrante: 'Giro sobrante', aurora: 'Aurora', ahorro: 'Ahorro', aguante: 'Contramedida', contrato: 'Contrato de Nyx', cartera: 'Botín: Cartera', reroll: 'Cambio de ofertas', sticker: 'Compra de pegatina', piece: 'Compra de pieza', venta: 'Venta de pegatina', upgrade: 'Mejora de pieza', slot: 'Hueco de pegatina', ascension: 'Tributo de Nyx' } },
+      controls: { title: 'CONTROLES', keyboard: 'TECLADO', pad: 'MANDO', reset: 'Restaurar predeterminados', cancel: 'Volver', pressKey: 'Pulsa una tecla para asignarla · Esc cancela', pressPad: 'Pulsa un botón del mando para asignarlo', conflict: 'Conflicto: {0} ya usa esa entrada.', reserved: 'Esa tecla está reservada para navegación/ventana.', saved: 'Asignación guardada.', actions: { left: 'Apuntar a la izquierda', right: 'Apuntar a la derecha', launch: 'Lanzar / confirmar', back: 'Atrás / pausa', pause: 'Pausa (mando)', help: 'Ayuda', speed: 'Velocidad' }, axis: 'El stick izquierdo y cruceta arriba/abajo siguen disponibles para navegar.' },
+
       newAch: 'Logro desbloqueado', music: 'Música', sfx: 'Efectos', crt: 'Filtro CRT y aberración', who: '¿quién es?', talk: 'Que hable ▸', whoBtn: '¿Quién es Nyx?', nyxTitle: 'LA DUEÑA DEL ESTADIO', challenge: 'DESAFÍO DE NYX', herGoal: 'SU GIRO', loreGo: 'Gana y sigues girando. Pierde y tu peonza se queda en su estante.', loreLose: 'Cada peonza de su estante era de alguien que iba a ganar.', loreWin: 'La has dejado sin réplica. Por eso te mira así.', vLose: 'TE QUEDAS EN LA CALLE', vWin: 'PASA. POR AHORA.', punish: 'CASTIGO', fallen: 'CAÍDA', prepared: 'VIENE PREPARADA', whisper: 'ella ya sabe cómo juegas', shake: 'Sacudida de pantalla', flash: 'Destellos', lang: 'Idioma',
       fullscreen: 'Pantalla completa', on: 'Sí', off: 'No', reset: 'Borrar progreso', resetQ: '¿Seguro? Se borra todo.', seedQ: 'Escribe una semilla (número):',
       play: 'Jugar', dailyDone: 'Hoy ya lo jugaste: barrio {0}.', dailyKit: 'Hoy toca {0}. Misma semilla para todo el mundo.',
@@ -77,18 +141,27 @@
       force: 'FORCE', multi: 'MULTI', pieces: 'Pieces', stickers: 'Stickers', empty: 'empty slot', boons: 'Loot',
       lvl: 'Lv', next: 'Next duel', now: 'This duel', top: 'Her top', arena: 'Stadium', weather: 'Weather',
       counter: 'She came prepared', readsYou: 'She noticed {0}% of your damage comes from {1}.', heat: "Nyx's resentment",
-      goal: "Her top's Spin", toArena: 'Get in there!', aimHint: 'Mouse or ← →: where you launch from · Click or Space: launch in the gold zone',
-      aimPad: 'Stick: where you launch from · A: launch in the gold zone', perfect: 'PERFECT LAUNCH!', sudden: 'SUDDEN DEATH',
+      goal: "Her top's Spin", contractTitle: "NYX'S OPTIONAL CONTRACT", contractHint: 'No penalty for missing it. Reward pays on a win.', contractSkip: 'No contract', contractActive: 'ACTIVE CONTRACT', contractPaid: 'Contract cleared · +{0} ◈', contractMissed: 'Contract missed · no penalty', previewLabel: 'FORCE × MULTI', previewPower: 'POWER', previewSpin: 'SPIN', previewSpecial: 'No direct stat change · read the effect', toArena: 'Get in there!', aimHint: 'Mouse or {0}/{1}: where you launch from · {2}: launch in the gold zone',
+      aimPad: 'Stick: where you launch from · {0}: launch in the gold zone', perfect: 'PERFECT LAUNCH!', sudden: 'SUDDEN DEATH',
       pause: 'PAUSED', resume: 'Resume', abandon: 'Abandon run', abandonQ: 'Abandon? It counts as a loss.', yes: 'Yes, abandon',
       stopped: 'DEAD STOP!', spun: 'SPUN DRY', out: 'YEETED!', wall: 'EAT WALL!', crit: 'CRIT', selfout: 'CHUCKED OUT', streak: 'STREAK',
-      pay: { duelo: 'Duel won', sobrante: 'Spin left over', ahorro: 'Savings (1 per 5 ◈)', aguante: 'Survived her counter', aurora: 'Harvested light (aurora)', hucha: 'Piggy bank', apuesta: 'Wager' },
+      pay: { contract: "Nyx's contract", duelo: 'Duel won', sobrante: 'Spin left over', ahorro: 'Savings (1 per 5 ◈)', aguante: 'Survived her counter', aurora: 'Harvested light (aurora)', hucha: 'Piggy bank', apuesta: 'Wager' },
       total: 'Total', go: 'Continue', shop: 'Workshop', reroll: 'Reroll ({0} ◈)', slot: '+1 slot ({0} ◈)', nextDuel: 'Next duel ➤',
       buy: 'Buy', full: 'No slot', replaces: 'Replaces: {0}', up: 'Upgrade', sell: 'Sell', loot: 'Boss loot', lootSub: 'Pick one. It lasts the whole run.',
       won: 'THE BLOCK IS YOURS!', lost: 'YOU GOT BINNED', endless: 'Keep going (endless)', again: 'New run', menu: 'Menu',
+      ascend: 'Ascend', ascendLevel: 'Ascend · level {0}', ascensionTitle: "NYX'S LADDER", ascensionLead: 'The campaign resets to the workshop. Choose one rule Nyx keeps active in every duel; each ascent stacks another.',
+      ascensionGoal: 'Iron spin', ascensionGoalD: '+4% Spin for Nyx’s top per level.', ascensionForce: 'Nyx hits harder', ascensionForceD: '+4% force for Nyx per level.', ascensionSpin: 'Worn launch', ascensionSpinD: '−4% starting Spin for your top per level (40% floor).', ascensionToll: 'Nyx’s tithe', ascensionTollD: '−5% duel Gold per level (50% cap).',
+      ascensionSeed: 'Replayable seed', ascensionStack: 'Accumulated rules', ascensionStart: 'Start Ascension {0}', ascensionRetry: 'Retry Ascension {0}', ascensionRecords: 'Records by level', ascensionEmpty: 'No records yet.', ascensionChoose: 'Choose one rule for the new ascent.', ascensionLevel: 'LEVEL', ascensionAttempts: 'ATTEMPTS', ascensionWins: 'WINS', ascensionStage: 'BEST STAGE', ascensionSeedCol: 'SEED', ascensionLocked: 'Your chosen rule stays locked when retrying this level.', ascensionRange: 'Seed must be between 0 and 4294967295.', 
       reached: 'You reached district {0}, duel {1}.', causeGiro: 'You ran out of spin with her top at {0}%. You were {1} damage short.',
       causeTime: 'Sudden death: wear triples after {0}s. She had {1} Spin left.',
       perSec: 'You needed {0} damage per second and dealt {1}.', bestHit: 'Best hit', bestStreak: 'Best streak', dmg: 'Total damage',
       srcs: 'Where your damage came from', src: { base: 'clashes', crit: 'crits', racha: 'streak', roce: 'grinding', muro: 'wall', espinas: 'thorns', clima: 'weather' },
+      hitBreakdown: 'Show best-hit formula', hitForce: 'FORCE', hitMulti: 'TOTAL MULTI', hitImpact: 'IMPACT', hitContact: 'CONTACT', hitBody: 'TOP', hitWeather: 'WEATHER',
+      hintTitle: 'A tip for your next run', hintCounter: 'Nyx read {0}. Shift some of your damage or build to withstand her answer.', hintTime: 'Sudden death triples your wear after 50s. Aim for more damage per clash or lower wear.', hintDamage: 'You came up short on damage: raise Force/Multi or chain hits; extra Spin alone will not close the gap.',
+      bossPhase: { coraza: 'THE SHELL CRACKS', sedienta: 'THE THIRSTY TOP TIGHTENS', gemelas: 'ONLY ONE TWIN LEFT', ancla: 'THE ANCHOR WAKES', puas: 'THE SPIKES BITE HARDER', espejo: 'THE MIRROR SPEEDS UP' },
+      ledger: { title: 'RUN LEDGER', in: 'INCOME', out: 'OUTGOING', recent: 'Recent transactions', kind: { start: 'Starting Gold', opening: 'Balance on resume', duelo: 'Duel won', sobrante: 'Spin left', aurora: 'Aurora', ahorro: 'Savings', aguante: 'Counter survived', contrato: "Nyx's contract", cartera: 'Loot: Wallet', reroll: 'Offer reroll', sticker: 'Sticker purchase', piece: 'Part purchase', venta: 'Sticker sale', upgrade: 'Part upgrade', slot: 'Sticker slot', ascension: "Nyx's tithe" } },
+      controls: { title: 'CONTROLS', keyboard: 'KEYBOARD', pad: 'CONTROLLER', reset: 'Restore defaults', cancel: 'Back', pressKey: 'Press a key to bind · Esc cancels', pressPad: 'Press a controller button to bind', conflict: 'Conflict: {0} already uses that input.', reserved: 'That key is reserved for navigation/window controls.', saved: 'Binding saved.', actions: { left: 'Aim left', right: 'Aim right', launch: 'Launch / confirm', back: 'Back / pause', pause: 'Pause (pad)', help: 'Help', speed: 'Speed' }, axis: 'Left stick and D-pad up/down remain available for navigation.' },
+
       newAch: 'Achievement unlocked', music: 'Music', sfx: 'Sound effects', crt: 'CRT filter and aberration', who: 'who is she?', talk: 'Make her talk ▸', whoBtn: 'Who is Nyx?', nyxTitle: 'THE STADIUM IS HERS', challenge: "NYX'S DARE", herGoal: 'HER SPIN', loreGo: 'Win and you keep spinning. Lose and your top rots on her shelf.', loreLose: 'Every top on her shelf belonged to some mug who was sure he had it.', loreWin: "You shut her up. That's why she's staring at you like that.", vLose: 'KERB. NOW. GET OUT.', vWin: 'FINE. PISS OFF THROUGH.', punish: 'BINNED', fallen: 'DOWN', prepared: 'SHE CAME TOOLED UP', whisper: "she already knows how you'll choke", shake: 'Screen shake', flash: 'Flashes', lang: 'Language',
       fullscreen: 'Fullscreen', on: 'On', off: 'Off', reset: 'Erase progress', resetQ: 'Sure? Everything is erased.', seedQ: 'Type a seed (number):',
       play: 'Play', dailyDone: 'Already played today: district {0}.', dailyKit: "Today's top is {0}. Same seed for everyone.",
@@ -113,7 +186,7 @@
       'Entre duelos, en el <b>taller</b>: compra <b>pegatinas</b> (pasivas), cambia <b>piezas</b> y <b>mejora</b> sus huecos. Al vencer a un jefe eliges <b>botín</b>.',
       '<b>Nyx te lee</b>: si gran parte de tu daño sale de una sola cosa, en el siguiente duelo viene preparada contra eso. Varía, o aguántalo y cobra más.',
       '7 barrios × 3 duelos. El tercero de cada barrio es un <b>jefe</b>. Al final espera <b>La Negra</b>.',
-      'Teclas: <b>Espacio</b> lanzar/pausa · <b>← →</b> apuntar · <b>F</b> velocidad · <b>Esc</b> pausa/volver · <b>H</b> ayuda · <b>Intro</b> botón principal. Mando compatible.',
+      'Controles de teclado y mando reasignables desde <b>Ajustes</b>. <b>Intro</b> también activa el botón principal. Mando compatible.',
     ],
     en: [
       "You <b>don't control the top</b>: you build it in the workshop, choose <b>where you launch from</b> and <b>how hard</b>, and the duel plays out on its own.",
@@ -124,7 +197,7 @@
       'Between duels, in the <b>workshop</b>: buy <b>stickers</b> (passives), swap <b>pieces</b> and <b>upgrade</b> their slots. Beat a boss to pick <b>loot</b>.',
       '<b>Nyx reads you</b>: if most of your damage comes from one thing, she comes prepared against it next duel. Mix it up, or endure it and earn more.',
       '7 districts × 3 duels. The third of each is a <b>boss</b>. <b>The Black One</b> waits at the end.',
-      'Keys: <b>Space</b> launch/pause · <b>← →</b> aim · <b>F</b> speed · <b>Esc</b> pause/back · <b>H</b> help · <b>Enter</b> main button. Controller supported.',
+      'Keyboard and controller controls can be rebound in <b>Settings</b>. <b>Enter</b> also activates the main button. Controller supported.',
     ],
   };
 
@@ -136,9 +209,17 @@
   addEventListener('resize', fit); fit();
 
   /* ============================ AUDIO ============================ */
-  const AU = { c: null };
+  const AU = { c: null, resumePending: false, resumeAt: 0 };
   function auInit() {
-    if (AU.c) { if (AU.c.state === 'suspended') AU.c.resume(); return; }
+    if (AU.c) {
+      const now = performance.now();
+      if (AU.c.state === 'suspended' && !AU.resumePending && now >= AU.resumeAt) {
+        AU.resumePending = true; AU.resumeAt = now + 1000;
+        try { const p = AU.c.resume(); if (p && p.then) p.then(() => { AU.resumePending = false; }, () => { AU.resumePending = false; }); else AU.resumePending = false; }
+        catch (e) { AU.resumePending = false; }
+      }
+      return;
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = AU.c = new AC();
@@ -349,10 +430,16 @@
   /* ======================= AURA · FONDO EN REMOLINO =======================
      Pintura líquida a baja resolución (160×90) que se escala con suavizado:
      barata y con ese aire de óleo en movimiento. La paleta sigue al momento del juego. */
-  const BG = { cv: $('#bg'), w: 160, h: 90, t: 0, img: null, half: 0, pal: null };
+  const BG = { cv: $('#bg'), w: 160, h: 90, t: 0, img: null, half: 0, pal: null, geom: null };
   BG.cv.width = BG.w; BG.cv.height = BG.h;
   BG.ctx = BG.cv.getContext('2d');
   BG.img = BG.ctx.createImageData(BG.w, BG.h);
+  // Geometría invariable del shader: no recalcular sqrt/atan2 para cada píxel y frame.
+  BG.geom = new Float64Array(BG.w * BG.h * 3);
+  { let p = 0; for (let y = 0; y < BG.h; y++) for (let x = 0; x < BG.w; x++) {
+    const v = (y - BG.h / 2) / BG.h, u = (x - BG.w / 2) / BG.h, r = Math.sqrt(u * u + v * v);
+    BG.geom[p++] = Math.atan2(v, u); BG.geom[p++] = r; BG.geom[p++] = clamp(1.25 - r * 1.35, 0.15, 1);
+  } }
   const PALS = {
     menu: [[16, 4, 30], [120, 14, 70], [58, 18, 120]],
     shop: [[8, 10, 26], [36, 22, 92], [10, 70, 90]],
@@ -367,24 +454,20 @@
     const tg = PALS[MUS.mood] || PALS.menu, k = Math.min(1, dt * 1.5);
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) BG.pal[i][j] += (tg[i][j] - BG.pal[i][j]) * k;
     if ((BG.half = (BG.half + 1) % 2)) return;          // 30 fps de fondo sobran
-    const d = BG.img.data, W = BG.w, H = BG.h, T = BG.t, P = BG.pal;
+    const d = BG.img.data, T = BG.t, P = BG.pal, geom = BG.geom;
     const sw = 2.6 + Math.sin(T * 0.13) * 0.8;
-    let o = 0;
-    for (let y = 0; y < H; y++) {
-      const v = (y - H / 2) / H;
-      for (let x = 0; x < W; x++) {
-        const u = (x - W / 2) / H, r = Math.sqrt(u * u + v * v);
-        const a = Math.atan2(v, u) + r * sw - T * 0.22;
-        const px = r * Math.cos(a), py = r * Math.sin(a);
-        const f = (Math.sin(px * 7.5 + T * 0.35) + Math.sin(py * 6.2 - T * 0.27) + Math.sin((px + py) * 4 + T * 0.5)) / 3;
-        const b = 0.5 + 0.5 * Math.sin(f * 4.2 + r * 3.0);   // bandas de pintura
-        const c = clamp(f * 0.5 + 0.5, 0, 1);
-        const vig = clamp(1.25 - r * 1.35, 0.15, 1);
-        d[o] = (P[0][0] + (P[1][0] - P[0][0]) * b + (P[2][0] - P[0][0]) * c * 0.6) * vig;
-        d[o + 1] = (P[0][1] + (P[1][1] - P[0][1]) * b + (P[2][1] - P[0][1]) * c * 0.6) * vig;
-        d[o + 2] = (P[0][2] + (P[1][2] - P[0][2]) * b + (P[2][2] - P[0][2]) * c * 0.6) * vig;
-        d[o + 3] = 255; o += 4;
-      }
+    let o = 0, g = 0;
+    for (let i = 0, n = BG.w * BG.h; i < n; i++) {
+      const base = geom[g++], r = geom[g++], vig = geom[g++];
+      const a = base + r * sw - T * 0.22;
+      const px = r * Math.cos(a), py = r * Math.sin(a);
+      const f = (Math.sin(px * 7.5 + T * 0.35) + Math.sin(py * 6.2 - T * 0.27) + Math.sin((px + py) * 4 + T * 0.5)) / 3;
+      const b = 0.5 + 0.5 * Math.sin(f * 4.2 + r * 3.0);   // bandas de pintura
+      const c = clamp(f * 0.5 + 0.5, 0, 1);
+      d[o] = (P[0][0] + (P[1][0] - P[0][0]) * b + (P[2][0] - P[0][0]) * c * 0.6) * vig;
+      d[o + 1] = (P[0][1] + (P[1][1] - P[0][1]) * b + (P[2][1] - P[0][1]) * c * 0.6) * vig;
+      d[o + 2] = (P[0][2] + (P[1][2] - P[0][2]) * b + (P[2][2] - P[0][2]) * c * 0.6) * vig;
+      d[o + 3] = 255; o += 4;
     }
     BG.ctx.putImageData(BG.img, 0, 0);
   }
@@ -415,10 +498,10 @@
     CRT.pat = CRT.ctx.createPattern(gr, 'repeat');
   })();
   function drawCrt(now) {
+    if (!META.set.crt) return; // .nofx oculta el canvas; no limpiar un lienzo HD cada frame
     const c = CRT.ctx;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, 1280, 720);
-    if (!META.set.crt) return;
     c.save(); c.globalCompositeOperation = 'screen';
     c.globalAlpha = 0.07 + Math.min(0.2, FX.flash * 0.5) + (MUS.mood === 'boss' || MUS.mood === 'sudden' ? 0.05 : 0);
     c.translate(640, 360); c.rotate(now * 0.0001); c.drawImage(CRT.psy, -800, -800, 1600, 1600);
@@ -454,7 +537,7 @@
     if (EYES.blink > 0) EYES.blink -= dt;
     const open = EYES.blink > 0 ? Math.abs(EYES.blink - 0.08) / 0.08 : 1;
     const pulse = 0.55 + 0.25 * Math.sin(idleT * 1.7);
-    for (const ex of [535, 745]) {
+    for (const ex of EYE_X) {
       const cy = 118, rx = 70, ry = 26 * open;
       ctx.save();
       ctx.globalAlpha = 0.20 * pulse + 0.06;
@@ -497,30 +580,44 @@
   }
 
   /* ============================ RENDER ============================ */
-  function bodyColors(b) {
-    if (b.team === 0) return b.main ? ['#5ee7ff', '#ffffff', '#0b3a52'] : ['#a5f3fc', '#e0fdff', '#0b3a52'];
-    return [b.color || '#c084fc', '#1a0f2c', '#ffffff'];
+  const EYE_X = [535, 745];
+  const IDLE_TOPS = [[0, '#5ee7ff', '#0b3a52'], [Math.PI, '#ff2e88', '#1a0f2c']];
+  const AURORA_STROKES = ['rgba(103,232,249,.22)', 'rgba(57,255,136,.18)', 'rgba(192,132,252,.18)'];
+  const WX_TINT = {
+    lluvia: '#0f1a33', nieve: '#12223a', ventisca: '#1a243a', granizo: '#16233a', calor: '#2c100f', asfalto: '#3a0c08',
+    tormenta: '#140a26', supercelula: '#0e0a30', niebla: '#1b1a2a', tornado: '#0a2226', vendaval: '#08222a', acida: '#16240a',
+    aurora: '#0a1f2a', marea: '#0a1c30', mareanegra: '#040c14', eclipse: '#0a0418', ceniza: '#1c1c20', calma: '#1a1a26',
+  };
+  const WALL_SEGMENTS = new WeakMap();
+  function wallSegments(A) {
+    let entry = WALL_SEGMENTS.get(A);
+    if (entry) return entry;
+    let pts = null, segs = [[0, TAU]];
+    if (A.gaps.length) {
+      pts = A.gaps.map((q) => { const s0 = (((q.a - q.w / 2) % TAU) + TAU) % TAU; return [s0, s0 + q.w]; }).sort((a, b) => a[0] - b[0]);
+      segs = [];
+      for (let i = 0; i < pts.length; i++) segs.push([pts[i][1], i + 1 < pts.length ? pts[i + 1][0] : pts[0][0] + TAU]);
+    }
+    entry = { pts, segs };
+    WALL_SEGMENTS.set(A, entry);
+    return entry;
   }
   function drawArena(A, W) {
     const R = A.R * VIEW.sc, cx = VIEW.cx, cy = VIEW.cy;
     // suelo
     const g = ctx.createRadialGradient(cx, cy - R * 0.2, R * 0.1, cx, cy, R);
-    const tint = { lluvia: '#0f1a33', nieve: '#12223a', ventisca: '#1a243a', granizo: '#16233a', calor: '#2c100f', asfalto: '#3a0c08', tormenta: '#140a26', supercelula: '#0e0a30', niebla: '#1b1a2a', tornado: '#0a2226', vendaval: '#08222a', acida: '#16240a', aurora: '#0a1f2a', marea: '#0a1c30', mareanegra: '#040c14', eclipse: '#0a0418', ceniza: '#1c1c20', calma: '#1a1a26' }[W.id] || '#170c2a';
+    const tint = WX_TINT[W.id] || '#170c2a';
     g.addColorStop(0, 'rgba(46,30,80,.92)'); g.addColorStop(0.7, tint + 'e6'); g.addColorStop(1, 'rgba(4,2,10,.97)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 2;
     for (let i = 1; i <= 4; i++) { ctx.beginPath(); ctx.arc(cx, cy, R * i / 5, 0, TAU); ctx.stroke(); }
     ctx.fillStyle = 'rgba(255,79,163,.18)'; ctx.beginPath(); ctx.arc(cx, cy, 10, 0, TAU); ctx.fill();
-    // muro con huecos
+    // Los huecos no cambian durante el duelo: precalcular arcos y segmentos una vez por arena.
     ctx.lineWidth = 14 * VIEW.sc; ctx.lineCap = 'butt';
-    let segs = [[0, TAU]];
-    if (A.gaps.length) {
-      // cada hueco como [inicio, fin] con inicio en [0, 2π) y fin > inicio (puede pasar de 2π)
-      const pts = A.gaps.map((q) => { const s0 = (((q.a - q.w / 2) % TAU) + TAU) % TAU; return [s0, s0 + q.w]; }).sort((a, b) => a[0] - b[0]);
-      segs = [];
-      for (let i = 0; i < pts.length; i++) segs.push([pts[i][1], i + 1 < pts.length ? pts[i + 1][0] : pts[0][0] + TAU]);
+    const wall = wallSegments(A), segs = wall.segs;
+    if (wall.pts) {
       ctx.strokeStyle = '#ff2e88'; ctx.setLineDash([6, 6]); ctx.lineWidth = 4;
-      for (const p of pts) { ctx.beginPath(); ctx.arc(cx, cy, R + 4, p[0], p[1]); ctx.stroke(); }
+      for (const p of wall.pts) { ctx.beginPath(); ctx.arc(cx, cy, R + 4, p[0], p[1]); ctx.stroke(); }
       ctx.setLineDash([]); ctx.lineWidth = 14 * VIEW.sc;
     }
     for (const s of segs) {
@@ -532,7 +629,9 @@
   }
   function drawTop(d, b) {
     const x = sx(b.x), y = sy(b.y), r = b.R * VIEW.sc, sf = clamp(b.giro / b.giroMax, 0, 1);
-    const [c1, c2, c3] = bodyColors(b);
+    const c1 = b.team === 0 ? (b.main ? '#5ee7ff' : '#a5f3fc') : (b.color || '#c084fc');
+    const c2 = b.team === 0 ? '#ffffff' : '#1a0f2c';
+    const c3 = b.team === 0 ? '#0b3a52' : '#ffffff';
     // estela
     let tr = FX.trails.get(b);
     if (!tr) { tr = []; FX.trails.set(b, tr); }
@@ -626,7 +725,7 @@
       ctx.fillStyle = '#04000a'; ctx.beginPath(); ctx.arc(900, 118, 22, 0, TAU); ctx.fill(); ctx.restore();
     } else if (v.k === 'aurora') {
       for (let i = 0; i < 3; i++) {
-        ctx.strokeStyle = ['rgba(103,232,249,.22)', 'rgba(57,255,136,.18)', 'rgba(192,132,252,.18)'][i]; ctx.lineWidth = 26; ctx.beginPath();
+        ctx.strokeStyle = AURORA_STROKES[i]; ctx.lineWidth = 26; ctx.beginPath();
         for (let xx = 300; xx <= 980; xx += 20) { const yy = 110 + i * 34 + Math.sin(xx * 0.012 + T * 0.6 + i) * 26; if (xx === 300) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy); }
         ctx.stroke();
       }
@@ -660,7 +759,8 @@
   }
   function drawHud(d) {
     const P = d.P;
-    const nyxGiro = d.bodies.filter((b) => b.team === 1 && b.main).reduce((a, b) => a + Math.max(0, b.giro), 0);
+    let nyxGiro = 0;
+    for (const b of d.bodies) if (b.team === 1 && b.main) nyxGiro += Math.max(0, b.giro);
     const pf = clamp(P.giro / P.giroMax, 0, 1), nf = clamp(nyxGiro / d.goal, 0, 1);
     txt(t('you'), 318, 22, 14, '#5ee7ff', 'left');
     txt(fmt(Math.max(0, P.giro)), 318, 50, 26, '#fff', 'left');
@@ -701,7 +801,9 @@
     ctx.fillStyle = '#ffd166'; ctx.fillRect(bx + bw * CFG.perfect[0], by, bw * (CFG.perfect[1] - CFG.perfect[0]), bh);
     ctx.fillStyle = '#fff'; ctx.fillRect(bx + bw * p - 3, by - 7, 6, bh + 14);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(bx + bw * p - 3, by - 7, 6, bh + 14);
-    txt(UI.pad ? t('aimPad') : t('aimHint'), 640, 650, 13, '#cfd4ee', 'center');
+    const kb = META.set.controls.kb, pad = META.set.controls.pad;
+    const hint = UI.pad ? t('aimPad', controlLabel('pad', pad.launch)) : t('aimHint', controlLabel('kb', kb.left), controlLabel('kb', kb.right), controlLabel('kb', kb.launch));
+    txt(hint, 640, 650, 13, '#cfd4ee', 'center');
   }
   const power01 = () => 0.5 - 0.5 * Math.cos(UI.pwT * TAU / 1.5);
 
@@ -765,8 +867,7 @@
     if (UI.phase === 'title') drawEyes(dt);
     ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 2;
     for (let i = 1; i < 7; i++) { ctx.beginPath(); ctx.ellipse(640, 470, i * 90, i * 34, 0, 0, TAU); ctx.stroke(); }
-    const tops = [[0, '#5ee7ff', '#0b3a52'], [Math.PI, '#ff2e88', '#1a0f2c']];
-    for (const [ph, c1, c3] of tops) {
+    for (const [ph, c1, c3] of IDLE_TOPS) {
       const a = idleT * 0.8 + ph, x = 640 + Math.cos(a) * 300, y = 470 + Math.sin(a) * 110, r = 34 + Math.sin(a) * 8;
       ctx.save(); ctx.translate(x, y); ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(4, 8, r, r * 0.4, 0, 0, TAU); ctx.fill();
       ctx.scale(1, 0.55); ctx.rotate(idleT * 12 * (ph ? -1 : 1));
@@ -828,6 +929,7 @@
         case 'coin': floatTxt(x, y - 30, '+1 ◈', '#ffc400', 22, -80); part(x, y, 14, '#67e8f9', 260, 0.6, 3); SFX.coin(); break;
         case 'gust': shake(8); banner(LI ? 'THE WIND TURNS' : 'CAMBIA EL VIENTO', '#22d3ee'); SFX.wall(900); break;
         case 'angry': banner(LI ? 'SHE IS ANGRY' : 'SE HA ENFADADO', '#ff2e88'); nyxSay(NYXL.angry[0]); SFX.angry(); shake(18); flash(0.4, '#ff2e63'); CRT.ab = 12; FX.glitch = 0.6; break;
+        case 'bossPhase': { const phase = G.BOSS_PHASES[e.id]; if (phase) { const cue = phase.label[LI], live = $('#phaseAnnounce'); banner(cue, '#ffd166'); if (live) { live.textContent = ''; setTimeout(() => { live.textContent = cue; }, 30); } shake(11); flash(0.22, '#ffd166'); } break; }
         case 'dash': part(x, y, 6, '#5ee7ff', 140, 0.3, 2); break;
         case 'end': break;
       }
@@ -912,6 +1014,10 @@
       h += '<div class="box counter"><b>⚠ ' + t('counter') + ': ' + esc(N(c)) + '</b><p>' + esc(t('readsYou', Math.round(info.share * 100), c.label[LI])) + ' ' + esc(c.d[LI]) + '</p></div>';
     }
     h += '<div class="box"><b>' + t('goal') + ': <span class="num">' + fmt(info.goal) + '</span></b></div>';
+    if (RUN.contract && RUN.contract.stage === RUN.stage) {
+      const offer = G.CONTRACTS.find((x) => x.id === RUN.contract.id);
+      if (offer) h += '<div class="box contract-live"><b>◈ ' + t('contractActive') + '</b><p>' + esc(offer.title[LI]) + ' · ' + esc(offer.desc[LI]) + '</p><strong>+' + RUN.contract.reward + ' ◈</strong></div>';
+    }
     h += '<h3>' + t('heat') + '</h3><div class="heat"><i style="width:' + RUN.heat + '%;background:' + tier.c + '"></i></div>' +
       '<div style="font-size:12px;color:' + tier.c + '">' + esc(tier.name[LI]) + ' · ' + Math.round(RUN.heat) + '/100</div>';
     R.innerHTML = h;
@@ -937,15 +1043,17 @@
 
   function showTitle() {
     UI.phase = 'title'; D = null; RUN = null; renderPanels(); musMood('menu');
-    const saved = sget(RKEY);
+    const savedCandidate = sget(RKEY);
+    const saved = G.isResumableSave(savedCandidate) ? savedCandidate : null;
     const dI = G.dailyInfo();
     let h = '<h1><small>' + t('tag') + '</small>ÚLTIMO<br>GIRO</h1><div class="whisper">' + t('whisper') + '</div><div class="herotop" style="width:586px"><span class="tag">v' + CFG.version + '</span><span class="herohead">▚ ' + t('challenge') + '</span><span class="tag alt">' + esc(G.nyxTier(META.heat).name[LI]).toUpperCase() + '</span></div><div class="menu">';
     if (saved && saved.run && !saved.run.over) h += '<button class="go" id="mCont" style="grid-column:1/4">' + t('cont') + ' · ' + t('district') + ' ' + (Math.floor(saved.run.stage / 3) + 1) + '</button>';
     h += '<button class="' + (saved ? '' : 'go') + '" id="mNew">' + t('newRun') + '</button>' +
       '<button id="mDaily">' + t('daily') + '</button><button id="mSeed">' + t('seed') + '</button>' +
       '<button class="alt" id="mAch">' + t('achv') + ' ' + Object.keys(META.achv).length + '/' + G.ACHIEVEMENTS.length + '</button>' +
-      '<button class="alt" id="mHelp">' + t('help') + '</button><button class="alt" id="mSet">' + t('settings') + '</button>' +
-      '<button class="alt" id="mWho" style="grid-column:' + (PF.quit ? '1/2' : '2/3') + '">' + t('whoBtn') + '</button>';
+      '<button class="alt" id="mHelp">' + t('help') + '</button><button class="alt" id="mSet">' + t('settings') + '</button>';
+    if (META.ascension.available || META.ascension.level > 0 || META.ascension.pending) h += '<button class="alt" id="mAsc" style="grid-column:1/4">' + (META.ascension.pending ? t('ascensionRetry', META.ascension.pending.level) : t('ascendLevel', META.ascension.level + 1)) + '</button>';
+    h += '<button class="alt" id="mWho" style="grid-column:' + (PF.quit ? '1/2' : '2/3') + '">' + t('whoBtn') + '</button>';
     if (PF.quit) h += '<button class="alt" id="mQuit" style="grid-column:3/4">' + t('quit') + '</button>';
     h += '</div><div class="hist">' + t('record', Math.min(7, Math.floor(META.bestStage / 3) + 1), META.runs, META.wins) +
       '<br><span style="color:' + G.nyxTier(META.heat).c + '">' + t('heat') + ': ' + G.nyxTier(META.heat).name[LI] + '</span></div>' +
@@ -962,6 +1070,7 @@
     on('#mAch', () => showAch(showTitle));
     on('#mHelp', () => showHelp(showTitle));
     on('#mSet', () => showSettings(showTitle));
+    on('#mAsc', () => { if (META.ascension.pending) retryAscension(); else showAscend(showTitle, META.ascension.last); });
     on('#mWho', () => showNyxWho(showTitle));
     on('#mQuit', () => PF.quit());
   }
@@ -987,9 +1096,10 @@
   }
   function startRun(kit, opts) {
     auInit();
-    RUN = G.createRun({ kit, seed: opts.seed, heat: META.heat });
+    RUN = G.createRun({ kit, seed: opts.seed, heat: opts.heat === undefined ? META.heat : opts.heat, mode: opts.mode, ascension: opts.ascension });
     RUN.daily = opts.daily || null;
-    META.runs++; saveMeta();
+    if (RUN.mode !== 'ascension') META.runs++;
+    saveMeta();
     UI.mood = 'smug';
     if (!META.tut.help) { META.tut.help = 1; saveMeta(); showHelp(() => showPre()); renderPanels(); return; }
     showPre();
@@ -1003,6 +1113,7 @@
     UI.phase = 'pre'; D = null; closeOv();
     const info = RUN.next;
     musMood(info.boss ? 'boss' : 'shop');
+    const ascTooltip = RUN.mode === 'ascension' ? ascensionRuleText(RUN.ascension.rules) : '';
     const c = info.counter ? G.NYX_BY_HABIT[info.counter] : null;
     const wl = info.wx !== 'despejado' || Math.random() < 0.25 ? nyxWxLine(info.wx) : null;
     if (c) nyxSay(NYXL.counter[c.habit]);
@@ -1015,18 +1126,30 @@
     saveRun('pre');
     const top = G.BOSS_BY_ID[info.top] || G.NYXTOP_BY_ID[info.top];
     const tag = info.final ? t('final') : info.boss ? t('boss') : t('duel') + ' ' + (info.idx + 1) + '/3';
+    if (RUN.contract && RUN.contract.stage !== RUN.stage) RUN.contract = null;
+    const offers = G.contractOffers(RUN);
+    const contractBoard = '<div class="contract-board"><div class="contract-heading"><b>' + t('contractTitle') + '</b><small>' + t('contractHint') + '</small></div><div class="contract-grid">' +
+      offers.map((o) => '<button type="button" class="contract-option' + (RUN.contract && RUN.contract.id === o.id ? ' picked' : '') + '" data-contract="' + o.id + '" data-reward="' + o.reward + '"><b>' + esc(o.title[LI]) + '</b><small>' + esc(o.desc[LI]) + '</small><em>+' + o.reward + ' ◈</em></button>').join('') +
+      '</div><button type="button" class="contract-skip' + (!RUN.contract ? ' picked' : '') + '" data-contract="none">' + t('contractSkip') + '</button></div>';
     ov('<div class="hero' + (info.boss ? ' punish' : '') + '"><div class="heroglow"></div>' +
-      '<div class="herotop"><span class="tag">' + t('district').toUpperCase() + ' ' + info.barrio + '</span><span class="herohead">▚ ' + t('challenge') + '</span><span class="tag alt">' + esc(c ? t('prepared') : tag) + '</span></div>' +
+      '<div class="herotop"><span class="tag"' + (ascTooltip ? ' data-tt="' + esc(t('ascensionStack')) + '" data-td="' + esc(ascTooltip) + '"' : '') + '>' + (RUN.mode === 'ascension' ? t('ascendLevel', RUN.ascension.level) + ' · ' : '') + t('district').toUpperCase() + ' ' + info.barrio + '</span><span class="herohead">▚ ' + t('challenge') + '</span><span class="tag alt">' + esc(c ? t('prepared') : tag) + '</span></div>' +
       '<div class="herobody"><canvas id="nyxHero" class="nyxcv" aria-hidden="true"></canvas><div class="heropanel">' +
       '<div class="bub big">' + esc(UI.say) + '</div>' +
       '<div class="nyxname big">NYX <span>· ' + t('nyxTitle') + '</span></div>' +
       '<div class="rule" style="border-color:' + top.c + '"><b style="color:' + top.c + '">' + esc(N(top)) + '</b> · ' + esc(N(G.ARENA_BY_ID[info.arena])) + ' · ' + esc(N(G.WEATHER_BY_ID[info.wx])) + '<br>' + esc(top.d[LI]) + '</div>' +
       (c ? '<div class="rule"><b>⚠ ' + esc(N(c)) + '</b><br>' + esc(c.d[LI]) + '</div>' : '') +
-      '<div class="goalchip"><span>' + t('herGoal') + '</span><b class="num">' + fmt(info.goal) + '</b></div><br>' +
+      '<div class="goalchip"><span>' + t('herGoal') + '</span><b class="num">' + fmt(info.goal) + '</b></div>' +
       '<button class="go" id="pGo">' + t('toArena') + '</button>' +
       '<div class="meta2">' + t('loreGo') + ' <button class="who" id="bWho">' + t('who') + '</button></div>' +
-      '</div></div></div>', 'mid clear');
+      '</div></div>' + contractBoard + '</div>', 'mid clear');
     mountNyx('nyxHero', 'hero', 300);
+    on('[data-contract]', (el) => {
+      if (el.dataset.contract === 'none') RUN.contract = null;
+      else RUN.contract = { id: el.dataset.contract, reward: +el.dataset.reward, stage: RUN.stage };
+      saveRun('pre');
+      $$('.contract-option, .contract-skip', OV).forEach((b) => b.classList.toggle('picked', b === el));
+      renderPanels();
+    });
     on('#pGo', startAim);
     on('#bWho', () => showNyxWho(showPreAgain));
   }
@@ -1049,17 +1172,32 @@
     handleEvents(D);
     renderPanels();
   }
+  function recordAscensionRun(run) {
+    const level = run.ascension.level, table = META.ascension.records;
+    const rec = table[level] || (table[level] = { attempts: 0, wins: 0, bestStage: 0, bestHit: 0, seed: null, kit: null });
+    rec.attempts++; rec.bestStage = Math.max(rec.bestStage, run.stage); rec.bestHit = Math.max(rec.bestHit, Math.round(run.bestHit));
+    rec.seed = run.seed === null || run.seed === undefined ? run.contractSeed : run.seed; rec.kit = run.kit;
+    if (run.won) {
+      rec.wins++; META.ascension.level = level; META.ascension.rules = Object.assign({}, run.ascension.rules);
+      META.ascension.pending = null; META.ascension.available = true; META.ascension.heat = run.heat; META.ascension.last = { kit: run.kit, seed: rec.seed, heat: run.heat };
+    }
+  }
   function endDuel() {
     UI.phase = 'after'; UI.afterT = 1.3;
     const d = D;
     const nyxPct = d.bodies.filter((b) => b.team === 1 && b.main).reduce((a, b) => a + Math.max(0, b.giro), 0) / d.goal;
     const res = G.finishDuel(RUN, d);
     res.nyxPct = nyxPct;
+    const contractResult = G.resolveContract(RUN, d, res.win);
+    if (contractResult) {
+      res.contract = contractResult;
+      if (contractResult.success) { res.gold += contractResult.reward; res.pay.push(['contract', contractResult.reward]); SFX.coin(); }
+    }
     UI.res = res;
     // meta
     META.bestHit = Math.max(META.bestHit, d.bestHit);
-    META.bestStage = Math.max(META.bestStage, RUN.stage);
-    META.heat = RUN.heat;
+    if (RUN.mode !== 'ascension') META.bestStage = Math.max(META.bestStage, RUN.stage);
+    if (RUN.mode !== 'ascension') META.heat = RUN.heat;
     if (res.win) {
       if (d.info.boss) META.bosses++;
       if (res.counter) META.counterWins++;
@@ -1069,11 +1207,19 @@
       banner(t('spun'), '#ff5d5d'); SFX.lose(); nyxSay(nyxPick('punish'));
     }
     if (RUN.over) {
-      if (RUN.won) { META.wins++; META.kitsWon[RUN.kit] = 1; }
-      if (RUN.daily) META.daily[RUN.daily] = RUN.stage;
-      META.history.unshift({ d: new Date().toISOString().slice(0, 10), kit: RUN.kit, stage: RUN.stage, won: RUN.won, seed: RUN.seed, daily: RUN.daily, hit: Math.round(RUN.bestHit) });
-      META.history.length = Math.min(META.history.length, 30);
-      if (!RUN.won) clearRun();
+      if (RUN.mode === 'ascension') {
+        if (!RUN.endless) recordAscensionRun(RUN);
+        clearRun();
+      } else {
+        if (RUN.won) {
+          META.wins++; META.kitsWon[RUN.kit] = 1;
+          if (RUN.stage >= G.TOTAL) { META.ascension.available = true; META.ascension.last = { kit: RUN.kit, seed: RUN.seed === null ? RUN.contractSeed : RUN.seed, heat: RUN.heat }; }
+        }
+        if (RUN.daily) META.daily[RUN.daily] = RUN.stage;
+        META.history.unshift({ d: new Date().toISOString().slice(0, 10), kit: RUN.kit, stage: RUN.stage, won: RUN.won, seed: RUN.seed, daily: RUN.daily, hit: Math.round(RUN.bestHit) });
+        META.history.length = Math.min(META.history.length, 30);
+        if (!RUN.won) clearRun();
+      }
     }
     syncAch();
     saveMeta();
@@ -1097,6 +1243,32 @@
     return Object.keys(d.src).filter((k) => d.src[k] / tot >= 0.03).sort((a, b) => d.src[b] - d.src[a])
       .map((k) => t('src.' + k) + ' ' + Math.round(100 * d.src[k] / tot) + ' %').join(' · ');
   }
+  function hitBreakdownHTML(d) {
+    const h = d && d.bestClashDetail;
+    if (!h) return '';
+    const factors = [
+      [t('hitForce'), h.fuerza], [t('hitMulti'), h.multi], [t('hitImpact'), h.impact],
+      [t('hitContact'), h.contact], [t('hitBody'), h.body], [t('hitWeather'), h.weather],
+    ];
+    return '<details class="hit-breakdown"><summary>' + t('hitBreakdown') + ' · ' + fmt(h.dmg) + '</summary><div class="hit-factors">' +
+      factors.map(([label, value]) => '<span><i>' + label + '</i><b class="num">' + dec(value, 2) + '</b></span>').join('') +
+      '</div><div class="hit-equation num">≈ ' + factors.map(([, value]) => dec(value, 2)).join(' × ') + ' = ' + dec(h.dmg, 1) + '</div></details>';
+  }
+  function contextualTip(d, res) {
+    if (!d || !res || res.win) return '';
+    let id, message;
+    if (d.info && d.info.counter && G.NYX_BY_HABIT[d.info.counter]) {
+      id = 'counter'; message = t('hintCounter', G.NYX_BY_HABIT[d.info.counter].label[LI]);
+    } else if (res.cause === 'tiempo' || d.t >= CFG.sudden) {
+      id = 'time'; message = t('hintTime');
+    } else {
+      id = 'damage'; message = t('hintDamage');
+    }
+    const flag = 'hint_' + id;
+    if (META.tut[flag]) return '';
+    META.tut[flag] = 1; saveMeta();
+    return '<div class="learning-tip"><b>◈ ' + t('hintTitle') + '</b><span>' + esc(message) + '</span></div>';
+  }
   function showResult() {
     const res = UI.res, d = D;
     if (!res.win || (RUN.over && RUN.won)) { showEnd(); return; }
@@ -1105,8 +1277,9 @@
     for (const [k, v] of res.pay) pay += '<div><span>' + esc(t('pay.' + k)) + '</span><span class="gold num">+' + v + ' ◈</span></div>';
     pay += '<div class="tot"><span>' + t('total') + '</span><span class="gold num">+' + res.gold + ' ◈</span></div></div>';
     const heat = res.heat ? '<div class="sub" style="color:#ff4fa3">' + t('heatUp', res.heat) + '</div>' : '';
+    const contractNote = res.contract ? '<div class="contract-note ' + (res.contract.success ? 'cleared' : 'missed') + '">◈ ' + (res.contract.success ? t('contractPaid', res.contract.reward) : t('contractMissed')) + '</div>' : '';
     ov('<h2 class="win">' + t('stopped') + '</h2><div class="sub num">' + dec(res.time, 1) + ' s · ' + t('bestHit') + ' ' + fmt(d.bestHit) + ' · ' + t('bestStreak') + ' ×' + d.bestRacha + '</div>' +
-      pay + '<div class="srcs">' + t('srcs') + ':<br>' + esc(srcLine(d)) + '</div>' + heat +
+      pay + contractNote + '<div class="srcs">' + t('srcs') + ':<br>' + esc(srcLine(d)) + '</div>' + hitBreakdownHTML(d) + heat +
       '<button class="go" id="rGo">' + t('go') + '</button>', 'mid');
     on('#rGo', () => { if (RUN.loot) showLoot(); else showShop(); });
   }
@@ -1120,6 +1293,28 @@
     ov(h + '</div>', 'mid');
     on('[data-l]', (el) => { G.takeLoot(RUN, +el.dataset.l); SFX.coin(); showShop(); });
   }
+  function shopPreviewHTML(kind, index) {
+    const q = G.shopPreview(RUN, kind, index);
+    if (!q) return '';
+    if (!q.changed) return '<div class="offer-preview special">' + t('previewSpecial') + '</div>';
+    const pct = (before, after) => before ? (after / before - 1) * 100 : 0;
+    const signed = (value) => (value >= 0 ? '+' : '−') + Math.round(Math.abs(value)) + '%';
+    const powerDelta = pct(q.before.power, q.after.power), spinDelta = pct(q.before.spin, q.after.spin);
+    let detail = '<span>' + t('previewLabel') + '</span><b>' + dec(q.before.force, 1) + ' × ' + dec(q.before.multi, 2) + ' → ' + dec(q.after.force, 1) + ' × ' + dec(q.after.multi, 2) + '</b>';
+    detail += '<i class="' + (powerDelta >= 0 ? 'up' : 'down') + '">' + t('previewPower') + ' ' + signed(powerDelta) + '</i>';
+    if (Math.abs(q.before.spin - q.after.spin) > 0.001) detail += '<i class="' + (spinDelta >= 0 ? 'up' : 'down') + '">' + t('previewSpin') + ' ' + signed(spinDelta) + ' · ' + fmt(q.before.spin) + ' → ' + fmt(q.after.spin) + '</i>';
+    return '<div class="offer-preview">' + detail + '</div>';
+  }
+
+  function ledgerHTML(run) {
+    const ledger = run.ledger || { in: run.gold, out: 0, entries: run.gold ? [[run.stage, 'opening', run.gold, run.gold]] : [] };
+    const rows = ledger.entries.slice(-8).reverse().map((e) => {
+      const amount = e[2], stage = Math.floor(e[0] / CFG.duelsPer) + 1, duel = e[0] % CFG.duelsPer + 1;
+      return '<div class="ledger-entry ' + (amount >= 0 ? 'in' : 'out') + '"><span>' + esc(t('ledger.kind.' + e[1])) + ' <small>· ' + t('district') + ' ' + stage + ', ' + t('duel') + ' ' + duel + '</small></span><b>' + (amount > 0 ? '+' : '−') + fmt(Math.abs(amount)) + ' ◈</b></div>';
+    }).join('');
+    return '<details class="ledger-panel"><summary><span>' + t('ledger.title') + '</span><small>' + t('ledger.in') + ' +' + fmt(ledger.in) + ' · ' + t('ledger.out') + ' −' + fmt(ledger.out) + ' · ◈ ' + fmt(run.gold) + '</small></summary>' +
+      '<div class="ledger-list"><small>' + t('ledger.recent') + '</small>' + rows + '</div></details>';
+  }
   function showShop() {
     if (UI.phase !== 'shop') { UI.phase = 'shop'; nyxSay(nyxPick('shop')); }
     D = null; musMood('shop');
@@ -1129,20 +1324,20 @@
     S.stickers.forEach((o, i) => {
       const def = G.STICKER_BY_ID[o.id];
       const full = RUN.stickers.length >= RUN.slots;
-      h += '<div class="card r' + def.rar + (o.sold ? ' sold' : '') + '"><span class="ty">' + t('stickers') + '</span><b>' + esc(N(def)) + '</b><p>' + esc(def.d[LI]) + '</p>' +
+      h += '<div class="card r' + def.rar + (o.sold ? ' sold' : '') + '"><span class="ty">' + t('stickers') + '</span><b>' + esc(N(def)) + '</b><p>' + esc(def.d[LI]) + '</p>' + shopPreviewHTML('sticker', i) +
         '<button class="buy" data-bs="' + i + '"' + (o.sold || RUN.gold < o.price || full ? ' disabled' : '') + '>' + (full && !o.sold ? t('full') : t('buy') + ' ' + o.price + ' ◈') + '</button></div>';
     });
     h += '</div><div class="row">';
     S.pieces.forEach((o, i) => {
       const def = G.PIECE_BY_ID[o.id], cur = G.PIECE_BY_ID[RUN.pieces[o.slot]];
-      h += '<div class="card r' + def.rar + (o.sold ? ' sold' : '') + '"><span class="ty">' + esc(G.SLOT_NAME[o.slot][LI]) + '</span><b>' + esc(N(def)) + '</b><p>' + esc(G.descOf(def, RUN.lv[o.slot], LANG)) + '</p>' +
+      h += '<div class="card r' + def.rar + (o.sold ? ' sold' : '') + '"><span class="ty">' + esc(G.SLOT_NAME[o.slot][LI]) + '</span><b>' + esc(N(def)) + '</b><p>' + esc(G.descOf(def, RUN.lv[o.slot], LANG)) + '</p>' + shopPreviewHTML('piece', i) +
         '<span class="was">' + esc(t('replaces', N(cur))) + ' (' + t('lvl') + ' ' + RUN.lv[o.slot] + ')</span>' +
         '<button class="buy" data-bp="' + i + '"' + (o.sold || RUN.gold < o.price ? ' disabled' : '') + '>' + t('buy') + ' ' + o.price + ' ◈</button></div>';
     });
     h += '<div class="col" style="justify-content:center;width:196px">' +
       '<button class="alt" id="shR"' + (RUN.gold < G.rerollCost(RUN) ? ' disabled' : '') + '>' + t('reroll', G.rerollCost(RUN)) + '</button>' +
       (RUN.slots < CFG.slotMax ? '<button class="alt" id="shS"' + (RUN.gold < CFG.slotPrice ? ' disabled' : '') + '>' + t('slot', CFG.slotPrice) + '</button>' : '') +
-      '</div></div><button class="go" id="shGo">' + t('nextDuel') + '</button>';
+      '</div></div>' + ledgerHTML(RUN) + '<button class="go" id="shGo">' + t('nextDuel') + '</button>';
     ov(h, 'mid');
     on('[data-bs]', (el) => { if (G.buySticker(RUN, +el.dataset.bs)) SFX.coin(); else SFX.bad(); showShop(); });
     on('[data-bp]', (el) => { if (G.buyPiece(RUN, +el.dataset.bp)) SFX.coin(); else SFX.bad(); showShop(); });
@@ -1150,10 +1345,65 @@
     on('#shS', () => { if (G.buySlot(RUN)) SFX.coin(); showShop(); });
     on('#shGo', showPre);
   }
+  function ascensionRuleText(rules) {
+    return ASCENSION_MODS.filter((id) => rules[id] > 0).map((id) => t('ascension' + ({ goal: 'Goal', force: 'Force', spin: 'Spin', toll: 'Toll' }[id])) + ' ×' + rules[id]).join(' · ');
+  }
+  function ascensionRulesHTML(rules) {
+    const active = ASCENSION_MODS.filter((id) => rules[id] > 0);
+    if (!active.length) return '<span class="meta2">' + t('ascensionEmpty') + '</span>';
+    return active.map((id) => '<span class="tag alt">' + t('ascension' + ({ goal: 'Goal', force: 'Force', spin: 'Spin', toll: 'Toll' }[id])) + ' ×' + rules[id] + '</span>').join(' ');
+  }
+  function retryAscension() {
+    const p = META.ascension.pending;
+    if (!p) return;
+    startRun(p.kit, { seed: p.seed, mode: 'ascension', ascension: { level: p.level, rules: p.rules }, heat: p.heat });
+  }
+  function showAscend(back, source) {
+    UI.modal = 'ascend'; UI.modalBack = back;
+    const a = META.ascension, level = a.level + 1, pending = a.pending;
+    const kit = pending ? pending.kit : source && source.kit || a.last && a.last.kit || G.KITS[0].id;
+    let rawSeed;
+    if (pending) rawSeed = pending.seed;
+    else if (source) rawSeed = source.seed === null || source.seed === undefined ? source.contractSeed : source.seed;
+    else rawSeed = a.last ? a.last.seed : G.dailyInfo().seed;
+    const seed = Number.isInteger(rawSeed) && rawSeed >= 0 && rawSeed <= 0xFFFFFFFF ? rawSeed : G.dailyInfo().seed;
+    const heat = pending ? pending.heat : a.level > 0 ? (a.last ? a.last.heat : a.heat) : source && Number.isFinite(source.heat) ? source.heat : a.last ? a.last.heat : a.heat;
+    let picked = pending ? pending.mod : null;
+    const mods = ['goal', 'force', 'spin', 'toll'];
+    const choices = mods.map((id) => '<button class="alt asc-option' + (picked === id ? ' selected' : '') + '" data-ascmod="' + id + '"' + (pending ? ' disabled' : '') + '><b>' + t('ascension' + ({ goal: 'Goal', force: 'Force', spin: 'Spin', toll: 'Toll' }[id])) + '</b><small>' + t('ascension' + ({ goal: 'GoalD', force: 'ForceD', spin: 'SpinD', toll: 'TollD' }[id])) + '</small></button>').join('');
+    const history = Object.keys(a.records).map(Number).sort((x, y) => y - x).slice(0, 5);
+    const rows = history.map((n) => { const r = a.records[n]; return '<tr><td>' + n + '</td><td>' + r.wins + ' / ' + r.attempts + '</td><td>' + (r.bestStage ? r.bestStage + ' / ' + G.TOTAL : '—') + '</td><td>' + (r.seed === null ? '—' : r.seed) + '</td></tr>'; }).join('');
+    const label = pending ? t('ascensionRetry', level) : t('ascensionStart', level);
+    ov('<h2>' + t('ascensionTitle') + '</h2><div class="sub">' + t('ascensionLead') + '</div>' +
+      '<div class="asc-meta"><span class="tag alt">' + t('ascendLevel', level) + '</span><span>' + esc(N(G.KIT_BY_ID[kit])) + '</span></div>' +
+      '<div class="asc-meta"><label for="asSeed">' + t('ascensionSeed') + '</label><input id="asSeed" class="seed num" type="number" min="0" max="4294967295" value="' + seed + '"' + (pending ? ' disabled' : '') + '></div>' +
+      '<div class="asc-grid">' + choices + '</div><div class="asc-stack"><b>' + t('ascensionStack') + '</b><div id="asStack">' + ascensionRulesHTML(pending ? pending.rules : a.rules) + '</div></div>' +
+      (pending ? '<div class="meta2">' + t('ascensionLocked') + '</div>' : '') +
+      '<div class="asc-records"><b>' + t('ascensionRecords') + '</b><table><thead><tr><th>' + t('ascensionLevel') + '</th><th>' + t('ascensionWins') + ' / ' + t('ascensionAttempts') + '</th><th>' + t('district') + '</th><th>' + t('ascensionSeedCol') + '</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">' + t('ascensionEmpty') + '</td></tr>') + '</tbody></table></div>' +
+      '<div id="asMsg" class="meta2" role="status" aria-live="polite"></div><div class="row"><button class="alt" id="asBack">' + t('back') + '</button><button class="go" id="asStart"' + (!pending ? ' disabled' : '') + '>' + label + '</button></div>');
+    for (const el of $$('[data-ascmod]', OV)) el.addEventListener('click', () => {
+      picked = el.dataset.ascmod;
+      for (const x of $$('[data-ascmod]', OV)) x.classList.toggle('selected', x === el);
+      const nextRules = Object.assign({}, a.rules); nextRules[picked]++;
+      $('#asStack').innerHTML = ascensionRulesHTML(nextRules); $('#asStart').disabled = false;
+    });
+    on('#asBack', () => { UI.modal = null; back(); });
+    on('#asStart', () => {
+      if (pending) { retryAscension(); return; }
+      if (!picked) { $('#asMsg').textContent = t('ascensionChoose'); return; }
+      const value = Number($('#asSeed').value);
+      if (!Number.isInteger(value) || value < 0 || value > 0xFFFFFFFF) { $('#asMsg').textContent = t('ascensionRange'); return; }
+      const rules = Object.assign({}, a.rules); rules[picked]++;
+      a.pending = { level, mod: picked, rules, kit, seed: value >>> 0, heat };
+      saveMeta(); retryAscension();
+    });
+  }
   function showEnd() {
     UI.phase = 'end'; musMood('end');
     const d = D, res = UI.res, info = d.info;
     const won = RUN.won;
+    const hint = contextualTip(d, res);
+    const contractNote = res.contract ? '<div class="contract-note ' + (res.contract.success ? 'cleared' : 'missed') + '">◈ ' + (res.contract.success ? t('contractPaid', res.contract.reward) : t('contractMissed')) + '</div>' : '';
     let why = '';
     if (!won) {
       why = res.cause === 'tiempo' ? t('causeTime', CFG.sudden, fmt(res.nyxPct * d.goal)) : t('causeGiro', Math.round(res.nyxPct * 100), fmt(res.nyxPct * d.goal));
@@ -1165,20 +1415,21 @@
       '<div class="bub big">' + esc(UI.say) + '</div>' +
       '<div class="nyxname big">NYX <span>· ' + t('nyxTitle') + '</span></div>' +
       '<div class="verdict' + (won ? ' ok' : '') + '">' + (won ? t('vWin') : t('vLose')) + '</div>' +
-      (why ? '<div class="rule">' + esc(why) + '</div>' : '<div class="rule" style="border-color:#39ff88">' + t('won') + '</div>') +
+      (why ? '<div class="rule">' + esc(why) + '</div>' : '<div class="rule" style="border-color:#39ff88">' + t('won') + '</div>') + hint +
       '<div class="statrow"><div class="goalchip"><span>' + t('dmg') + '</span><b class="num">' + fmt(RUN.dealt) + '</b></div>' +
       '<div class="goalchip"><span>' + t('bestHit') + '</span><b class="num">' + fmt(RUN.bestHit) + '</b></div>' +
       '<div class="goalchip"><span>' + t('bestStreak') + '</span><b class="num">×' + RUN.bestRacha + '</b></div></div>' +
-      '<div class="srcs" style="text-align:left">' + t('srcs') + ': ' + esc(srcLine(d)) + '</div>' +
-      '<div class="row" style="justify-content:flex-start;margin-top:10px">' + (won ? '<button class="go" id="eEnd">' + t('endless') + '</button>' : '') +
-      '<button class="' + (won ? 'alt' : 'go') + '" id="eAgain">' + t('again') + '</button><button class="alt" id="eMenu">' + t('menu') + '</button></div>' +
+      '<div class="srcs" style="text-align:left">' + t('srcs') + ': ' + esc(srcLine(d)) + '</div>' + hitBreakdownHTML(d) + contractNote +
+      '<div class="row" style="justify-content:flex-start;margin-top:10px">' + (won ? '<button class="go" id="eEnd">' + t('endless') + '</button><button class="alt" id="eAscend">' + (META.ascension.pending ? t('ascensionRetry', META.ascension.pending.level) : t('ascendLevel', META.ascension.level + 1)) + '</button>' : '') +
+      '<button class="' + (won ? 'alt' : 'go') + '" id="eAgain">' + (RUN.mode === 'ascension' && !won && META.ascension.pending ? t('ascensionRetry', RUN.ascension.level) : t('again')) + '</button><button class="alt" id="eMenu">' + t('menu') + '</button></div>' +
       '<div class="meta2">' + (won ? t('loreWin') : t('loreLose')) + ' <button class="who" id="bWho">' + t('who') + '</button></div>' +
       '</div></div></div>');
     mountNyx('nyxHero', 'big', 430);
     NYXART.setState(won ? 'dead' : 'laugh');
     on('#bWho', () => showNyxWho(showEnd));
     on('#eEnd', () => { G.continueEndless(RUN); showShop(); });
-    on('#eAgain', () => { clearRun(); showKits({}); });
+    on('#eAscend', () => showAscend(showEnd, RUN));
+    on('#eAgain', () => { if (RUN.mode === 'ascension' && !RUN.won && META.ascension.pending) retryAscension(); else { clearRun(); showKits({}); } });
     on('#eMenu', () => { clearRun(); showTitle(); });
   }
   // la previa sin volver a sortear frase ni guardar
@@ -1216,6 +1467,27 @@
     ov(h + '</div><button class="go" id="aOk">' + t('back') + '</button>');
     on('#aOk', () => { UI.modal = null; back(); });
   }
+  let CONTROL_CAPTURE = null, CONTROL_MESSAGE = '';
+  function assignControl(device, action, value, back) {
+    const controls = META.set.controls[device];
+    const conflict = Object.keys(controls).find((k) => k !== action && controls[k] === value);
+    if (conflict) {
+      CONTROL_MESSAGE = t('controls.conflict', t('controls.actions.' + conflict));
+      if (CONTROL_CAPTURE) CONTROL_CAPTURE.waitRelease = true;
+      showSettings(back);
+      return false;
+    }
+    controls[action] = value; CONTROL_CAPTURE = null; CONTROL_MESSAGE = t('controls.saved');
+    saveMeta(); showSettings(back); return true;
+  }
+  function controlLabel(device, value) {
+    if (device === 'pad') return ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', '↑', '↓', '←', '→', 'Home'][value] || ('Button ' + (value + 1));
+    return ({ ArrowLeft: '←', ArrowRight: '→', Space: 'Space', Escape: 'Esc', Enter: 'Enter', KeyH: 'H', KeyF: 'F' })[value] || value.replace(/^Key/, '').replace(/^Digit/, '');
+  }
+  function renderControlRows(device) {
+    const actions = device === 'pad' ? ['left', 'right', 'launch', 'back', 'pause', 'help', 'speed'] : ['left', 'right', 'launch', 'back', 'help', 'speed'];
+    return actions.map((action) => '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:3px 0"><span>' + t('controls.actions.' + action) + '</span><button class="alt" data-bind="' + device + ':' + action + '" style="min-width:100px">' + (CONTROL_CAPTURE && CONTROL_CAPTURE.device === device && CONTROL_CAPTURE.action === action ? '…' : esc(controlLabel(device, META.set.controls[device][action]))) + '</button></div>').join('');
+  }
   function showSettings(back) {
     UI.modal = 'set'; UI.modalBack = back;
     const s = META.set;
@@ -1228,8 +1500,20 @@
       '<span>' + t('lang') + '</span><button class="alt" id="stLang">' + (LANG === 'es' ? 'Español' : 'English') + '</button>' +
       '<span>' + t('fullscreen') + '</span><button class="alt" id="stFs">F11</button>' +
       '<span>' + t('reset') + '</span><button class="alt" id="stReset" style="background:#5a1a1a">' + t('reset') + '</button></div>' +
+      '<section style="text-align:left;margin:14px auto;max-width:680px;padding:12px;border:1px solid #594c37;border-radius:8px"><h3 style="margin:0 0 8px">' + t('controls.title') + '</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><b>' + t('controls.keyboard') + '</b>' + renderControlRows('kb') + '</div><div><b>' + t('controls.pad') + '</b>' + renderControlRows('pad') + '</div></div><small>' + t('controls.axis') + '</small><div id="controlMsg" role="status" aria-live="polite" style="min-height:1.4em;color:#ffd166"></div><button class="alt" id="controlReset">' + t('controls.reset') + '</button></section>' +
       '<button class="go" id="stOk">' + t('back') + '</button>';
-    ov(h);
+    ov(h, 'settings');
+    $('#controlMsg').textContent = CONTROL_MESSAGE;
+    for (const el of $$('[data-bind]', OV)) el.addEventListener('click', () => {
+      const [device, action] = el.dataset.bind.split(':');
+      CONTROL_CAPTURE = { device, action, baseline: PAD.prev.slice(), back, waitRelease: device === 'pad' };
+      CONTROL_MESSAGE = t(device === 'kb' ? 'controls.pressKey' : 'controls.pressPad');
+      showSettings(back);
+    });
+    on('#controlReset', () => {
+      META.set.controls = { kb: Object.assign({}, DEFAULT_CONTROLS.kb), pad: Object.assign({}, DEFAULT_CONTROLS.pad) };
+      CONTROL_CAPTURE = null; CONTROL_MESSAGE = ''; saveMeta(); showSettings(back);
+    });
     for (const el of $$('[data-vol]', OV)) el.addEventListener('input', () => { s[el.dataset.vol] = +el.value; auInit(); setVol(); saveMeta(); if (el.dataset.vol === 'sfx') SFX.click(); });
     on('[data-tog]', (el) => { s[el.dataset.tog] = s[el.dataset.tog] ? 0 : 1; saveMeta(); document.body.classList.toggle('nofx', !s.crt); showSettings(back); });
     on('#stLang', () => { LANG = LANG === 'es' ? 'en' : 'es'; LI = LANG === 'en' ? 1 : 0; s.lang = LANG; saveMeta(); applyLang(); renderPanels(); showSettings(back); });
@@ -1306,7 +1590,6 @@
       UI.afterT -= dt;
       if (UI.afterT <= 0) { UI.phase = 'result'; showResult(); }
     }
-    const pw = $('#pw'); if (pw && pw.classList.contains('pop') && pw.getAnimations && !pw.getAnimations({ subtree: true }).length) pw.classList.remove('pop');
   }
 
   /* ============================ ENTRADA ============================ */
@@ -1317,10 +1600,8 @@
   }
   cv.addEventListener('pointermove', (ev) => {
     UI.pad = false;
-    { const q = toCanvas(ev); EYES.mx = q.x; EYES.my = q.y; }
-    if (UI.phase !== 'aim') return;
-    const p = toCanvas(ev);
-    if (p.x < 300 || p.x > 980) return;
+    const p = toCanvas(ev); EYES.mx = p.x; EYES.my = p.y;
+    if (UI.phase !== 'aim' || p.x < 300 || p.x > 980) return;
     UI.angle = Math.atan2(p.y - VIEW.cy, p.x - VIEW.cx);
   });
   cv.addEventListener('pointerup', (ev) => {
@@ -1345,24 +1626,32 @@
   function cycleSpeed() { UI.speed = UI.speed === 1 ? 2 : UI.speed === 2 ? 3 : 1; $('#bSpeed').textContent = '×' + UI.speed; }
   addEventListener('keydown', (ev) => {
     auInit();
+    if (CONTROL_CAPTURE && CONTROL_CAPTURE.device === 'kb') {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      if (ev.code === 'Escape') { const back = CONTROL_CAPTURE.back; CONTROL_CAPTURE = null; CONTROL_MESSAGE = t('controls.cancel'); showSettings(back); return; }
+      if (ev.code === 'Tab' || ev.code === 'F1' || ev.code === 'F11' || ev.ctrlKey || ev.altKey || ev.metaKey) {
+        CONTROL_MESSAGE = t('controls.reserved'); showSettings(CONTROL_CAPTURE.back); return;
+      }
+      assignControl('kb', CONTROL_CAPTURE.action, ev.code || ev.key, CONTROL_CAPTURE.back); return;
+    }
     if (ev.target && ev.target.tagName === 'INPUT' && ev.key !== 'Enter' && ev.key !== 'Escape') return;
-    const k = ev.key;
-    if (k === 'ArrowLeft' || k === 'a' || k === 'A') { if (UI.phase === 'aim') { keys.left = true; ev.preventDefault(); return; } }
-    if (k === 'ArrowRight' || k === 'd' || k === 'D') { if (UI.phase === 'aim') { keys.right = true; ev.preventDefault(); return; } }
-    if (k === ' ' || k === 'Spacebar') {
+    const k = ev.key, code = ev.code, binds = META.set.controls.kb;
+    if (code === binds.left) { if (UI.phase === 'aim') { keys.left = true; ev.preventDefault(); return; } }
+    if (code === binds.right) { if (UI.phase === 'aim') { keys.right = true; ev.preventDefault(); return; } }
+    if (code === binds.launch || k === 'Enter') {
       ev.preventDefault();
       if (UI.phase === 'aim' && !UI.modal) { doLaunch(); return; }
       if (UI.phase === 'spin') { if (UI.paused) resume(); else showPause(); return; }
       primary(); return;
     }
     if (k === 'Enter') { ev.preventDefault(); if (UI.phase === 'aim' && !UI.modal) { doLaunch(); return; } primary(); return; }
-    if (k === 'Escape') { ev.preventDefault(); back(); return; }
-    if (k === 'h' || k === 'H' || k === '?' || k === 'F1') {
+    if (code === binds.back) { ev.preventDefault(); back(); return; }
+    if (code === binds.help || k === '?' || k === 'F1') {
       ev.preventDefault();
       if (UI.modal === 'help') { back(); return; }
       openHelpAnywhere(); return;
     }
-    if (k === 'f' || k === 'F') { cycleSpeed(); return; }
+    if (code === binds.speed) { cycleSpeed(); return; }
     if (k === 'F11') { ev.preventDefault(); toggleFs(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Tab') {
       if (k === 'Tab') return;
@@ -1371,8 +1660,9 @@
     }
   });
   addEventListener('keyup', (ev) => {
-    if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') keys.left = false;
-    if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') keys.right = false;
+    const binds = META.set.controls.kb;
+    if (ev.code === binds.left) keys.left = false;
+    if (ev.code === binds.right) keys.right = false;
   });
   function openHelpAnywhere() {
     if (UI.phase === 'spin' || UI.phase === 'aim') { UI.paused = true; showHelp(showPause); return; }
@@ -1409,7 +1699,7 @@
     if (!scope.length) scope.push($('#bar'));
     return scope.flatMap((s) => $$('button:not(:disabled)', s)).filter((b) => b.offsetParent !== null);
   }
-  function setFocus(b) { for (const x of $$('.foc')) x.classList.remove('foc'); if (b) { b.classList.add('foc'); b.focus({ preventScroll: true }); } }
+  function setFocus(b) { for (const x of $$('.foc')) x.classList.remove('foc'); if (b) { b.classList.add('foc'); b.focus({ preventScroll: !b.closest('.veil.settings') }); } }
   function moveFocus(dir) {
     const list = visibleButtons(); if (!list.length) return;
     const cur = $('.foc');
@@ -1426,31 +1716,48 @@
     }
     if (best) { setFocus(best); SFX.tick(); }
   }
-  const PAD = { prev: [], navT: 0 };
+  const PAD = { prev: [], curr: [], navT: 0 };
   function pollPad() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const gp = pads && Array.from(pads).find((p) => p && p.connected);
+    const pads = navigator.getGamepads ? navigator.getGamepads() : null;
+    let gp = null;
+    if (pads) for (let i = 0; i < pads.length; i++) { const p = pads[i]; if (p && p.connected) { gp = p; break; } }
     if (!gp) return;
-    const B = gp.buttons.map((b) => b.pressed), was = PAD.prev;
+    const buttons = gp.buttons, B = PAD.curr, was = PAD.prev;
+    if (B.length !== buttons.length) B.length = buttons.length;
+    for (let i = 0; i < buttons.length; i++) B[i] = buttons[i].pressed;
     const press = (i) => B[i] && !was[i];
-    const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
-    if (B.some((b) => b) || Math.hypot(ax, ay) > 0.5) { if (!UI.pad) { UI.pad = true; } auInit(); }
+    const anyPressed = () => { for (let i = 0; i < B.length; i++) if (B[i]) return true; return false; };
+    const commit = () => { PAD.curr = was; PAD.prev = B; };
+    if (CONTROL_CAPTURE && CONTROL_CAPTURE.device === 'pad') {
+      if (CONTROL_CAPTURE.waitRelease) {
+        if (!anyPressed()) CONTROL_CAPTURE.waitRelease = false;
+      } else {
+        let pressed = -1;
+        for (let i = 0; i < B.length; i++) if (B[i] && !was[i]) { pressed = i; break; }
+        if (pressed >= 0) assignControl('pad', CONTROL_CAPTURE.action, pressed, CONTROL_CAPTURE.back);
+      }
+      commit(); return;
+    }
+    const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, axisLen = Math.hypot(ax, ay);
+    if (anyPressed() || axisLen > 0.5) { if (!UI.pad) { UI.pad = true; } auInit(); }
+    const binds = META.set.controls.pad;
     if (UI.phase === 'aim' && !UI.modal) {
-      if (Math.hypot(ax, ay) > 0.45) UI.angle = Math.atan2(ay, ax);
-      if (B[14]) UI.angle -= 0.04; if (B[15]) UI.angle += 0.04;
-      if (press(0)) doLaunch();
+      if (axisLen > 0.45) UI.angle = Math.atan2(ay, ax);
+      if (B[binds.left]) UI.angle -= 0.04; if (B[binds.right]) UI.angle += 0.04;
+      if (press(binds.launch)) doLaunch();
     } else {
       PAD.navT -= 1 / 60;
       let dir = null;
       if (press(12)) dir = [0, -1]; else if (press(13)) dir = [0, 1]; else if (press(14)) dir = [-1, 0]; else if (press(15)) dir = [1, 0];
-      else if (PAD.navT <= 0 && Math.hypot(ax, ay) > 0.6) { dir = Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]; PAD.navT = 0.22; }
+      else if (PAD.navT <= 0 && axisLen > 0.6) { dir = Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]; PAD.navT = 0.22; }
       if (dir) moveFocus(dir);
-      if (press(0)) { if (UI.phase === 'spin' && !OV.children.length) { /* nada */ } else primary(); }
+      if (press(binds.launch)) { if (UI.phase === 'spin' && !OV.children.length) { /* nada */ } else primary(); }
     }
-    if (press(1)) back();
-    if (press(9)) { if (UI.phase === 'spin' || UI.phase === 'aim') { if (UI.paused) resume(); else showPause(); } }
-    if (press(3)) cycleSpeed();
-    PAD.prev = B;
+    if (press(binds.back)) back();
+    if (press(binds.pause)) { if (UI.phase === 'spin' || UI.phase === 'aim') { if (UI.paused) resume(); else showPause(); } }
+    if (press(binds.help)) openHelpAnywhere();
+    if (press(binds.speed)) cycleSpeed();
+    commit();
   }
   addEventListener('blur', () => { keys.left = keys.right = false; if ((UI.phase === 'spin' || UI.phase === 'aim') && !UI.paused) showPause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && (UI.phase === 'spin' || UI.phase === 'aim') && !UI.paused) showPause(); });
@@ -1464,7 +1771,7 @@
   window.__G = {
     G, UI, META, get RUN() { return RUN; }, get D() { return D; },
     start: (kit, seed) => startRun(kit || 'clasica', { seed }), aim: startAim, launch: (a, p) => { if (UI.phase === 'aim') { UI.angle = a === undefined ? UI.angle : a; UI.aimT = 1; if (p !== undefined) UI.pwT = Math.acos(1 - 2 * p) * 1.5 / TAU; doLaunch(); } },
-    shop: showShop, title: showTitle, speed: (s) => { UI.speed = s; }, win: () => { if (D) for (const b of D.bodies) if (b.team === 1) b.giro = 0; },
+    shop: showShop, title: showTitle, end: showEnd, finish: endDuel, speed: (s) => { UI.speed = s; }, win: () => { if (D) for (const b of D.bodies) if (b.team === 1) b.giro = 0; },
     lose: () => { if (D) D.P.giro = 0; }, gold: (n) => { RUN.gold += n; renderPanels(); },
   };
 })();

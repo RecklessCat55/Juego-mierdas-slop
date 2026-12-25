@@ -1,0 +1,50 @@
+--!strict
+--[[
+	Generado por herramientas/sonido.py: no se edita a mano. Los identificadores los pone
+	quien publica, al subir audio/*.ogg; mientras valgan 0 suena la reserva de Roblox que
+	definen los sonidos del cliente. `regions` es el tramo de cada efecto dentro de efectos.ogg.
+]]
+return {
+	sfx = 0,
+	music = 0,
+	nyx = 0,
+	regions = {
+		click = NumberRange.new(0.096, 0.123),
+		deny = NumberRange.new(0.296, 0.443),
+		open = NumberRange.new(0.596, 0.747),
+		reward = NumberRange.new(0.946, 1.74),
+		upgrade = NumberRange.new(1.896, 2.574),
+		cash_1 = NumberRange.new(2.746, 2.842),
+		cash_2 = NumberRange.new(2.996, 3.083),
+		cash_3 = NumberRange.new(3.246, 3.399),
+		reveal = NumberRange.new(3.596, 4.476),
+		jackpot = NumberRange.new(4.646, 5.996),
+		equip = NumberRange.new(6.196, 6.39),
+		perfect = NumberRange.new(6.546, 7.116),
+		weather = NumberRange.new(7.296, 9.246),
+		nyx = NumberRange.new(9.396, 10.506),
+		rage = NumberRange.new(10.696, 11.498),
+		gate_1 = NumberRange.new(11.696, 12),
+		gate_2 = NumberRange.new(12.196, 12.498),
+		gate_3 = NumberRange.new(12.696, 12.998),
+		lap = NumberRange.new(13.196, 13.527),
+		turbo = NumberRange.new(13.696, 14.586),
+		burn = NumberRange.new(14.746, 15.706),
+		buy = NumberRange.new(15.896, 16.408),
+		horn = NumberRange.new(16.596, 17.064),
+		place = NumberRange.new(17.246, 17.352),
+		swap = NumberRange.new(17.546, 17.684),
+		boost = NumberRange.new(17.846, 18.445),
+		oil = NumberRange.new(18.596, 19.035),
+		count = NumberRange.new(19.196, 19.485),
+		go = NumberRange.new(19.646, 20.383),
+		finish = NumberRange.new(20.546, 22.152),
+		ride = NumberRange.new(22.346, 22.988),
+		announce_combo = NumberRange.new(23.146, 24.051),
+		announce_multikill = NumberRange.new(24.246, 25.488),
+		announce_flawless = NumberRange.new(25.646, 27.239),
+		announce_highscore = NumberRange.new(27.396, 28.554),
+		announce_levelup = NumberRange.new(28.746, 29.508),
+		announce_powerup = NumberRange.new(29.696, 30.437),
+	} :: { [string]: NumberRange },
+}

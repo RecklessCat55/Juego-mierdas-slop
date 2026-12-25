@@ -1,7 +1,7 @@
 # Último Giro
 
 **Roguelite de peonzas contra Nyx. Montas, lanzas y no tocas.**
-Juego original (nombre de trabajo), en un solo archivo HTML, sin red ni dependencias. Versión 0.1.0: primera versión jugable de principio a fin.
+Juego original (nombre de trabajo), en un solo archivo HTML, sin red ni dependencias. Versión 0.2.0: primera evolución de jugabilidad, con contratos opcionales de Nyx; conserva el look neón/CRT original.
 
 **▶ Jugar:** [`dist/UltimoGiro.html`](dist/UltimoGiro.html) (doble clic) o `python -m http.server --directory dist` y abrir `http://localhost:8000/UltimoGiro.html`.
 
@@ -15,7 +15,11 @@ Juego original (nombre de trabajo), en un solo archivo HTML, sin red ni dependen
 
 Teclas: `Espacio` lanzar/pausa · `← →` apuntar · `F` velocidad · `Esc` pausa/volver · `H` ayuda · `Intro` botón principal · `F11` pantalla completa. Mando: stick apunta, A confirma, B vuelve, Start pausa, Y velocidad, cruceta navega.
 
-## Contenido (v0.1.0)
+## Novedades v0.2.0
+
+Antes de cada duelo puedes aceptar uno de tres contratos opcionales. La primera oferta enseña lanzamiento perfecto, victoria rápida y conservar giro; en los duelos siguientes las ofertas rotan de forma determinista por run e incluyen racha, daño de muro y contramedidas de Nyx. Se pagan en oro si ganas y cumples el objetivo; fallarlos no añade penalización. El objetivo activo queda visible en el panel de Nyx y el resultado aparece en el resumen del duelo. En el taller, cada pegatina o pieza muestra el cambio porcentual de PODER y GIRO junto a los valores antes/después; los efectos situacionales se señalan para consultar su descripción. La previsión distingue cualquier variación estática de los efectos que sólo ocurren durante el duelo. En el resumen del duelo, puedes desplegar la fórmula aproximada del mejor choque sin añadir indicadores permanentes al combate. Si una run termina en derrota, aparece una pista breve según la causa (falta de daño, muerte súbita o lectura de Nyx); cada tipo se muestra una sola vez, no en cada run. Los jefes de barrio cambian a una segunda fase con patrón y aviso propios al cumplirse su condición; en Las Gemelas, el cambio ocurre cuando queda una. En el taller, puedes desplegar el libro de cuentas para revisar entradas, salidas, saldo y los últimos ocho movimientos de oro.
+
+## Contenido (v0.2.0)
 
 24 piezas (6 por hueco) · 35 pegatinas · 8 botines · 6 estadios · 11 climas (3 extremos, sólo en jefes) · 5 peonzas de Nyx + 6 jefes + jefa final · 6 contramedidas · 3 peonzas de salida · 13 logros · español e inglés.
 
@@ -27,20 +31,31 @@ src/nyx.js       retrato animado de Nyx en Canvas 2D (traído del proyecto anter
 src/ui.js        canvas, paneles, overlays, audio procedural, teclado, ratón y mando
 src/style.css    estética neón
 build.py         src/ → dist/UltimoGiro.html (y lo copia a steam/app/index.html)
-test/core.js     pruebas del motor: determinismo, guardado, todo el contenido, reglas, balance
+test/core.js     pruebas del motor: determinismo, guardados, contenido, reglas, balance y kits
+test/matrix.js   matriz combinatoria: kits × rivales × climas × estadios × semillas + contratos
+test/boss-phases.js  equilibrio/determinismo de las fases de jefe (muestra pareada)
+test/build.py    smoke test del HTML final: sincronía Steam, recursos y sintaxis inline
+test/steam.py    checks estáticos del wrapper Electron (sin arrancar Steam)
+prototypes/      laboratorios: comparador, rutas, replay y fases de jefe
 test/balance.js  bots que juegan runs enteras: % de victorias y curva por etapa
 steam/           envoltorio Electron + Steamworks (ver abajo)
 ```
 
 ```bash
-python build.py            # recompila
+python3 build.py           # recompila
+python3 test/build.py      # valida el HTML compilado y sus scripts
+python3 test/steam.py      # checks estáticos del wrapper Steam
 node test/core.js          # debe acabar en TODO EN VERDE
+node test/matrix.js        # matriz de estabilidad con semillas fijas
+node test/boss-phases.js   # fases de jefe en 80 semillas × 3 kits
 node test/balance.js 200   # curva de dificultad medida
 ```
 
+**Prototipo de desarrollo:** abre `prototypes/build-comparator.html` para comparar dos montajes bajo la misma semilla; no afecta a guardados ni resultados de campaña.
+
 Todas las perillas de balance están en `CFG` (principio de `src/core.js`). `CFG.goalTable` es el giro de la peonza de Nyx por barrio y está **medido con bots**, no calculado.
 
-**Balance medido** (200 runs por caso, bot que compra con cabeza): La Clásica 57 %, La Brava 38 %, La Pesada 41 % de victorias. Bot que compra sin pensar: 0 %. Duelos de 8-28 s.
+**Balance medido** (`node test/balance.js 200`, bot que compra con cabeza): La Clásica 57,5 %, La Brava 34,5 %, La Pesada 33,0 % de runs completadas. Entre quienes llegan al duelo final, gana el 86 %, 58 % y 64 %, respectivamente; el porcentaje de llegada al final es 66,5 %, 59 % y 51,5 %. Bot que compra sin pensar (La Clásica): 0 %. Son resultados de simulación, no datos de jugadores.
 
 ## Restricciones que respeta
 

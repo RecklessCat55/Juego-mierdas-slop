@@ -1,0 +1,316 @@
+--!strict
+-- Bots que juegan con las reglas reales y miden el ritmo: cuándo se abre cada
+-- zona, cada cuánto hay algo que comprar y cuándo llega el primer renacer.
+--   lune run tests/balance            → tabla resumida
+--   lune run tests/balance 180        → minutos simulados
+local process = require("@lune/process")
+local Tree = require("./tree")
+
+local shared, load = Tree.mount("src/shared")
+local Config = load(shared.Config)
+local Economy = load(shared.Util.Economy)
+local Herding = load(shared.Util.Herding)
+local RunSim = load(shared.Util.RunSim)
+local Pickups = load(shared.Util.Pickups)
+local RunPilot = load(shared.Util.RunPilot)
+local Species = load(shared.Species)
+local Tops = load(shared.Tops)
+local Rng = load(shared.Kit.Rng)
+
+local MINUTES = tonumber(process.args[1]) or 150
+-- ajustes de prueba sin tocar el código:  lune run tests/balance 90 Animals.sellSeconds=8
+for index = 2, #process.args do
+	local path, value = string.match(process.args[index], "^([%w%.]+)=([%-%d%.e]+)$")
+	local at: any = Config
+	local keys = string.split(path :: string, ".")
+	for i = 1, #keys - 1 do
+		at = at[keys[i]]
+	end
+	at[keys[#keys]] = tonumber(value)
+end
+
+local function clock(s: number): string
+	return string.format("%d:%02d", s // 60, math.floor(s % 60))
+end
+
+--- Quien conduce: cada cuarto de segundo mira adónde ir (recarga o grupo), con mal
+--- pulso, y embiste bien la mitad de las veces.
+local function driver(seed: number)
+	local rng = Rng.new(seed)
+	return function(state: any)
+		if state.tick % 2 ~= 0 then
+			return
+		end
+		-- el mismo objetivo que miraría el piloto; las recargas, sólo si pillan de camino
+		local now = state.input.now + state.t
+		local x, z = RunSim.aim(state)
+		local goal = RunPilot.target(state)
+		if goal then
+			local gx, gz = Herding.at(goal.seed, goal.zone, now)
+			local d = math.sqrt((gx - state.x) ^ 2 + (gz - state.z) ^ 2)
+			x, z = Herding.at(goal.seed, goal.zone, now + d / (Config.Run.moveSpeed * state.input.stats.speed))
+			local heading = math.atan2(x - state.x, z - state.z)
+			for _, pickup in Pickups.at(state.zone, Pickups.turnAt(now)) do
+				local dx, dz = pickup.x - state.x, pickup.z - state.z
+				if not state.taken[pickup.key] and dz > 0 and dz < z - state.z then
+					if math.abs(math.atan2(dx, dz) - heading) < 0.15 then
+						x, z = pickup.x, pickup.z
+					end
+				end
+			end
+		end
+		local angle = math.atan2(x - state.x, math.max(1, z - state.z)) / math.rad(Config.Run.cone)
+		RunSim.steer(state, state.tick, math.clamp(angle + rng:range(-0.1, 0.1), -1, 1))
+		if state.charges > 0 and rng:chance(0.05) then
+			if rng:chance(0.5) then
+				RunSim.dash(state, x, z)
+			else
+				RunSim.dash(state, rng:range(-50, 50), state.z + rng:range(10, 50))
+			end
+		end
+	end
+end
+
+--- `active` conduce; si no, va el piloto automático y lanza como el automático.
+local function play(active: boolean, seed: number, verbose: boolean)
+	local rng = Rng.new(seed)
+	local p: any = {
+		cash = 0, gems = 0, power = 0, spin = 0, magnet = 0, pen = 0, top = "wood", tops = { wood = true },
+		pets = {}, zone = 1, wall = Economy.wallHp(1), start = 1, index = {},
+		perks = { cash = 0, power = 0, bounty = 0, offline = 0 }, rebirths = 0,
+	}
+	local animals: { [number]: any } = {}
+	local byZone: { { any } } = {}
+	for zone = 1, Config.World.zones do
+		byZone[zone] = {}
+	end
+	local used: { [number]: boolean } = {}
+	local world = {
+		inZone = function(zone: number)
+			return byZone[zone]
+		end,
+		get = function(id: number)
+			return animals[id]
+		end,
+		hurt = function(id: number, amount: number): number
+			local a = animals[id]
+			a.hp = math.max(0, a.hp - amount)
+			if a.hp == 0 then
+				animals[id] = nil
+				table.remove(byZone[a.zone], table.find(byZone[a.zone], a))
+				Herding.forget(a.seed, a.zone)
+			end
+			return a.hp
+		end,
+		take = function(key: number): boolean
+			if used[key] then
+				return false
+			end
+			used[key] = true
+			return true
+		end,
+	}
+	local pilot = if active then driver(seed + 7) else nil
+	local seconds, longest = 0, 0
+	Herding.reset()
+	local nextId = 1
+	local pending: { { at: number, zone: number } } = {}
+	local now = 0
+
+	local function spawn(zone: number)
+		local star = true
+		for _, a in animals do
+			if a.zone == zone and Species.INCOME[Species.list[a.species].rarity] >= 9 then
+				star = false
+			end
+		end
+		local species, size, mutation =
+			Herding.roll(rng, zone, { weatherChance = 0.12, weatherMutation = 2, needsStar = star, mutationMult = 1 })
+		local hp = Economy.animalHp(species, size, mutation, zone)
+		local seats = {}
+		for index, other in byZone[zone] do
+			seats[index] = other.seed
+		end
+		animals[nextId] = {
+			id = nextId, zone = zone, species = species, size = size, mutation = mutation,
+			seed = Herding.seat(rng, seats, size), hp = hp, maxHp = hp,
+		}
+		table.insert(byZone[zone], animals[nextId])
+		nextId += 1
+	end
+	for zone = 1, Config.World.zones do
+		for _ = 1, Config.Animals.perZone do
+			spawn(zone)
+		end
+	end
+
+	local zoneAt: { [number]: number } = { [1] = 0 }
+	local rebirthAt: { number } = {}
+	--- cuándo se agota cada mejora
+	local spent: { [string]: number } = {}
+	local firstBuy, lastBuy, longestWait, runs, knocks = nil :: number?, 0, 0, 0, 0
+	local cycleBest = 0
+
+	local function income(): number
+		return Economy.baseIncome(p)
+	end
+	local function bought()
+		firstBuy = firstBuy or now
+		if now < 3600 then
+			longestWait = math.max(longestWait, now - lastBuy)
+		end
+		lastBuy = now
+	end
+	local function shopping()
+		for _ = 1, 60 do
+			local options: { { cost: number, value: number, buy: () -> () } } = {}
+			for _, kind in { "power", "spin", "magnet", "pen" } do
+				if p[kind] < Economy.upgradeMax(kind) then
+					local weight = if kind == "power" then 1 elseif kind == "pen" then 1.6 else 1.25
+					table.insert(options, {
+						cost = Economy.upgradeCost(kind, p[kind]),
+						value = weight,
+						buy = function()
+							p[kind] += 1
+							if p[kind] == Economy.upgradeMax(kind) and not spent[kind] then
+								spent[kind] = now
+							end
+						end,
+					})
+				end
+			end
+			for _, top in Tops.list do
+				if not top.how and not p.tops[top.id] and top.zone <= p.zone then
+					table.insert(options, {
+						cost = top.price,
+						value = 14,
+						buy = function()
+							p.tops[top.id] = true
+							p.top = top.id
+						end,
+					})
+				end
+			end
+			table.sort(options, function(a, b)
+				return a.cost / a.value < b.cost / b.value
+			end)
+			local best = options[1]
+			if not best or best.cost > p.cash then
+				return
+			end
+			p.cash -= best.cost
+			best.buy()
+			bought()
+		end
+	end
+
+	while now < MINUTES * 60 do
+		-- los que caigan en esta tirada hay que recordarlos
+		local dead = table.clone(animals)
+		-- lanzamiento: el jugador humano acierta el perfecto según su habilidad
+		local mult = if not active
+			then RunSim.launchMult(Config.Run.autoPower)
+			elseif rng:chance(0.5) then Config.Run.perfectMult
+			else rng:range(0.85, 1)
+		local stats = Economy.stats(p, 1)
+		if runs < Config.Run.rookieRuns then
+			stats.magnet = math.max(stats.magnet, Config.Run.rookieMagnet)
+		end
+		local r = RunSim.run({
+			stats = stats, launch = mult, world = world, now = now, startZone = p.start,
+			startX = rng:range(-30, 30), unlocked = p.zone, wallHp = p.wall, wallHpOf = Economy.wallHp,
+			focus = 0, rng = rng, top = p.top,
+		}, pilot)
+		runs += 1
+		seconds += r.duration
+		longest = math.max(longest, r.duration)
+		local perSecond = income()
+		for _, event in r.events do
+			if event.kind == RunSim.KIND.Pickup and event.value == Pickups.CLASS.coins then
+				local c = Config.Pickups
+				p.cash += math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds))
+			end
+		end
+		for _, ko in r.knocked do
+			local a = dead[ko.id]
+			local pet = { s = Species.list[a.species].id, z = a.size, m = a.mutation }
+			local worth = Economy.petIncome(pet) * Economy.cashMultiplier(p)
+			knocks += 1
+			p.cash += Economy.bounty(worth, ko.combo, p.perks.bounty)
+			local seen = p.index[pet.s] or {}
+			p.index[pet.s] = seen
+			seen[Economy.variantKey(pet.z, pet.m)] = true
+			local stays, out = Economy.placePet(p.pets, pet, Economy.slots(p, 0))
+			local sold = if not stays then pet else out
+			if sold then
+				p.cash += Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p))
+			end
+			table.insert(pending, { at = now + ko.t + rng:range(5, 11), zone = a.zone })
+		end
+		p.wall = r.wallHp
+		if r.unlocked > p.zone then
+			for z = p.zone + 1, r.unlocked do
+				if #rebirthAt == 0 then
+					zoneAt[z] = now
+				end
+			end
+			p.zone = r.unlocked
+		end
+		-- elige zona de salida: la más alta donde aún vence comunes en ≤ 4 golpes
+		local power = Economy.stats(p, 1).power
+		p.start = 1
+		for z = 1, p.zone do
+			if Config.Animals.hpBase * Config.Animals.hpPerZone ^ (z - 1) <= power * 5 then
+				p.start = z
+			end
+		end
+		local dt = r.duration + 1.4
+		p.cash += perSecond * dt
+		now += dt
+		for i = #pending, 1, -1 do
+			if pending[i].at <= now then
+				spawn(pending[i].zone)
+				table.remove(pending, i)
+			end
+		end
+		shopping()
+		local need = Economy.rebirthZone(p.rebirths)
+		if p.zone >= need and p.cash >= Economy.rebirthCost(p.rebirths) then
+			p.rebirths += 1
+			table.insert(rebirthAt, now)
+			p.cash, p.power, p.spin, p.magnet, p.pen = 0, 0, 0, 0, 0
+			p.zone, p.wall, p.start = 1, Economy.wallHp(1), 1
+			while #p.pets > Config.Rebirth.keep do
+				table.remove(p.pets)
+			end
+		end
+		cycleBest = math.max(cycleBest, p.zone)
+	end
+
+	if verbose then
+		print(`{if active then "activo" else "auto"} {seed}: primera compra {clock(firstBuy or 0)} · espera máx. 1ª hora {clock(longestWait)} · {runs} tiradas · {knocks} KO`)
+		print(string.format("  tirada media %.1f s, máx. %.1f s", seconds / runs, longest))
+		local line = "  zonas: "
+		for z = 2, Config.World.zones do
+			line ..= `{z}@{if zoneAt[z] then clock(zoneAt[z]) else "—"}  `
+		end
+		print(line)
+		local re = "  renaceres: "
+		for i = 1, math.min(10, #rebirthAt) do
+			re ..= clock(rebirthAt[i]) .. "  "
+		end
+		local out = "  mejoras agotadas:"
+		for _, kind in { "power", "spin", "magnet", "pen" } do
+			out ..= if spent[kind] then ` {kind}@{clock(spent[kind])}` else ""
+		end
+		print(out)
+		print(re .. `(total {#rebirthAt}, zona máx. {cycleBest}, ingreso final {string.format("%.3g", income())}/s)`)
+	end
+	return zoneAt, rebirthAt, firstBuy
+end
+
+for _, active in { true, false } do
+	for seed = 1, 2 do
+		play(active, seed * 101, true)
+	end
+end

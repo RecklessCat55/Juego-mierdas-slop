@@ -1,0 +1,403 @@
+--!strict
+--[[ Textos del juego: inglés (base) · español · portugués. ]]
+
+local Loc = require(script.Parent.Kit.Loc)
+
+local strings: Loc.Table = {}
+
+local function add(key: string, en: string, es: string, pt: string)
+	strings[key] = { en = en, es = es, pt = pt }
+end
+
+-- zonas
+add("zone_meadow", "Meadow", "Pradera", "Campina")
+add("zone_forest", "Forest", "Bosque", "Floresta")
+add("zone_beach", "Beach", "Playa", "Praia")
+add("zone_desert", "Desert", "Desierto", "Deserto")
+add("zone_jungle", "Jungle", "Jungla", "Selva")
+add("zone_savanna", "Savanna", "Sabana", "Savana")
+add("zone_snow", "Snow Land", "Tierra Helada", "Terra Gelada")
+add("zone_swamp", "Swamp", "Pantano", "Pântano")
+add("zone_candy", "Candy Land", "Reino Caramelo", "Terra dos Doces")
+add("zone_volcano", "Volcano", "Volcán", "Vulcão")
+add("zone_space", "Space", "Espacio", "Espaço")
+add("zone_void", "The Void", "El Vacío", "O Vazio")
+
+-- animales
+add("sp_chick", "Chick", "Pollito", "Pintinho")
+add("sp_bunny", "Bunny", "Conejito", "Coelhinho")
+add("sp_piggy", "Piggy", "Cerdito", "Porquinho")
+add("sp_cow", "Cow", "Vaca", "Vaca")
+add("sp_squirrel", "Squirrel", "Ardilla", "Esquilo")
+add("sp_fox", "Fox", "Zorro", "Raposa")
+add("sp_raccoon", "Raccoon", "Mapache", "Guaxinim")
+add("sp_bear", "Bear", "Oso", "Urso")
+add("sp_disco_cow", "Disco Cow", "Vaca Disco", "Vaca Disco")
+add("sp_crab", "Crab", "Cangrejo", "Caranguejo")
+add("sp_seagull", "Seagull", "Gaviota", "Gaivota")
+add("sp_turtle", "Turtle", "Tortuga", "Tartaruga")
+add("sp_flamingo", "Flamingo", "Flamenco", "Flamingo")
+add("sp_gecko", "Gecko", "Geco", "Lagartixa")
+add("sp_fennec", "Fennec", "Fénec", "Feneco")
+add("sp_camel", "Camel", "Camello", "Camelo")
+add("sp_scorpion", "Scorpion", "Escorpión", "Escorpião")
+add("sp_taco_cat", "Taco Cat", "Gato Taco", "Gato Taco")
+add("sp_frog", "Frog", "Rana", "Sapo")
+add("sp_parrot", "Parrot", "Loro", "Papagaio")
+add("sp_monkey", "Monkey", "Mono", "Macaco")
+add("sp_tiger", "Tiger", "Tigre", "Tigre")
+add("sp_meerkat", "Meerkat", "Suricata", "Suricato")
+add("sp_zebra", "Zebra", "Cebra", "Zebra")
+add("sp_giraffe", "Giraffe", "Jirafa", "Girafa")
+add("sp_lion", "Lion", "León", "Leão")
+add("sp_banana_duck", "Banana Duck", "Pato Plátano", "Pato Banana")
+add("sp_penguin", "Penguin", "Pingüino", "Pinguim")
+add("sp_seal", "Seal", "Foca", "Foca")
+add("sp_polar_bear", "Polar Bear", "Oso Polar", "Urso Polar")
+add("sp_mammoth", "Mammoth", "Mamut", "Mamute")
+add("sp_duck", "Duck", "Pato", "Pato")
+add("sp_beaver", "Beaver", "Castor", "Castor")
+add("sp_crocodile", "Crocodile", "Cocodrilo", "Crocodilo")
+add("sp_capybara", "Capybara", "Capibara", "Capivara")
+add("sp_king_capybara", "King Capybara", "Rey Capibara", "Rei Capivara")
+add("sp_gummy_bear", "Gummy Bear", "Osito de Goma", "Urso de Goma")
+add("sp_cotton_sheep", "Cotton Sheep", "Oveja de Algodón", "Ovelha Algodão")
+add("sp_donut_cat", "Donut Cat", "Gato Dónut", "Gato Donut")
+add("sp_choco_moose", "Choco Moose", "Alce de Choco", "Alce de Choco")
+add("sp_magma_slug", "Magma Slug", "Babosa de Magma", "Lesma de Magma")
+add("sp_fire_fox", "Blaze Fox", "Zorro de Fuego", "Raposa de Fogo")
+add("sp_lava_turtle", "Lava Turtle", "Tortuga de Lava", "Tartaruga de Lava")
+add("sp_baby_dragon", "Baby Dragon", "Dragoncito", "Dragãozinho")
+add("sp_robo_rex", "Robo Rex", "Robo Rex", "Robô Rex")
+add("sp_alien_blob", "Alien Blob", "Bicho Alien", "Bicho Alien")
+add("sp_moon_bunny", "Moon Bunny", "Conejo Lunar", "Coelho Lunar")
+add("sp_astro_dog", "Astro Dog", "Perro Astronauta", "Cão Astronauta")
+add("sp_space_whale", "Space Whale", "Ballena Espacial", "Baleia Espacial")
+add("sp_shadow_cat", "Shadow Cat", "Gato Sombra", "Gato Sombra")
+add("sp_glitch_goose", "Glitch Goose", "Ganso Glitch", "Ganso Glitch")
+add("sp_void_axolotl", "Void Axolotl", "Ajolote del Vacío", "Axolote do Vazio")
+add("sp_cosmic_unicorn", "Cosmic Unicorn", "Unicornio Cósmico", "Unicórnio Cósmico")
+add("sp_galaxy_cat", "Galaxy Cat", "Gato Galaxia", "Gato Galáxia")
+
+add("size_1", "", "", "")
+add("size_2", "Big", "Grande", "Grande")
+add("size_3", "Huge", "Enorme", "Enorme")
+add("size_4", "TITAN", "TITÁN", "TITÃ")
+add("mut_1", "", "", "")
+add("mut_2", "Golden", "de Oro", "de Ouro")
+add("mut_3", "Frozen", "de Hielo", "de Gelo")
+add("mut_4", "Shocked", "de Rayos", "de Raios")
+add("mut_5", "Candy", "de Caramelo", "de Doce")
+add("mut_6", "Rainbow", "Arcoíris", "Arco-íris")
+add("mut_7", "Shadow", "de Sombra", "das Sombras")
+
+-- peonzas
+add("top_wood", "Wooden Top", "Peonza de Madera", "Pião de Madeira")
+add("top_wood_d", "Grandpa's classic", "La clásica del abuelo", "O clássico do vovô")
+add("top_rubber", "Bouncy Top", "Peonza Saltarina", "Pião Saltador")
+add("top_rubber_d", "Hits cost 30% less spin", "Golpear gasta un 30% menos de giro", "Bater gasta 30% menos giro")
+add("top_saw", "Saw Top", "Peonza Sierra", "Pião Serra")
+add("top_saw_d", "45% chance to hit twice", "45% de golpear dos veces", "45% de bater duas vezes")
+add("top_hammer", "Hammer Top", "Peonza Martillo", "Pião Martelo")
+add("top_hammer_d", "Crits hit x5", "Los críticos pegan x5", "Críticos batem x5")
+add("top_magnet", "Magnet Top", "Peonza Imán", "Pião Ímã")
+add("top_magnet_d", "+70% magnet reach", "+70% de alcance del imán", "+70% de alcance do ímã")
+add("top_drill", "Drill Top", "Peonza Taladro", "Pião Broca")
+add("top_drill_d", "x3 damage to walls", "x3 de daño a los muros", "x3 de dano nos muros")
+add("top_comet", "Comet Top", "Peonza Cometa", "Pião Cometa")
+add(
+	"top_comet_d",
+	"Faster, and the first hit is x2.5",
+	"Más rápida y el primer golpe x2.5",
+	"Mais rápido e o 1º golpe x2.5"
+)
+add("top_storm", "Storm Top", "Peonza Tormenta", "Pião Tempestade")
+add("top_storm_d", "Every KO zaps 2 more animals", "Cada KO electrocuta a 2 más", "Cada KO eletrocuta mais 2")
+add("top_twin", "Twin Top", "Peonza Gemela", "Pião Gêmeo")
+add("top_twin_d", "Every hit lands twice", "Todos los golpes son dobles", "Todos os golpes são duplos")
+add("top_gravity", "Black Hole Top", "Peonza Agujero Negro", "Pião Buraco Negro")
+add("top_gravity_d", "Hits everything nearby", "Golpea a todos los de alrededor", "Acerta todos por perto")
+add("top_phoenix", "Phoenix Top", "Peonza Fénix", "Pião Fênix")
+add(
+	"top_phoenix_d",
+	"Comes back once with 50% spin",
+	"Renace una vez con 50% de giro",
+	"Renasce uma vez com 50% de giro"
+)
+add("top_star", "Star Top", "Peonza Estrella", "Pião Estrela")
+add("top_star_d", "Chains and x4 crits", "Cadenas y críticos x4", "Correntes e críticos x4")
+add("top_crown", "Royal Top", "Peonza Real", "Pião Real")
+add(
+	"top_crown_d",
+	"+10% cash. Starter Pack only",
+	"+10% dinero. Sólo en el Pack Inicial",
+	"+10% dinheiro. Só no Pacote Inicial"
+)
+add("top_lanegra", "La Negra", "La Negra", "La Negra")
+add(
+	"top_lanegra_d",
+	"Beat Nyx {n} times to claim her top",
+	"Gana a Nyx {n} veces y llévate su peonza",
+	"Vença a Nyx {n} vezes e leve o pião dela"
+)
+
+-- interfaz
+add("launch", "LAUNCH!", "¡LANZA!", "LANÇAR!")
+add("stop", "NOW!", "¡YA!", "JÁ!")
+add("perfect", "PERFECT!", "¡PERFECTO!", "PERFEITO!")
+add("good", "Good!", "¡Bien!", "Boa!")
+add("weak", "Weak…", "Flojo…", "Fraco…")
+add("combo", "COMBO x{n}", "COMBO x{n}", "COMBO x{n}")
+add("auto", "AUTO", "AUTO", "AUTO")
+-- durante la tirada
+add("dash", "DASH!", "¡EMBISTE!", "INVESTIR!")
+add(
+	"tip_dash",
+	"Tap the field: your top DASHES there!",
+	"¡Toca el campo y tu peonza EMBISTE hacia ahí!",
+	"Toque no campo: o pião INVESTE para lá!"
+)
+add(
+	"tip_dash_auto",
+	"AUTO plays alone… but YOU can still DASH!",
+	"El AUTO juega solo… ¡pero TÚ puedes EMBESTIR!",
+	"O AUTO joga sozinho… mas VOCÊ pode INVESTIR!"
+)
+add("pop_smash", "SMASH!", "¡GOLPAZO!", "PANCADA!")
+add("pop_crack", "CRACK!", "¡CRAC!", "CRAC!")
+add("pop_dodge", "DODGED!", "¡ESQUIVA!", "DESVIOU!")
+add("pop_boing", "BOING!", "¡BOING!", "BOING!")
+add("pop_boom", "BOOM!", "¡PUM!", "BUM!")
+add("pop_carom", "CAROM!", "¡CARAMBOLA!", "CARAMBOLA!")
+add("pop_strike", "STRIKE!", "¡PLENO!", "STRIKE!")
+add("pop_battery", "MORE SPIN!", "¡MÁS GIRO!", "MAIS GIRO!")
+add("pop_giant", "GIANT!", "¡GIGANTE!", "GIGANTE!")
+add("pop_bomb", "BOMB!", "¡BOMBA!", "BOMBA!")
+add("pop_coins", "COIN RAIN!", "¡MONEDAS!", "MOEDAS!")
+add("pop_clones", "CLONES!", "¡CLONES!", "CLONES!")
+add("pop_charge", "+1 DASH!", "¡+1 EMBESTIDA!", "+1 INVESTIDA!")
+add("pop_tackle", "TACKLE!", "¡PLACAJE!", "ENCONTRÃO!")
+add("pop_mud", "MUD!", "¡BARRO!", "LAMA!")
+add("pop_jump", "JUMP!", "¡SALTO!", "PULO!")
+add("steer_hint", "DRAG!", "¡ARRASTRA!", "ARRASTE!")
+add("up_power", "Power", "Fuerza", "Força")
+add("up_spin", "Spin", "Giro", "Giro")
+add("up_magnet", "Magnet", "Imán", "Ímã")
+add("up_pen", "Pen", "Corral", "Curral")
+add("tops", "Tops", "Peonzas", "Piões")
+add("zones", "Zones", "Zonas", "Zonas")
+add("home", "Home", "Casa", "Casa")
+add("locked", "Locked", "Cerrado", "Fechado")
+add(
+	"offline_d",
+	"Your dizzy animals earned {cash}",
+	"Tus animales mareados ganaron {cash}",
+	"Seus animais tontos ganharam {cash}"
+)
+add("equip", "Equip", "Equipar", "Equipar")
+add("equipped", "Equipped", "Equipada", "Equipado")
+add("needs_zone", "Reach {zone}", "Llega a {zone}", "Chegue em {zone}")
+add("needs_nyx", "Beat Nyx {a}/{b}", "Gana a Nyx {a}/{b}", "Vença a Nyx {a}/{b}")
+add("in_shop", "Starter Pack", "Pack Inicial", "Pacote Inicial")
+add("wall_left", "Wall: {n}", "Muro: {n}", "Muro: {n}")
+add("wall_down", "{zone} UNLOCKED!", "¡{zone} ABIERTA!", "{zone} ABERTA!")
+add("go_here", "Go!", "¡Ir!", "Ir!")
+add("you_are_here", "Here", "Aquí", "Aqui")
+add("sold", "Sold {what} +{cash}", "Vendido: {what} +{cash}", "Vendido: {what} +{cash}")
+add("caught", "{what} is dizzy! +{cash}", "¡{what} se ha mareado! +{cash}", "{what} ficou tonto! +{cash}")
+add("new_animal", "NEW ANIMAL!", "¡ANIMAL NUEVO!", "ANIMAL NOVO!")
+add("shout", "🎉 {who} caught {what}!", "🎉 ¡{who} ha conseguido {what}!", "🎉 {who} pegou {what}!")
+add("target_tip", "Tap an animal to aim at it", "Toca un animal para apuntarle", "Toque num animal para mirar nele")
+add("target_wall", "Aiming at the wall", "Apuntando al muro", "Mirando no muro")
+add("boost_x2power", "x2 power", "x2 fuerza", "x2 força")
+
+add("rebirth_t", "Start over, but STRONGER", "Empieza otra vez, pero MÁS FUERTE", "Recomece, mas MAIS FORTE")
+add(
+	"rebirth_gain",
+	"Cash x{a} → x{b}\nPower x{c} → x{d}\n{slot}+{g} 💎",
+	"Dinero x{a} → x{b}\nFuerza x{c} → x{d}\n{slot}+{g} 💎",
+	"Dinheiro x{a} → x{b}\nForça x{c} → x{d}\n{slot}+{g} 💎"
+)
+add("rebirth_slot", "+1 pen spot · ", "+1 hueco de corral · ", "+1 vaga no curral · ")
+add(
+	"rebirth_keep",
+	"You keep: tops, gems, index and your best {n} animals",
+	"Conservas: peonzas, gemas, álbum y tus {n} mejores animales",
+	"Você mantém: piões, gemas, álbum e seus {n} melhores animais"
+)
+add("rebirth_need_zone", "Reach {zone} first", "Primero llega a {zone}", "Primeiro chegue em {zone}")
+add("rebirth_go", "REBIRTH · {cash}", "RENACER · {cash}", "RENASCER · {cash}")
+
+add("perk_cash", "+10% cash forever", "+10% dinero para siempre", "+10% dinheiro para sempre")
+add("perk_power", "+10% power forever", "+10% fuerza para siempre", "+10% força para sempre")
+add("perk_bounty", "+20% cash per KO", "+20% dinero por KO", "+20% dinheiro por KO")
+add("perk_offline", "+1 h and +5% while away", "+1 h y +5% sin estar", "+1 h e +5% ausente")
+add(
+	"index_count",
+	"{a}/{b} found · +{c}% cash",
+	"{a}/{b} encontrados · +{c}% dinero",
+	"{a}/{b} achados · +{c}% dinheiro"
+)
+
+-- cielo
+add("sky_clear", "Clear sky", "Cielo despejado", "Céu limpo")
+add("sky_golden", "Golden Hour", "Hora Dorada", "Hora Dourada")
+add("sky_blizzard", "Blizzard", "Ventisca", "Nevasca")
+add("sky_thunder", "Thunderstorm", "Tormenta", "Tempestade")
+add("sky_sugar", "Sugar Rain", "Lluvia de Azúcar", "Chuva de Açúcar")
+add("sky_rainbow", "Rainbow", "Arcoíris", "Arco-íris")
+add("sky_eclipse", "Eclipse", "Eclipse", "Eclipse")
+add(
+	"sky_now",
+	"{sky}! Animals are mutating",
+	"¡{sky}! Los animales están mutando",
+	"{sky}! Os animais estão mutando"
+)
+add("forecast", "FORECAST", "PRONÓSTICO", "PREVISÃO")
+
+-- Nyx
+add("nyx_soon", "NYX arrives in {t}", "NYX llega en {t}", "NYX chega em {t}")
+add("nyx_here", "NYX IS HERE!", "¡NYX ESTÁ AQUÍ!", "A NYX CHEGOU!")
+add("nyx_join", "FIGHT NYX", "RETAR A NYX", "ENFRENTAR NYX")
+add("nyx_leave", "Leave", "Salir", "Sair")
+add(
+	"nyx_read",
+	"She read you! She blocks {band} shots",
+	"¡Os ha leído! Bloquea los tiros {band}",
+	"Ela leu vocês! Bloqueia tiros {band}"
+)
+add("nyx_learning", "Nyx is studying your shots…", "Nyx estudia vuestros tiros…", "Nyx estuda seus tiros…")
+add("band_soft", "SOFT", "SUAVES", "FRACOS")
+add("band_medium", "MEDIUM", "MEDIOS", "MÉDIOS")
+add("band_hard", "HARD", "FUERTES", "FORTES")
+add("nyx_rage", "NYX IS FURIOUS!", "¡NYX ESTÁ FURIOSA!", "A NYX ESTÁ FURIOSA!")
+add("nyx_win", "NYX DEFEATED!", "¡NYX DERROTADA!", "NYX DERROTADA!")
+add("nyx_lose", "Nyx escaped… next time!", "Nyx se escapa… ¡a la próxima!", "A Nyx fugiu… na próxima!")
+add("nyx_mvp", "Best hitter: {who}", "Más golpes: {who}", "Mais golpes: {who}")
+add("rescue", "RESCUED!", "¡RESCATE!", "RESGATE!")
+add("rescued", "{who} picked your top up!", "¡{who} ha levantado tu peonza!", "{who} levantou seu pião!")
+add("weakspot", "WEAK SPOT!", "¡PUNTO DÉBIL!", "PONTO FRACO!")
+add("blocked", "blocked", "bloqueado", "bloqueado")
+
+-- misiones
+add("quest_launch", "Launch {n} times", "Lanza {n} veces", "Lance {n} vezes")
+add("quest_knock", "Make {n} animals dizzy", "Marea a {n} animales", "Deixe {n} animais tontos")
+add(
+	"quest_perfect",
+	"Get {n} PERFECT launches",
+	"Clava {n} lanzamientos PERFECTOS",
+	"Acerte {n} lançamentos PERFEITOS"
+)
+add("quest_upgrade", "Buy {n} upgrades", "Compra {n} mejoras", "Compre {n} melhorias")
+add("quest_wall", "Break {n} walls", "Rompe {n} muros", "Quebre {n} muros")
+add("quest_big", "Catch {n} BIG animals", "Consigue {n} animales GRANDES", "Pegue {n} animais GRANDES")
+add("quest_mutant", "Catch {n} mutant animals", "Consigue {n} animales mutantes", "Pegue {n} animais mutantes")
+add("quest_epic", "Catch {n} Epic or better", "Consigue {n} Épicos o mejores", "Pegue {n} Épicos ou melhores")
+add("quest_nyx", "Beat Nyx {n} times", "Derrota a Nyx {n} veces", "Vença a Nyx {n} vezes")
+add("quest_found", "Find {n} new species", "Descubre {n} especies nuevas", "Descubra {n} espécies novas")
+
+-- tienda
+add("pass_x2cash", "x2 Cash", "x2 Dinero", "x2 Dinheiro")
+add(
+	"pass_x2cash_d",
+	"Forever: x2 from your animals while you play",
+	"Siempre x2 lo que dan tus animales jugando",
+	"Sempre x2 o que seus animais dão jogando"
+)
+add("pass_x2power", "x2 Power", "x2 Fuerza", "x2 Força")
+add(
+	"pass_x2power_d",
+	"Your tops hit twice as hard forever",
+	"Tus peonzas pegan el doble para siempre",
+	"Seus piões batem o dobro para sempre"
+)
+add("pass_fast", "Fast Spin", "Giro Rápido", "Giro Rápido")
+add("pass_fast_d", "Runs are 60% faster", "Las tiradas van un 60% más rápido", "As jogadas ficam 60% mais rápidas")
+add("pass_pens", "+6 Pen Spots", "+6 Huecos de Corral", "+6 Vagas no Curral")
+add(
+	"pass_pens_d",
+	"Room for 6 more dizzy animals",
+	"Sitio para 6 animales mareados más",
+	"Espaço para mais 6 animais tontos"
+)
+add("pass_vip", "VIP", "VIP", "VIP")
+add("pass_vip_d", "+20% cash and a golden name", "+20% dinero y nombre dorado", "+20% dinheiro e nome dourado")
+add("prod_starter", "Starter Pack", "Pack Inicial", "Pacote Inicial")
+add(
+	"prod_starter_d",
+	"Royal Top + 40 gems + 20 min x2 cash",
+	"Peonza Real + 40 gemas + 20 min x2 dinero",
+	"Pião Real + 40 gemas + 20 min x2 dinheiro"
+)
+add("prod_server2x", "Server Party", "Fiesta en el Server", "Festa no Servidor")
+add("prod_server2x_d", "x2 cash for EVERYONE, 15 min", "x2 dinero para TODOS, 15 min", "x2 dinheiro para TODOS, 15 min")
+add("prod_power15", "x2 Power 15 min", "x2 Fuerza 15 min", "x2 Força 15 min")
+add("prod_power15_d", "Break that wall now", "Rompe ese muro ya", "Quebre esse muro já")
+add("prod_cash_s", "Pocket Money", "Propina", "Trocado")
+add("prod_cash_s_d", "30 minutes of your income", "30 minutos de tus ingresos", "30 minutos da sua renda")
+add("prod_cash_m", "Piggy Bank", "Hucha", "Cofrinho")
+add("prod_cash_m_d", "2.5 hours of your income", "2,5 horas de tus ingresos", "2,5 horas da sua renda")
+add("prod_cash_l", "Treasure Chest", "Cofre del Tesoro", "Baú do Tesouro")
+add("prod_cash_l_d", "10 hours of your income", "10 horas de tus ingresos", "10 horas da sua renda")
+add("prod_gems_s", "60 Gems", "60 Gemas", "60 Gemas")
+add("prod_gems_s_d", "For permanent perks", "Para ventajas permanentes", "Para vantagens permanentes")
+add("prod_gems_l", "300 Gems", "300 Gemas", "300 Gemas")
+add("prod_gems_l_d", "23% more value", "Un 23% más de valor", "23% mais valor")
+
+-- consejos de una sola vez
+add(
+	"tip_green",
+	"Stop the needle in the GREEN: +25% power",
+	"Para la aguja en lo VERDE: +25% de fuerza",
+	"Pare a agulha no VERDE: +25% de força"
+)
+add(
+	"tip_wall",
+	"Tap here to send your tops straight at the wall",
+	"Toca aquí para lanzar directo contra el muro",
+	"Toque aqui para lançar direto no muro"
+)
+add(
+	"tip_pens",
+	"Pen full! Make room or the weakest animal is sold",
+	"¡Corral lleno! Amplíalo o se venderá el animal más flojo",
+	"Curral cheio! Aumente ou o animal mais fraco é vendido"
+)
+add(
+	"tip_auto",
+	"AUTO unlocked: it launches by itself",
+	"AUTO desbloqueado: lanza solo",
+	"AUTO liberado: lança sozinho"
+)
+add(
+	"tip_rebirth",
+	"You can REBIRTH: more cash forever",
+	"Ya puedes RENACER: más dinero para siempre",
+	"Você já pode RENASCER: mais dinheiro para sempre"
+)
+add(
+	"tip_perks",
+	"Gems buy upgrades you never lose",
+	"Las gemas compran mejoras que no se pierden",
+	"Gemas compram melhorias que não se perdem"
+)
+add(
+	"tip_nyx",
+	"Blocked! Stop the needle on another color",
+	"¡Bloqueado! Para la aguja en otro color",
+	"Bloqueado! Pare a agulha em outra cor"
+)
+
+-- tutorial
+add("tuto_launch", "Tap to launch your top!", "¡Toca para lanzar tu peonza!", "Toque para lançar seu pião!")
+add("tuto_power", "Stop it in the GREEN!", "¡Páralo en lo VERDE!", "Pare no VERDE!")
+add("tuto_upgrade", "Upgrade your power!", "¡Mejora tu fuerza!", "Melhore sua força!")
+add(
+	"tuto_wall",
+	"Break the wall to open the next zone",
+	"Rompe el muro para abrir la siguiente zona",
+	"Quebre o muro para abrir a próxima zona"
+)
+add("tuto_top", "You can buy a new top!", "¡Puedes comprar otra peonza!", "Você pode comprar outro pião!")
+
+return strings

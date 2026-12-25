@@ -1,0 +1,72 @@
+{
+  "name": "Toy Car Loop",
+  "globIgnorePaths": ["**/*.spec.luau"],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "$properties": {
+        "CameraMaxZoomDistance": 90,
+        "CharacterWalkSpeed": 30,
+        "CharacterUseJumpPower": false,
+        "CharacterJumpHeight": 10,
+        "EnableMouseLockOption": false
+      },
+      "StarterPlayerScripts": { "Client": { "$path": "src/client" } }
+    },
+    "StarterGui": {
+      "$properties": { "ScreenOrientation": "LandscapeSensor", "ShowDevelopmentGui": false }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false,
+        "SignalBehavior": "Deferred",
+        "FallenPartsDestroyHeight": -200,
+        "Gravity": 150,
+        "GlobalWind": [0, 0, 0]
+      }
+    },
+    "Players": {
+      "$properties": { "CharacterAutoLoads": true, "RespawnTime": 1 }
+    },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [0.58, 0.52, 0.5],
+        "OutdoorAmbient": [0.72, 0.64, 0.58],
+        "Brightness": 2.2,
+        "ClockTime": 15.3,
+        "GeographicLatitude": 24,
+        "ColorShift_Top": [0.14, 0.08, 0],
+        "EnvironmentDiffuseScale": 0.5,
+        "EnvironmentSpecularScale": 0.5,
+        "ExposureCompensation": 0.08,
+        "ShadowSoftness": 0.4,
+        "GlobalShadows": true,
+        "LightingStyle": "Soft",
+        "Technology": "ShadowMap"
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.2,
+          "Offset": 0.1,
+          "Color": [1, 0.87, 0.74],
+          "Decay": [0.72, 0.52, 0.46],
+          "Glare": 0,
+          "Haze": 0.6
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": { "Intensity": 0.3, "Size": 22, "Threshold": 1.7 }
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": { "Brightness": 0.02, "Contrast": 0.06, "Saturation": 0.16, "TintColor": [1, 0.965, 0.92] }
+      }
+    },
+    "SoundService": { "$properties": { "RespectFilteringEnabled": true } },
+    "TextChatService": { "$properties": { "ChatVersion": "TextChatService" } }
+  }
+}

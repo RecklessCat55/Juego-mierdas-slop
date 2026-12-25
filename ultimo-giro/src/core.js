@@ -48,7 +48,7 @@
      CONFIGURACIÓN — todas las perillas de balance viven aquí
      ------------------------------------------------------------------ */
   const CFG = {
-    version: '0.1.0',
+    version: '0.2.0',
     dt: 1 / 120,                 // paso fijo de simulación
     barrios: 7, duelsPer: 3,     // 21 duelos; el tercero de cada barrio es de jefe
     // giro de la peonza de Nyx por barrio (medido con test/balance.js, no una fórmula)
@@ -73,6 +73,7 @@
     maxTime: 90,
   };
   const TOTAL = CFG.barrios * CFG.duelsPer;
+  const ASCENSION_RULES = ['goal', 'force', 'spin', 'toll'];
   const SLOTS = ['punta', 'anillo', 'peso', 'nucleo'];
   const SLOT_NAME = {
     punta: ['Punta', 'Tip'], anillo: ['Anillo', 'Ring'], peso: ['Peso', 'Weight'], nucleo: ['Núcleo', 'Core'],
@@ -363,7 +364,7 @@
     { id: 'engrase', n: ['Engrase', 'Grease job'], d: ['Tus cuatro piezas suben un nivel.', 'All four of your pieces gain a level.'],
       take(run) { for (const k of SLOTS) run.lv[k] = Math.min(CFG.lvlMax, run.lv[k] + 1); } },
     { id: 'cartera', n: ['Cartera de Nyx', "Nyx's wallet"], d: ['+18 ◈ ahora mismo.', '+18 ◈ right now.'],
-      take(run) { run.gold += 18; } },
+      take(run) { run.gold += 18; recordGold(run, 'cartera', 18); } },
   ];
   const BOON_BY_ID = {};
   for (const b of BOONS) BOON_BY_ID[b.id] = b;
@@ -416,6 +417,15 @@
   const BOSS_BY_ID = {};
   for (const b of BOSSES) BOSS_BY_ID[b.id] = b;
   BOSS_BY_ID[FINAL.id] = FINAL;
+  // Segunda fase sólo para jefes de barrio; La Negra conserva su enfado final.
+  const BOSS_PHASES = {
+    coraza: { trigger: 'half', label: ['LA CORAZA SE ABRE', 'THE SHELL CRACKS'] },
+    sedienta: { trigger: 'half', label: ['LA SEDIENTA APRIETA', 'THE THIRSTY TOP TIGHTENS'] },
+    gemelas: { trigger: 'one-left', label: ['QUEDA UNA GEMELA', 'ONLY ONE TWIN LEFT'] },
+    ancla: { trigger: 'half', label: ['EL ANCLA DESPIERTA', 'THE ANCHOR WAKES'] },
+    puas: { trigger: 'half', label: ['LAS PÚAS MUERDEN MÁS', 'THE SPIKES BITE HARDER'] },
+    espejo: { trigger: 'half', label: ['EL ESPEJO ACELERA', 'THE MIRROR SPEEDS UP'] },
+  };
   const NYXTOP_BY_ID = {};
   for (const t of NYX_TOPS) NYXTOP_BY_ID[t.id] = t;
 
@@ -567,15 +577,17 @@
   // golpe «de ficha»: lo que enseña la interfaz como FUERZA × MULTI
   function power(S) { return S.fuerza * S.multi * S.xmulti; }
 
-  function eachHook(run, name, fn) {
+  function collectHooks(run) {
+    const hooks = [];
     for (const slot of SLOTS) {
       const def = PIECE_BY_ID[run.pieces[slot]];
-      if (def && def[name]) fn(def, run.lv[slot], null);
+      if (def) hooks.push({ def, level: run.lv[slot], item: null });
     }
-    for (const it of run.stickers) {
-      const def = STICKER_BY_ID[it.id];
-      if (def && def[name]) fn(def, 1, it);
+    for (const item of run.stickers) {
+      const def = STICKER_BY_ID[item.id];
+      if (def) hooks.push({ def, level: 1, item });
     }
+    return hooks;
   }
 
   function descOf(def, lvl, lang) {
@@ -588,26 +600,129 @@
   }
 
   /* ------------------------------------------------------------------
+     CONTRATOS DE NYX · objetivos opcionales con recompensa en oro.
+     La selección se guarda en la run y sólo paga si se gana el duelo.
+     ------------------------------------------------------------------ */
+  const CONTRACTS = [
+    { id: 'perfect', reward: 5, title: ['Lanzamiento perfecto', 'Perfect launch'], desc: ['Acierta la zona dorada al lanzar.', 'Hit the gold zone on launch.'] },
+    { id: 'swift', reward: 6, title: ['Victoria relámpago', 'Swift victory'], desc: ['Gana este duelo en 18 segundos o menos.', 'Win this duel in 18 seconds or less.'] },
+    { id: 'reserve', reward: 8, title: ['Con giro de sobra', 'Spin to spare'], desc: ['Gana conservando al menos el 40 % de tu giro.', 'Win with at least 40% of your Spin left.'] },
+    { id: 'streak', reward: 7, title: ['Sin perder el ritmo', 'Keep the chain'], desc: ['Gana con una racha máxima de 8 golpes.', 'Win with a best streak of 8 hits.'] },
+    { id: 'wall', reward: 7, title: ['Contra las cuerdas', 'Wall banger'], desc: ['Gana tras hacer daño de muro a Nyx.', 'Win after dealing wall-slam damage to Nyx.'] },
+    { id: 'counter', reward: 9, title: ['Aguanta su lectura', 'Take her counter'], desc: ['Gana aunque Nyx venga preparada contra ti.', 'Win even though Nyx came prepared for you.'] },
+  ];
+  function contractOffers(run) {
+    const growth = Math.floor((run && run.stage || 0) / 3);
+    // First offer set teaches the three cleanest objectives. Later sets rotate
+    // deterministically from a run-local seed, without consuming combat RNG.
+    let picked;
+    if (!run || run.stage === 0) picked = ['perfect', 'swift', 'reserve'];
+    else {
+      const pool = CONTRACTS.filter((c) => c.id !== 'counter' || !!(run.next && run.next.counter));
+      const start = ((run.contractSeed || run.seed || 0) + run.stage * 3) % pool.length;
+      picked = [0, 1, 2].map((i) => pool[(start + i) % pool.length].id);
+    }
+    return picked.map((id) => {
+      const c = CONTRACTS.find((x) => x.id === id);
+      return Object.assign({}, c, { reward: c.reward + growth });
+    });
+  }
+  const LEDGER_KINDS = new Set(['start', 'opening', 'duelo', 'sobrante', 'aurora', 'ahorro', 'aguante', 'contrato', 'cartera', 'hucha', 'apuesta', 'reroll', 'sticker', 'piece', 'venta', 'upgrade', 'slot', 'ascension']);
+  function ensureLedger(run, openingBalance) {
+    if (!run.ledger || typeof run.ledger !== 'object') {
+      const opening = Math.max(0, Number.isFinite(openingBalance) ? openingBalance : (Number.isFinite(run.gold) ? run.gold : 0));
+      run.ledger = { in: opening, out: 0, entries: opening ? [[run.stage || 0, 'opening', opening, opening]] : [] };
+    }
+    return run.ledger;
+  }
+  function recordGold(run, kind, amount, stage) {
+    if (!run || !Number.isFinite(amount) || !amount) return;
+    const ledger = ensureLedger(run, run.gold - amount);
+    if (amount > 0) ledger.in += amount; else ledger.out -= amount;
+    ledger.entries.push([Number.isInteger(stage) ? stage : (run.stage || 0), kind, amount, run.gold]);
+    if (ledger.entries.length > 32) ledger.entries.shift();
+  }
+  function resolveContract(run, duel, won) {
+    const active = run && run.contract;
+    if (run) run.contract = null;
+    if (!active) return null;
+    const left = duel && duel.P && duel.P.giroMax > 0 ? duel.P.giro / duel.P.giroMax : 0;
+    const done = !!won && (
+      (active.id === 'perfect' && !!duel.perfect) ||
+      (active.id === 'swift' && duel.t <= 18) ||
+      (active.id === 'reserve' && left >= 0.4) ||
+      (active.id === 'streak' && duel.bestRacha >= 8) ||
+      (active.id === 'wall' && !!(duel.src && duel.src.muro > 0)) ||
+      (active.id === 'counter' && !!duel.counter)
+    );
+    const reward = done ? Math.max(0, active.reward | 0) : 0;
+    if (reward) { run.gold += reward; recordGold(run, 'contrato', reward, Number.isInteger(active.stage) ? active.stage : run.stage); }
+    return { id: active.id, success: done, reward };
+  }
+
+  /* ------------------------------------------------------------------
      RUN
      ------------------------------------------------------------------ */
   function createRun(opts) {
     opts = opts || {};
     if (opts.seed !== undefined && opts.seed !== null) setSeed(opts.seed); else setSeed(null);
     const kit = KIT_BY_ID[opts.kit] || KITS[0];
+    const runSeed = getSeed();
     const run = {
-      v: CFG.version, seed: getSeed(), mode: opts.mode || 'torneo', kit: kit.id,
+      v: CFG.version, seed: runSeed, contractSeed: runSeed === null ? (Math.random() * 0x100000000) >>> 0 : runSeed, mode: opts.mode || 'torneo', kit: kit.id,
+      ascension: opts.mode === 'ascension' && opts.ascension ? { level: opts.ascension.level, rules: Object.assign({}, opts.ascension.rules) } : null,
       stage: 0, gold: CFG.startGold, slots: CFG.slots,
+      ledger: { in: CFG.startGold, out: 0, entries: [[0, 'start', CFG.startGold, CFG.startGold]] },
       pieces: Object.assign({}, kit.pieces), lv: { punta: 1, anillo: 1, peso: 1, nucleo: 1 },
       stickers: [], boons: [], loot: null, shop: null, next: null,
       hab: { n: 0, crit: 0, racha: 0, roce: 0, muro: 0, recup: 0, oro: 0 },
       nyxLast: null, heat: clamp(opts.heat || 0, 0, 100), heat0: clamp(opts.heat || 0, 0, 100),
       bosses: 0, wins: 0, counterWins: 0, perfects: 0, bestHit: 0, bestRacha: 0, dealt: 0,
       bossOrder: shuffle(BOSSES.map((b) => b.id)),
-      over: false, won: false, achv: [],
+      over: false, won: false, achv: [], contract: null,
     };
     reseed(run, 'next');
     run.next = rollDuel(run);
     return run;
+  }
+
+  // Rechaza runs corruptas antes de restaurarlas; nunca muta ni intenta repararlas.
+  function isValidRunState(run) {
+    if (!run || typeof run !== 'object' || Array.isArray(run) || run.over || !Number.isInteger(run.stage) || run.stage < 0) return false;
+    const bonusSlots = Array.isArray(run.boons) ? run.boons.filter((id) => id === 'contrapeso').length : 0;
+    if (!KIT_BY_ID[run.kit] || !Number.isFinite(run.gold) || run.gold < 0 || !Number.isInteger(run.slots) || run.slots < 0 || run.slots > CFG.slotMax + bonusSlots) return false;
+    if (run.mode === 'ascension') {
+      const a = run.ascension;
+      if (!a || !Number.isInteger(a.level) || a.level < 1 || !a.rules || typeof a.rules !== 'object' || Array.isArray(a.rules)) return false;
+      const counts = ASCENSION_RULES.map((k) => a.rules[k]);
+      if (Object.keys(a.rules).some((k) => !ASCENSION_RULES.includes(k)) || counts.some((n) => !Number.isInteger(n) || n < 0 || n > a.level) || counts.reduce((sum, n) => sum + n, 0) !== a.level) return false;
+    } else if (run.ascension !== null && run.ascension !== undefined) return false;
+    if (run.ledger !== undefined) {
+      const L = run.ledger;
+      if (!L || !Number.isFinite(L.in) || L.in < 0 || !Number.isFinite(L.out) || L.out < 0 || !Array.isArray(L.entries) || L.entries.length > 32 ||
+        !L.entries.every((e) => Array.isArray(e) && e.length === 4 && Number.isInteger(e[0]) && e[0] >= 0 && LEDGER_KINDS.has(e[1]) && Number.isFinite(e[2]) && e[2] !== 0 && Number.isFinite(e[3]) && e[3] >= 0)) return false;
+    }
+    if (!run.pieces || !SLOTS.every((slot) => PIECE_BY_ID[run.pieces[slot]] && PIECE_BY_ID[run.pieces[slot]].slot === slot)) return false;
+    if (!run.lv || !SLOTS.every((slot) => Number.isInteger(run.lv[slot]) && run.lv[slot] >= 1 && run.lv[slot] <= CFG.lvlMax)) return false;
+    if (!Array.isArray(run.stickers) || run.stickers.length > run.slots || !run.stickers.every((it) => it && STICKER_BY_ID[it.id] && Number.isFinite(it.n || 0))) return false;
+    if (!Array.isArray(run.boons) || !run.boons.every((id) => !!BOON_BY_ID[id])) return false;
+    if (!Array.isArray(run.bossOrder) || !run.bossOrder.length || !run.bossOrder.every((id) => !!BOSS_BY_ID[id])) return false;
+    if (!run.next || !(BOSS_BY_ID[run.next.top] || NYXTOP_BY_ID[run.next.top]) || !ARENA_BY_ID[run.next.arena] || !WEATHER_BY_ID[run.next.wx] || !Number.isFinite(run.next.goal) || run.next.goal <= 0) return false;
+    if (!run.hab || !['n', 'crit', 'racha', 'roce', 'muro', 'recup', 'oro'].every((key) => Number.isFinite(run.hab[key]))) return false;
+    if (run.loot !== null && (!Array.isArray(run.loot) || !run.loot.length || !run.loot.every((id) => !!BOON_BY_ID[id]))) return false;
+    if (run.shop !== null) {
+      const shop = run.shop;
+      if (!shop || !Array.isArray(shop.stickers) || !Array.isArray(shop.pieces) || !Number.isInteger(shop.rerolls) || shop.rerolls < 0) return false;
+      if (!shop.stickers.every((o) => o && STICKER_BY_ID[o.id] && Number.isFinite(o.price) && o.price >= 0 && typeof o.sold === 'boolean')) return false;
+      if (!shop.pieces.every((o) => o && PIECE_BY_ID[o.id] && PIECE_BY_ID[o.id].slot === o.slot && Number.isFinite(o.price) && o.price >= 0 && typeof o.sold === 'boolean')) return false;
+    }
+    return true;
+  }
+  function isResumableSave(save) {
+    if (!save || save.v !== 1 || !['pre', 'shop'].includes(save.phase) || !isValidRunState(save.run)) return false;
+    if (!save.rng || !(save.rng.seed === null || (Number.isInteger(save.rng.seed) && save.rng.seed >= 0 && save.rng.seed <= 0xFFFFFFFF)) || !Number.isInteger(save.rng.state)) return false;
+    if (save.phase === 'shop' && !save.run.shop) return false;
+    return true;
   }
 
   function goalFor(stage) {
@@ -646,6 +761,7 @@
     let goal = goalFor(stage) * (top.gK || 1);
     if (boss) goal *= tier.jefe;
     if (read && read.def.mod.peaje) goal *= 1.08;
+    if (run.ascension && run.ascension.rules.goal) goal *= 1 + 0.04 * run.ascension.rules.goal;
     goal = Math.round(goal);
     return {
       stage, barrio, idx, boss, final, top: top.id, arena: arena.id, wx: wx.id,
@@ -674,24 +790,26 @@
     const wx = WEATHER_BY_ID[info.wx];
     const top = BOSS_BY_ID[info.top] || NYXTOP_BY_ID[info.top];
     const counter = info.counter ? NYX_BY_HABIT[info.counter] : null;
-    const rule = top.rule || {};
+    const rule = Object.assign({}, top.rule || {});
     // Rencor: sube ANTES de calcular las estadísticas de este duelo
     if (counter) for (const it of run.stickers) if (it.id === 'rencor') it.n = (it.n || 0) + 0.4;
     reseed(run, 'duel');               // con semilla: mismo lanzamiento → mismo duelo exacto
     const S = buildStats(run);
     const d = {
-      run, info, arena, wx, top, rule, S,
+      run, info, arena, wx, top, rule, S, hooks: null,
       mods: counter ? Object.assign({}, counter.mod) : {},
       counter: counter ? counter.habit : null,
       t: 0, acc: 0, phase: 'aim', over: false, win: false, cause: null,
+      bossPhase: 1, bossPhaseAt: null, phaseEnabled: true,
       bodies: [], P: null, N: null,
       racha: 0, bestRacha: 0, lastHit: -9, hits: 0, dMulti: 0,
-      dealt: 0, taken: 0, healed: 0, bestHit: 0, outs: 0, perfect: false,
+      dealt: 0, taken: 0, healed: 0, bestHit: 0, bestClash: 0, bestClashDetail: null, outs: 0, perfect: false,
       src: { base: 0, crit: 0, racha: 0, roce: 0, muro: 0, espinas: 0, clima: 0 },
       roceAcc: 0, roceT: 0, acidT: 0, flipT: 0, harvest: 0, wxT: wx.bolt || wx.hail || 0, windA: info.windA,
       pairCd: {}, ev: [], angry: false, goal: info.goal, startGold: run.gold,
     };
-    eachHook(run, 'start', (def, l, it) => def.start(d, l, it));
+    d.hooks = collectHooks(run);
+    for (let i = 0; i < d.hooks.length; i++) { const h = d.hooks[i], fn = h.def.start; if (fn) fn(d, h.level, h.item); }
     const stageK = CFG.nyxF0 + CFG.nyxF1 * info.stage;
     const decayP = S.decay * (wx.decay || 1) * (wx.decayP || 1) * (rule.decay || 1);
     d.P = mkBody(0, true, {
@@ -717,6 +835,12 @@
       d.bodies.push(nyxBody(info.goal / 2, 0.85));
     } else d.bodies.push(nyxBody(info.goal, 1));
     d.N = d.bodies.find((b) => b.team === 1);
+    const asc = run.ascension && run.ascension.rules;
+    if (asc && asc.force) for (const b of d.bodies) if (b.team === 1) b.fuerza *= 1 + 0.04 * asc.force;
+    if (asc && asc.spin) {
+      const k = Math.max(0.4, 1 - 0.04 * asc.spin);
+      for (const b of d.bodies) if (b.team === 0) { b.giro *= k; b.giroMax *= k; }
+    }
     // colocación provisional (antes del lanzamiento): Nyx ya espera en su lado
     placeNyx(d, Math.PI * 0.5);
     return d;
@@ -808,7 +932,8 @@
     if (!(dmg > 0)) return;
     if (!pb.main) { pb.giro -= dmg; return; }
     const e = { dmg: dmg * d.S.armor };
-    eachHook(d.run, 'hurt', (def, l, it) => def.hurt(e, d, l, it));
+    const hooks = d.hooks;
+    for (let i = 0; i < hooks.length; i++) { const h = hooks[i], fn = h.def.hurt; if (fn) fn(e, d, h.level, h.item); }
     pb.giro -= e.dmg;
     pb.hitT = d.t;
     d.taken += e.dmg;
@@ -816,6 +941,28 @@
     if (d.S.espinas > 0 && nb && nb.alive) {
       hurtNyx(d, nb, d.S.espinas * curPower(d), 'espinas', nb.x, nb.y);
     }
+  }
+
+  function triggerBossPhase(d) {
+    if (!d.phaseEnabled || !d.info.boss || d.info.final || d.bossPhase !== 1) return;
+    const enemies = d.bodies.filter((b) => b.team === 1 && b.alive);
+    if (!enemies.length) return;
+    const def = BOSS_PHASES[d.info.top];
+    if (!def) return;
+    const remaining = enemies.reduce((sum, b) => sum + Math.max(0, b.giro), 0);
+    const ready = def.trigger === 'one-left' ? enemies.length === 1 : remaining > 0 && remaining <= d.goal * 0.5;
+    if (!ready) return;
+    d.bossPhase = 2;
+    d.bossPhaseAt = d.t;
+    switch (d.info.top) {
+      case 'coraza': d.rule.weakHalf = false; for (const b of enemies) b.busca += 0.2; break;
+      case 'sedienta': d.P.decay *= 1.18; break;
+      case 'gemelas': for (const b of enemies) { b.fuerza *= 1.18; b.busca += 0.25; } break;
+      case 'ancla': for (const b of enemies) { b.fuerza *= 1.12; b.busca += 0.35; b.agarre *= 0.9; } break;
+      case 'puas': d.rule.recoil = 0.014; break;
+      case 'espejo': for (const b of enemies) { b.fuerza *= 1.12; b.busca += 0.2; } break;
+    }
+    d.ev.push({ t: 'bossPhase', id: d.info.top });
   }
 
   const curPower = (d) => d.S.fuerza * (d.S.multi + d.dMulti) * d.S.xmulti;
@@ -840,12 +987,20 @@
       if (d.rule.noCrit) critK = 1;
       h.x *= critK;
     }
-    eachHook(d.run, 'hit', (def, l, it) => def.hit(h, d, l, it));
+    const hooks = d.hooks;
+    for (let i = 0; i < hooks.length; i++) { const q = hooks[i], fn = q.def.hit; if (fn) fn(h, d, q.level, q.item); }
     if (d.rule.weakHalf && impact < 1) h.x *= 0.5;
-    const dmg = h.fuerza * h.multi * h.x * impact * (0.6 + 0.8 * share) * pb.pow * (d.wx.amp || 1) * (d.wx.ampP || 1);
+    const contact = 0.6 + 0.8 * share;
+    const weather = (d.wx.amp || 1) * (d.wx.ampP || 1);
+    const multi = h.multi * h.x;
+    const dmg = h.fuerza * multi * impact * contact * pb.pow * weather;
+    if (dmg > d.bestClash) {
+      d.bestClash = dmg;
+      d.bestClashDetail = { dmg, fuerza: h.fuerza, multi, impact, contact, body: pb.pow, weather };
+    }
     if (d.wx.harvest && d.hits % d.wx.harvest === 0 && d.harvest < 4) { d.harvest++; d.ev.push({ t: 'coin', x: cx, y: cy }); }
     hurtNyx(d, nb, dmg, 'base', cx, cy, {
-      crit: h.crit, racha: d.racha, impact, fuerza: h.fuerza, multi: h.multi * h.x, tag: h.tag, hit: true,
+      crit: h.crit, racha: d.racha, impact, fuerza: h.fuerza, multi, tag: h.tag, hit: true,
     });
     // de dónde sale tu daño (lo que Nyx lee)
     d.src.base -= dmg;
@@ -1005,7 +1160,8 @@
       }
     }
     // pasivas por tiempo
-    eachHook(d.run, 'tick', (def, l, it) => def.tick(d, dt, l, it));
+    const hooks = d.hooks;
+    for (let i = 0; i < hooks.length; i++) { const h = hooks[i], fn = h.def.tick; if (fn) fn(d, dt, h.level, h.item); }
     // clima activo
     if (W.bolt || W.hail) {
       d.wxT -= dt;
@@ -1047,6 +1203,7 @@
       }
       if (b.alive && b.team === 1) nyxAlive++;
     }
+    triggerBossPhase(d);
     if (nyxAlive === 0) { d.over = true; d.win = true; d.cause = 'parada'; }
     else if (d.P.giro <= 0) { d.over = true; d.win = false; d.cause = d.t > CFG.sudden ? 'tiempo' : 'giro'; d.P.alive = false; }
     else if (d.t >= CFG.maxTime) { d.over = true; d.win = false; d.cause = 'tiempo'; }
@@ -1106,9 +1263,12 @@
     }
     const tier = nyxTier(run.heat);
     if (d.counter && tier.pago > 0) pay.push(['aguante', tier.pago]);
-    eachHook(run, 'won', (def, l, it) => def.won(run, d, it, pay));
-    for (const p of pay) res.gold += p[1];
-    run.gold += res.gold;
+    const hooks = d.hooks || collectHooks(run);
+    for (let i = 0; i < hooks.length; i++) { const h = hooks[i], fn = h.def.won; if (fn) fn(run, d, h.item, pay); }
+    const toll = run.ascension && run.ascension.rules.toll ? Math.min(0.5, 0.05 * run.ascension.rules.toll) : 0;
+    const tithe = Math.floor(pay.reduce((sum, p) => sum + p[1], 0) * toll);
+    if (tithe > 0) pay.push(['ascension', -tithe]);
+    for (const p of pay) { res.gold += p[1]; run.gold += p[1]; recordGold(run, p[0], p[1]); }
     run.wins++;
     grant(run, 'ACH_FIRST_WIN');
     if (sp < 0.05) grant(run, 'ACH_CLUTCH');
@@ -1204,21 +1364,42 @@
   function reroll(run) {
     const c = rerollCost(run);
     if (!run.shop || run.gold < c) return false;
-    run.gold -= c; run.shop.rerolls++;
+    run.gold -= c; recordGold(run, 'reroll', -c); run.shop.rerolls++;
     makeShop(run, true);
     return true;
   }
+  function shopPreview(run, kind, index) {
+    if (!run || !run.shop) return null;
+    const clone = JSON.parse(JSON.stringify(run));
+    if (kind === 'sticker') {
+      const o = run.shop.stickers[index];
+      if (!o || o.sold) return null;
+      clone.stickers.push({ id: o.id, n: 0 });
+    } else if (kind === 'piece') {
+      const o = run.shop.pieces[index];
+      if (!o || o.sold) return null;
+      clone.pieces[o.slot] = o.id;
+    } else return null;
+    const project = (r) => {
+      const s = buildStats(r);
+      return { force: s.fuerza, multi: s.multi * s.xmulti, spin: s.giroMax, power: power(s) };
+    };
+    const before = project(run), after = project(clone);
+    const changed = ['force', 'multi', 'spin'].some((key) => Math.abs(before[key] - after[key]) > 0.001);
+    return { before, after, changed };
+  }
+
   function buySticker(run, i) {
     const o = run.shop && run.shop.stickers[i];
     if (!o || o.sold || run.gold < o.price || run.stickers.length >= run.slots) return false;
-    run.gold -= o.price; o.sold = true;
+    run.gold -= o.price; recordGold(run, 'sticker', -o.price); o.sold = true;
     run.stickers.push({ id: o.id, n: 0 });
     return true;
   }
   function buyPiece(run, i) {
     const o = run.shop && run.shop.pieces[i];
     if (!o || o.sold || run.gold < o.price) return false;
-    run.gold -= o.price; o.sold = true;
+    run.gold -= o.price; recordGold(run, 'piece', -o.price); o.sold = true;
     run.pieces[o.slot] = o.id;
     return true;
   }
@@ -1232,7 +1413,8 @@
   function sellSticker(run, idx) {
     const it = run.stickers[idx];
     if (!it) return false;
-    run.gold += sellValue(run, idx);
+    const value = sellValue(run, idx);
+    run.gold += value; recordGold(run, 'venta', value);
     run.stickers.splice(idx, 1);
     for (const s of run.stickers) if (s.id === 'chatarrero') s.n = (s.n || 0) + 3;
     return true;
@@ -1242,12 +1424,12 @@
     if (run.lv[slot] >= CFG.lvlMax) return false;
     const c = upgradeCost(run, slot);
     if (run.gold < c) return false;
-    run.gold -= c; run.lv[slot]++;
+    run.gold -= c; recordGold(run, 'upgrade', -c); run.lv[slot]++;
     return true;
   }
   function buySlot(run) {
     if (run.slots >= CFG.slotMax || run.gold < CFG.slotPrice) return false;
-    run.gold -= CFG.slotPrice; run.slots++;
+    run.gold -= CFG.slotPrice; recordGold(run, 'slot', -CFG.slotPrice); run.slots++;
     return true;
   }
 
@@ -1273,16 +1455,17 @@
   }
 
   const CORE = {
-    CFG, TOTAL, SLOTS, SLOT_NAME, TAU, clamp,
+    CFG, TOTAL, ASCENSION_RULES, SLOTS, SLOT_NAME, TAU, clamp,
     rnd01, rnd, pick, setSeed, getSeed, seedOf, rngState, rngRestore,
     ARENAS, ARENA_BY_ID, WEATHERS, WEATHER_BY_ID,
     PIECES, PIECE_BY_ID, STICKERS, STICKER_BY_ID, KITS, KIT_BY_ID, kitOpen, BOONS, BOON_BY_ID, takeLoot, continueEndless,
-    NYX_TOPS, NYXTOP_BY_ID, BOSSES, BOSS_BY_ID, FINAL,
+    NYX_TOPS, NYXTOP_BY_ID, BOSSES, BOSS_BY_ID, BOSS_PHASES, FINAL,
     NYX_COUNTERS, NYX_BY_HABIT, NYX_TIERS, NYX_HEAT, NYX_SAY, nyxTier, nyxRead,
     ACHIEVEMENTS, ACH_BY_ID,
-    buildStats, power, curPower, descOf, createRun, goalFor, rollDuel,
+    buildStats, power, curPower, descOf, createRun, isValidRunState, isResumableSave, goalFor, rollDuel,
     startDuel, launch, step, physStep, simulate, finishDuel, inGap,
-    makeShop, reroll, rerollCost, buySticker, buyPiece, sellSticker, sellValue,
+    CONTRACTS, contractOffers, resolveContract,
+    makeShop, reroll, rerollCost, shopPreview, buySticker, buyPiece, sellSticker, sellValue,
     upgrade, upgradeCost, buySlot, fmt, dailyInfo,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = CORE;

@@ -1,0 +1,632 @@
+--!nocheck
+--[[ Partidas propias de Spin Tops For Animals: se juegan pulsando los botones de verdad. ]]
+local Interfaz = require("../mundo/interfaz")
+local Reloj = require("../mundo/reloj")
+local Servicios = require("../mundo/servicios")
+
+return function(t)
+	--- Texto del botón grande según el idioma de cada cual.
+	local function boton(p, c, clave)
+		return c:botones(p:modulo(c, "Shared.Kit.Loc").t(clave))[1]
+	end
+	local function aguja(c)
+		for _, hijo in c.guiJugador.Launch.Meter:GetChildren() do
+			if hijo.Name == "Frame" and hijo.ZIndex == 4 then
+				return hijo.Position.X.Scale
+			end
+		end
+		return 0
+	end
+	--- Lanza parando la aguja cerca de un valor. Devuelve si ha podido.
+	local function lanza(p, c, valor)
+		local grande = boton(p, c, "launch")
+		if not grande or not c:pulsa(grande) then
+			return false
+		end
+		p:hasta(3, function()
+			return math.abs(aguja(c) - valor) < 0.05
+		end)
+		local para = boton(p, c, "stop")
+		return para ~= nil and c:pulsa(para)
+	end
+	local function listo(p, c, limite)
+		return p:hasta(limite or 20, function()
+			return boton(p, c, "launch") ~= nil and p:modulo(c, "Controllers.Launcher").isIdle()
+		end)
+	end
+	local function visibles(c)
+		local lista = {}
+		for _, b in c:botones() do
+			table.insert(lista, c:texto(b))
+		end
+		return table.concat(lista, " | ")
+	end
+
+	t.caso("primeros minutos: quien acaba de entrar aprende jugando", function()
+		local p = t.nueva({})
+		p:corre(3)
+		local c = p:entra({ nombre = "Ana", id = 1001, dispositivo = t.DISPOSITIVOS.movil })
+		p:corre(3)
+		local inicio = p:ahora()
+		-- al entrar: lanzar, la primera mejora, tienda… y poco más
+		t.vale(boton(p, c, "launch") ~= nil, "no hay botón de lanzar")
+		t.vale(#c:botones() <= 8, `demasiados botones para empezar ({#c:botones()}): {visibles(c)}`)
+		t.vale(boton(p, c, "auto") == nil, "el automático se ve antes de tiempo")
+		local primera, tercera, zona2
+		for vuelta = 1, 60 do
+			if not listo(p, c) then
+				t.vale(false, `la vuelta {vuelta} no termina: {visibles(c)}`)
+				break
+			end
+			for _, clave in { "up_power", "up_spin", "up_magnet", "up_pen" } do
+				local b = boton(p, c, clave)
+				if b then
+					c:pulsa(b, if clave == "up_power" then 0.9 else 0.1)
+				end
+			end
+			-- compra la peonza que se pueda pagar
+			local Hud = p:modulo(c, "Controllers.Hud")
+			local mejor = Hud.affordableTop()
+			if mejor then
+				local Net = p:modulo(c, "Shared.Kit.Net")
+				p:como(c, function()
+					Net.fire("BuyTop", mejor)
+				end)
+				p:corre(0.3)
+			end
+			lanza(p, c, if vuelta % 3 == 0 then 0.6 else 0.87)
+			p:corre(0.5)
+			local up = t.publico(p, c, "up")
+			local total = up.power + up.spin + up.magnet + up.pen
+			primera = primera or (total >= 1 and p:ahora() - inicio) or nil
+			tercera = tercera or (total >= 3 and p:ahora() - inicio) or nil
+			zona2 = zona2 or (t.publico(p, c, "zone") >= 2 and p:ahora() - inicio) or nil
+			if zona2 then
+				break
+			end
+		end
+		t.vale(primera and primera < 25, `primera mejora a los {primera} s`)
+		t.vale(tercera and tercera < 60, `tercera mejora a los {tercera} s`)
+		t.vale(zona2 and zona2 < 240, `segunda zona a los {zona2} s`)
+		listo(p, c)
+		p:corre(2)
+		t.vale(t.publico(p, c, "step") >= 5, `el tutorial se queda en el paso {t.publico(p, c, "step")}`)
+		t.vale(boton(p, c, "tops") ~= nil and boton(p, c, "quests") ~= nil, `faltan menús: {visibles(c)}`)
+		t.igual(t.publico(p, c, "start"), 2, "tras romper el muro se juega en la zona nueva")
+	end)
+
+	t.caso("quien llega tarde ve lo de los demás", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		for _, animal in { "capybara/3/2", "bear/2/1", "fox/1/6" } do
+			t.orden(p, a, "give " .. animal)
+		end
+		t.orden(p, a, "zone 3")
+		p:corre(2)
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(5)
+		t.igual(#b.servicios.Workspace.Pens:GetChildren(), 3, "animales de Ana que ve Leo")
+		t.igual(#a.servicios.Workspace.Walls:GetChildren(), 10, "muros en pie para Ana (zona 3 de 12)")
+		t.igual(#b.servicios.Workspace.Walls:GetChildren(), 12, "muros en pie para Leo")
+		-- una tirada de Ana la ve también Leo
+		lanza(p, a, 0.87)
+		p:corre(1)
+		t.vale(#b.servicios.Workspace.Tops:GetChildren() >= 1, "Leo no ve la peonza de Ana")
+	end)
+
+	t.caso("apuntar: tocar un animal o el muro", function()
+		local p = t.nueva({ creador = 1001 })
+		p:corre(2)
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(5)
+		local Field = p:modulo(a, "Controllers.Field")
+		local tocado = false
+		for _, modelo in a.servicios.Workspace:GetDescendants() do
+			if modelo:IsA("Model") and modelo.PrimaryPart and modelo.Name ~= "Ana" and not tocado then
+				local en = modelo.PrimaryPart.Position
+				if en.Z > 96 and en.Z < 150 and a:tocaMundo(en + require("@lune/roblox").Vector3.new(0, 1.5, 0)) then
+					tocado = Field.focus > 0
+				end
+			end
+		end
+		t.vale(tocado, "no se puede apuntar a ningún animal tocándolo")
+		t.orden(p, a, "zone 2")
+		p:corre(1)
+		local muro = p:modulo(a, "Controllers.Launcher").wallButton()
+		t.vale(a:pulsa(muro) and Field.focus == -1, "el botón del muro no apunta al muro")
+	end)
+
+	t.caso("automático, corral lleno y consejos", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		for i = 1, 30 do
+			t.orden(p, a, `give {if i % 2 == 0 then "chick/1/1" else "bunny/2/1"}`)
+		end
+		p:corre(1)
+		local datos = t.datos(p, a)
+		t.igual(#datos.pets, t.publico(p, a, "slots"), "el corral no se llena hasta su tope")
+		t.igual(datos.pets[1].s, "bunny", "el corral no se queda con los mejores")
+		for _ = 1, 13 do
+			listo(p, a)
+			lanza(p, a, 0.3)
+			p:corre(1)
+		end
+		listo(p, a)
+		p:corre(1)
+		local auto = p:modulo(a, "Controllers.Launcher").autoButton()
+		t.vale(auto.Visible, "tras 12 lanzamientos no aparece el automático")
+		t.vale(a:pulsa(auto), "no se puede pulsar AUTO")
+		p:corre(1)
+		t.igual(t.datos(p, a).auto, true, "automático activado")
+		local antes = t.publico(p, a, "launches")
+		p:corre(40)
+		t.vale(t.publico(p, a, "launches") - antes >= 4, "el automático no lanza solo")
+	end)
+
+	t.caso("renacer: se conserva lo prometido", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		for _, linea in { "zone 4", "give cow/3/1", "give bear/2/1", "give fox/1/1", "give chick/1/1", "top saw" } do
+			t.orden(p, a, linea)
+		end
+		t.orden(p, a, "cash 8000000")
+		p:corre(2)
+		local gemas = t.datos(p, a).gems
+		local menu = boton(p, a, "rebirth")
+		t.vale(menu ~= nil and a:pulsa(menu), "no se puede abrir la ventana de renacer")
+		p:corre(0.6)
+		local go = nil
+		for _, b in a:botones("rebirth") do
+			if b ~= menu then
+				go = b
+			end
+		end
+		t.vale(go ~= nil and a:pulsa(go), "no se puede pulsar RENACER")
+		p:corre(2)
+		local datos = t.datos(p, a)
+		t.igual(datos.rebirths, 1, "renaceres")
+		t.igual(datos.zone, 1, "zona tras renacer")
+		-- sólo lo que han dado sus animales en los dos segundos que han pasado
+		t.vale(datos.cash < t.publico(p, a, "cps") * 4, `dinero tras renacer: {datos.cash}`)
+		t.igual(#datos.pets, 3, "animales que conserva")
+		for _, animal in datos.pets do
+			t.vale(animal.s ~= "chick", "no conserva los tres mejores")
+		end
+		t.vale(datos.tops.saw == true, "pierde las peonzas")
+		t.igual(datos.gems, gemas + 25, "gemas por renacer")
+		t.igual(#a.servicios.Workspace.Walls:GetChildren(), 12, "los muros vuelven a levantarse")
+	end)
+
+	t.caso("mientras no estabas", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "give capybara/3/2")
+		p:corre(2)
+		local porSegundo = t.publico(p, a, "cps")
+		p:cierra(p.servidores[1])
+		local dinero = 0
+		local q = t.nueva({ nube = p.nube, epoca = Reloj.epoca + 3600, creador = 1001 })
+		local b = q:entra({ nombre = "Ana", id = 1001 })
+		q:corre(5)
+		local offline = t.publico(q, b, "offline")
+		t.vale(offline ~= nil, "no hay premio por la hora fuera")
+		if offline then
+			t.cerca(offline.amount, porSegundo * 3600 * 0.5, porSegundo * 120, "dinero por una hora fuera")
+			dinero = t.datos(q, b).cash
+			t.vale(dinero >= offline.amount, "lo ganado fuera no se suma")
+			t.igual(q:modulo(b, "Kit.Panels").current(), "offline", "ventana de bienvenida")
+		end
+	end)
+
+	t.caso("el cielo cambia y los animales mutan", function()
+		local vistos = {}
+		for tramo = 0, 5 do
+			local p = t.nueva({ epoca = Reloj.epoca + tramo * 300 })
+			local a = p:entra({ nombre = "Ana", id = 1001 })
+			p:corre(12)
+			local Sky = p:modulo(a, "Shared.Util.Sky")
+			local ahora = nil
+			p:como(a, function()
+				ahora = Sky.at(a.servicios.Workspace:GetServerTimeNow())
+			end)
+			if ahora then
+				vistos[ahora.id] = true
+			end
+			p:corre(3)
+		end
+		t.vale(next(vistos) ~= nil, "ningún clima en seis tramos")
+	end)
+
+	t.caso("Nyx: tres personas, rescates, premios y una que se va", function()
+		local p = t.nueva({ creador = 1001 })
+		p:corre(1)
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Leo", id = 1002, idioma = "es-es", dispositivo = t.DISPOSITIVOS.movil })
+		local c = p:entra({ nombre = "Bia", id = 1003, idioma = "pt-br" })
+		p:corre(5)
+		t.orden(p, a, "nyx")
+		p:corre(1.5)
+		local gemas = t.datos(p, a).gems
+		for _, quien in { a, b, c } do
+			local entrar = boton(p, quien, "nyx_join")
+			t.vale(entrar ~= nil and quien:pulsa(entrar), `{quien.nombre} no puede entrar a la pelea`)
+		end
+		p:corre(1)
+		t.vale(t.publico(p, a, "fighting") and t.publico(p, b, "fighting"), "no están peleando")
+		local fuerza = { 0.25, 0.6, 0.9 }
+		local objetivo = {}
+		local rescates, tumbada = 0, false
+		local fin = false
+		for vuelta = 1, 900 do
+			for i, quien in { a, b, c } do
+				if quien.muerto then
+					continue
+				end
+				local Launcher = p:modulo(quien, "Controllers.Launcher")
+				if Launcher.isIdle() then
+					local grande = boton(p, quien, "launch")
+					if grande then
+						quien:pulsa(grande)
+						objetivo[quien] = fuerza[(vuelta // 60 + i) % 3 + 1]
+					end
+				elseif Launcher.isCharging() and math.abs(aguja(quien) - (objetivo[quien] or 0.9)) < 0.06 then
+					local para = boton(p, quien, "stop")
+					if para then
+						quien:pulsa(para)
+					end
+				end
+			end
+			p:corre(0.1)
+			rescates = (t.datos(p, a).stats.rescue or 0) + (t.datos(p, b).stats.rescue or 0)
+			local estadio = a.servicios.Workspace:FindFirstChild("Stadium")
+			for _, d in estadio:GetDescendants() do
+				if d:IsA("TextLabel") and d.Text == "🆘" then
+					tumbada = true
+				end
+			end
+			if vuelta == 200 then
+				p:sale(c)
+			end
+			if not t.publico(p, a, "fighting") then
+				fin = true
+				break
+			end
+		end
+		p:corre(3)
+		t.vale(fin, "la pelea no termina")
+		t.vale(tumbada, "ninguna peonza se queda tumbada")
+		t.vale(rescates >= 1, "ningún rescate en toda la pelea")
+		t.vale(t.datos(p, a).gems > gemas, "sin premio al terminar")
+		t.igual(t.publico(p, b, "fighting"), false, "Leo sigue atrapado en la pelea")
+		t.vale(#a.servicios.Workspace.Stadium:GetChildren() == 0, "el estadio no se vacía")
+		t.vale(listo(p, b, 5), "Leo no puede volver a lanzar")
+	end)
+
+	t.caso("renacer a media tirada no devuelve la zona ni los muros", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "zone 4")
+		t.orden(p, a, "cash 1e12")
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		p:corre(1)
+		t.orden(p, a, "launch 1")
+		p:corre(0.5)
+		p:como(a, function()
+			Net.fire("Rebirth")
+		end)
+		p:corre(25)
+		local datos = t.datos(p, a)
+		t.igual(datos.rebirths, 1, "renaceres")
+		t.igual(datos.zone, 1, "zona tras renacer")
+		t.igual(datos.wall, p:modulo(p.servidores[1], "Shared.Util.Economy").wallHp(1), "muro tras renacer")
+	end)
+
+	--- Lanza con una peonza fuerte; la función devuelta cuenta cuántos de los animales
+	--- que había al lanzar (cualquiera de las veces) ya no están.
+	local function tirada(p, c, antes)
+		local Herd = p:modulo(p.servidores[1], "Systems.Herd")
+		antes = antes or {}
+		for id in Herd.animals do
+			antes[id] = true
+		end
+		t.orden(p, c, "launch 0.87")
+		return antes, function()
+			local n = 0
+			for id in antes do
+				if not Herd.animals[id] then
+					n += 1
+				end
+			end
+			return n
+		end
+	end
+
+	for _, corte in { "relanza", "se va", "renace", "muere" } do
+		t.caso(`a mitad de tirada ({corte}) no se pierde ni se duplica nada`, function()
+			local p = t.nueva({ creador = 1001 })
+			local a = p:entra({ nombre = "Ana", id = 1001 })
+			p:corre(4)
+			t.orden(p, a, "top phoenix")
+			t.orden(p, a, "cash 1e12")
+			p:corre(1)
+			local antes, tumbados = tirada(p, a)
+			if corte == "relanza" then
+				p:corre(25)
+				tirada(p, a, antes)
+				p:corre(30)
+			elseif corte == "se va" then
+				p:corre(1.5)
+				p:sale(a)
+				p:corre(2)
+				a = p:entra({ nombre = "Ana", id = 1001 })
+				p:corre(6)
+			elseif corte == "renace" then
+				t.orden(p, a, "zone 4")
+				p:corre(1.5)
+				local Net = p:modulo(a, "Shared.Kit.Net")
+				p:como(a, function()
+					Net.fire("Rebirth")
+				end)
+				p:corre(25)
+			else
+				p:corre(1.5)
+				a.jugador.Character.Humanoid.Health = 0
+				p:corre(30)
+			end
+			local datos = t.datos(p, a)
+			t.vale(tumbados() > 0, "la tirada no tumba nada")
+			t.igual(datos.stats.knocks, tumbados(), "premios cobrados frente a animales vencidos")
+		end)
+	end
+
+	t.caso("a quien mira le llega cada vencido, aunque quien lanza se vaya", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(4)
+		local Net = p:modulo(b, "Shared.Kit.Net")
+		local Timeline = p:modulo(b, "Shared.Util.Timeline")
+		local KIND = p:modulo(b, "Shared.Util.RunSim").KIND
+		local vistos, envios = {}, 0
+		p:como(b, function()
+			Net.on("RunMore", function(lote)
+				envios += 1
+				for _, fila in lote do
+					for _, suceso in Timeline.decode(fila[2]) do
+						if suceso.kind == KIND.Knock then
+							vistos[suceso.id] = true
+						end
+					end
+				end
+			end)
+		end)
+		t.orden(p, a, "top phoenix")
+		p:corre(1)
+		local antes, tumbados = tirada(p, a)
+		p:corre(3)
+		p:sale(a)
+		p:corre(1)
+		t.vale(tumbados() > 0, "la tirada no tumba nada")
+		local Herd = p:modulo(p.servidores[1], "Systems.Herd")
+		for id in antes do
+			t.vale(Herd.animals[id] ~= nil or vistos[id], `el vencido {id} no se ha difundido`)
+		end
+		t.vale(envios <= 45, "más de 10 envíos por segundo")
+	end)
+
+	t.caso("se conduce y se embiste; los pasos imposibles se ignoran", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		local lados = {}
+		for _, volante in { -16, 16 } do
+			t.orden(p, a, "launch 0.87")
+			p:como(a, function()
+				Net.fire("Steer", 12, volante)
+				Net.fire("Steer", 1900, -volante)
+				Net.fire("Steer", 12, 99)
+				Net.fire("Steer", 0 / 0, 1)
+			end)
+			p:corre(1.5)
+			t.orden(p, a, "dash")
+			p:corre(0.2)
+			t.orden(p, a, "charges 3")
+			t.orden(p, a, "pickup bomb")
+			p:corre(30)
+			table.insert(lados, volante)
+		end
+		local stats = t.datos(p, a).stats
+		t.vale((stats.smashes or 0) + (stats.tackles or 0) > 0, "la embestida no golpea")
+		t.vale((stats.pickups or 0) >= 1, "la recarga forzada no se cuenta")
+	end)
+
+	t.caso("el texto de un premio por minutos dice lo que se cobra", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "give capybara/3/2")
+		for _, pase in { "x2cash", "vip" } do
+			t.orden(p, a, `buy {pase}`)
+		end
+		t.orden(p, a, "boost cash2 600")
+		p:corre(3)
+		local servidor = p.servidores[1]
+		local Rewards = p:modulo(servidor, "Kit.Rewards")
+		local Common = p:modulo(a, "Kit.Common")
+		local Fmt = p:modulo(a, "Shared.Kit.Fmt")
+		local cobra
+		p:como(servidor, function()
+			cobra = Rewards.cashFor(a.jugadorServidor, 60)
+		end)
+		local texto
+		p:como(a, function()
+			texto = Common.describe({ kind = "cash", n = 60 }).text
+		end)
+		t.vale(string.find(texto, Fmt.cash(cobra), 1, true) ~= nil, `dice «{texto}» y paga {Fmt.cash(cobra)}`)
+		-- y el nombre del VIP, dorado en su parcela
+		local dorados = 0
+		for _, d in a.servicios.Workspace:GetDescendants() do
+			if d:IsA("TextLabel") and d.Text == "Leo" and d.TextColor3.B < 0.5 then
+				dorados += 1
+			end
+		end
+		t.vale(dorados > 0, "el nombre VIP no sale dorado")
+	end)
+
+	t.caso("Nyx no se cura porque alguien salga y vuelva a entrar", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		local b = p:entra({ nombre = "Ana", id = 1002 })
+		p:corre(4)
+		t.orden(p, a, "nyx")
+		p:corre(2)
+		local function entra(cliente)
+			local Net = p:modulo(cliente, "Shared.Kit.Net")
+			p:como(cliente, function()
+				Net.fire("JoinNyx", false)
+				Net.fire("JoinNyx", true)
+			end)
+			p:corre(1)
+		end
+		local maxima
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		p:como(a, function()
+			Net.on("NyxState", function(_, max)
+				maxima = max
+			end)
+		end)
+		entra(a)
+		entra(b)
+		p:corre(1)
+		local antes = maxima
+		for _ = 1, 4 do
+			entra(b)
+		end
+		p:corre(1)
+		t.vale(antes ~= nil, "no hay pelea")
+		t.igual(maxima, antes, "vida máxima de Nyx")
+	end)
+
+	t.caso("tras abrir una zona se puede volver a la anterior", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "zone 2")
+		local RunView = p:modulo(a, "Controllers.RunView")
+		-- con la orden de prueba: no depende de que la interfaz esté libre a esa hora
+		local function tirada()
+			p:corre(1)
+			t.orden(p, a, "launch 0.87")
+			p:corre(0.5)
+			t.vale(RunView.isPlaying(), "no ha lanzado")
+			p:hasta(40, function()
+				return not RunView.isPlaying()
+			end)
+			p:corre(3)
+		end
+		tirada()
+		t.igual(t.datos(p, a).start, 2, "juega en la zona recién abierta")
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		p:como(a, function()
+			Net.fire("SetStart", 1)
+		end)
+		tirada()
+		t.igual(t.datos(p, a).start, 1, "zona elegida a mano")
+	end)
+
+	t.caso("si quien lanza se va, no quedan animales fantasma", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(4)
+		local Herd = p:modulo(p.servidores[1], "Systems.Herd")
+		local Field = p:modulo(b, "Controllers.Field")
+		local antes = {}
+		for id in Herd.animals do
+			antes[id] = true
+		end
+		-- con la peonza inicial y según el azar puede no tumbar nada
+		t.orden(p, a, "top phoenix")
+		p:corre(1)
+		t.orden(p, a, "launch 0.87")
+		-- el servidor va por detrás: a los 3 s ya ha calculado algún vencido
+		p:corre(3)
+		local tumbados = 0
+		for id in antes do
+			if not Herd.animals[id] then
+				tumbados += 1
+			end
+		end
+		t.vale(tumbados > 0, "la tirada no tumba nada")
+		p:sale(a)
+		p:corre(1)
+		local fantasmas = 0
+		for id in Field.animals do
+			if not Herd.animals[id] then
+				fantasmas += 1
+			end
+		end
+		t.igual(fantasmas, 0, "animales que Leo ve y ya no existen")
+	end)
+
+	t.caso("una misión imposible de descubrir se cambia por otra", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local datos = t.datos(p, a)
+		for _, especie in p:modulo(p.servidores[1], "Shared.Species").list do
+			datos.index[especie.id] = true
+		end
+		datos.quests.active[1] = { id = "found", have = 1, goal = 10 }
+		p:sale(a)
+		p:corre(2)
+		local b = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local activas = t.datos(p, b).quests.active
+		t.igual(#activas, 3, "misiones activas")
+		for _, mision in activas do
+			t.vale(mision.id ~= "found", "sigue pidiendo especies que no quedan")
+		end
+	end)
+
+	t.caso("un ajuste en caliente cambia lo que gana cada uno sin reiniciar", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "give capybara/3/2")
+		p:corre(2)
+		local antes = t.publico(p, a, "cps")
+		t.vale(antes > 0, "el animal no da dinero")
+		Servicios.ajuste(p.nube, "cash_mult", 2)
+		p:corre(2)
+		t.cerca(t.publico(p, a, "cps"), antes * 2, 0.01, "ingresos con dinero x2")
+	end)
+
+	t.caso("la pantalla no tapa los controles del móvil", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001, idioma = "es-es", dispositivo = t.DISPOSITIVOS.movilPequeno })
+		p:corre(4)
+		t.orden(p, a, "zone 6")
+		t.orden(p, a, "gems 100")
+		p:corre(2)
+		-- según la hora, Nyx puede abrir su ventana: aquí se miran los botones de juego
+		p:como(a, p:modulo(a, "Kit.Panels").close)
+		p:corre(1)
+		-- botón de saltar de Roblox: esquina inferior derecha
+		local vista = a.dispositivo.vista
+		for _, b in a:botones() do
+			local caja = Interfaz.caja(b)
+			local derecha, abajo = caja.x + caja.w, caja.y + caja.h
+			t.vale(
+				not (derecha > vista.X - 75 and abajo > vista.Y - 44 - 75),
+				`«{a:texto(b)}» ({b:GetFullName()}) cae encima del botón de saltar`
+			)
+		end
+	end)
+end
