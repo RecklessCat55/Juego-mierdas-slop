@@ -9,9 +9,10 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 |---|---|---|
 | 1 | Conducir la peonza, placajes, golpes de verdad, letras y sonidos, música, botón «TODO» (§1-8, 11) | en marcha |
 | 2 | Apuntar, racha, especial de cada peonza, copiloto, último tirón (§12) | diseñada |
-| 3 | Doce mundos distintos con portal (§13) | diseñada |
-| 4 | PvP y Coliseo (§14) | diseñada |
-| 5 | Rondas con cartas y jefe, momentos de zona (§9-10) | diseñada |
+| 3 | Clima que cambia la partida (§15) | diseñada |
+| 4 | Doce mundos distintos con portal (§13) | diseñada |
+| 5 | PvP y Coliseo (§14) | diseñada |
+| 6 | Rondas con cartas y jefe, momentos de zona (§9-10) | diseñada |
 
 ## Coches (Toy Car Loop) — `docs/COCHES.md`, `docs/CARRERAS.md`
 
@@ -19,7 +20,7 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 |---|---|---|
 | 1 | Repaso de luz, cámara y menús; botón «TODO»; base y 9 coches de muestra | en marcha |
 | 2 | Los otros 27 coches y los arreglos de la auditoría | esperando la muestra |
-| 3 | Carreras conducidas con el coche que elijas | diseñada |
+| 3 | Carreras conducidas con el coche que elijas, y clima que cambia el agarre | diseñada |
 | 4 | Más circuitos de carreras | por diseñar |
 
 ## Reglas para gastar poco

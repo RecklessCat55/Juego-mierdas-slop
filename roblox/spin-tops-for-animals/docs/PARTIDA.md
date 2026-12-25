@@ -316,7 +316,7 @@ corral sigue siendo el farmeo AFK; aquí es donde se juega.
 Se abren de una en una, para no marear: apuntar y girar desde la primera; embestida, a la 3.ª tirada;
 último tirón, a la 6.ª; especial, con la segunda peonza; copiloto, con 5 mascotas; PvP, en el mundo 3.
 
-## 13. Mundos con portal (fase 3)
+## 13. Mundos con portal (fase 4)
 
 Pedido: «que no sea todo uniforme, que sean mundos con un portal». Hoy son doce rectángulos iguales de
 120 × 130 en fila. Pasan a ser doce islas separadas, cada una con su forma, su cielo y **su regla**.
@@ -346,7 +346,7 @@ Pedido: «que no sea todo uniforme, que sean mundos con un portal». Hoy son doc
 | Espacio | pasarelas | poca gravedad: saltos enormes, meteoritos |
 | Vacío | trozos sueltos | portales dentro del campo que cambian de carril |
 
-## 14. PvP (fase 4)
+## 14. PvP (fase 5)
 
 Pedido: «que pudieses dañar a otras gentes si te activas el PvP».
 
@@ -360,3 +360,29 @@ Pedido: «que pudieses dañar a otras gentes si te activas el PvP».
 - **Coliseo:** portal propio en la plaza. Hasta 8 peonzas en un cuenco, girando en redondo, con fuerzas
   igualadas y bots para rellenar. Gana la última que gira. Reutiliza el estadio de Nyx.
 - Lo decide todo el servidor. Clasificación semanal de placajes.
+
+## 15. El clima cambia la partida (fase 3)
+
+Pedido: climatología «que sean game changers»: «se pone a nevar, el giro dura más, pero tienes menos control
+de dónde va». `Util/Sky.luau` ya da el calendario y el pronóstico; hoy sólo cambia mutaciones. Ahora cada
+cielo da algo bueno **y** algo que obliga a jugar distinto:
+
+| Cielo | A favor | A cambio |
+|---|---|---|
+| ❄️ Nevada | el giro se gasta un 35 % menos y corre un 10 % más | gira a la mitad y sigue resbalando de lado |
+| 🌧️ Lluvia (nuevo) | embestir por un charco llega el doble | el barro ocupa el doble |
+| ⚡ Tormenta | caen rayos avisados 1 s antes: meterse en el círculo da 4 s de daño ×2 | el rayo deja vacío ese sitio: hay que ir a por el siguiente |
+| 💨 Vendaval (nuevo) | los animales salen volando el doble de lejos | empuja de lado; cambia cada 8 s, con flechas |
+| 🍬 Azúcar | vallas y suelo rebotan y aceleran | los animales van a tope: esquivan más |
+| 🌈 Arcoíris | una franja cruza el campo: montarse da velocidad y embestidas | se mueve, hay que perseguirla |
+| 🌟 Dorado | todo paga ×2 y los animales van lentos | dura menos |
+| 🌑 Eclipse | animales un tamaño más grandes | sólo se ve lo que alumbra la peonza |
+
+- Los números salen de `shared/Weather.luau`, en datos: `grip`, `spinCost`, `speed`, `wind`, `mud`… Son las mismas
+  piezas que usarán los mundos (§13), así que se hacen aquí primero. Clima y mundo se multiplican.
+- El clima de una tirada es el que había **al lanzar**: no cambia a mitad.
+- Aviso 10 s antes y, al empezar, icono y una frase de cinco palabras: «¡NIEVE! Dura más, resbala más».
+- Se tiene que ver y oír: nieve que cuaja en el suelo, huellas y surcos de la peonza, charcos con salpicón,
+  hierba tumbada por el viento, cielo y luz propios, sonido de fondo. En móvil, menos partículas.
+- El automático nota la mitad de lo malo y la mitad de lo bueno. En conjunto, los cielos no deben cambiar lo
+  que se gana de media más de un ±10 %; a quien sepa aprovecharlos, hasta un +40 % mientras duran.

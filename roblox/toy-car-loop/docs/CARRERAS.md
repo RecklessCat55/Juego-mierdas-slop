@@ -91,3 +91,26 @@ parrilla, curva derrapando, meta y resultados, en móvil y en ordenador.
   cambiar de modo) y devuélvelos siempre: al acabar, al salir, al reaparecer y si no llega el final.
 - Los coches de los demás, con un muelle sin rebote y sin retroceder nunca.
 - Antes de salir, Nyx cae en el centro de la pantalla: semáforo y número, a la izquierda.
+
+## 8. El clima cambia la carrera
+
+Pedido: «en los coches se pone a nevar, se hiela la pista y, claro, tienes menos control». `Util/Room.luau` ya da el
+calendario de sucesos; se le añaden nieve, lluvia y viento (se abre la ventana de la habitación) y cada suceso
+pasa a cambiar la conducción. Números en `shared/Weather.luau`, leídos por `Drive`.
+
+| Suceso | Qué cambia al conducir |
+|---|---|
+| ❄️ Nieve | pista helada: 45 % menos de agarre, frenar y girar tarde se paga; los derrapes cargan el doble |
+| 🌧️ Lluvia | charcos: pisarlos a tope hace aquaplaning; el que va delante levanta agua y tapa la vista |
+| 💨 Viento | empuja de lado en las rectas; los coches pesados casi no lo notan |
+| 🫧 Burbujas | poca gravedad: las rampas son saltos enormes |
+| 🍬 Azúcar | pista pegajosa: más lento, pero los impulsos duran el doble |
+| 🌙 Luces fuera | sólo alumbran los faros |
+| 🪩 Disco | los recuadros de impulso cambian de sitio con la música |
+| 🌟 Dorado | monedas ×3 por la pista |
+
+- **Elegir coche importa:** al elegir se ve el tiempo que va a hacer y qué barra conviene («❄️ Nieve: busca
+  agarre»), con una marca en los tres coches que mejor le van.
+- El clima de una carrera es el de la salida y no cambia hasta la meta. Nyx y los bots lo sufren igual.
+- **El circuito AFK nunca pierde.** Cada suceso potencia un tipo de puerta (×1,5 mientras dura) y se ve en los
+  coches: resbalan, salpican, vuelan un poco. Quien mira el pronóstico y recoloca, gana más.
