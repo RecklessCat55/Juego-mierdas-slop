@@ -82,13 +82,20 @@ local function worldOf(self: Predict): RunSim.World
 	return {
 		get = get,
 		inZone = function(zone: number): { Types.Animal }
-			local list = self.lists[zone]
-			if not list or self.seen ~= Field.version then
-				if self.seen ~= Field.version then
-					self.seen = Field.version
-					table.clear(self.lists)
+			if self.seen ~= Field.version then
+				self.seen = Field.version
+				table.clear(self.lists)
+			end
+			local found = self.lists[zone]
+			local list: { Types.Animal } = found or {}
+			if found then
+				for _, copy in list do
+					local animal = Field.animals[copy.id]
+					if animal then
+						mirror(self, animal)
+					end
 				end
-				list = {}
+			else
 				for id, animal in Field.animals do
 					if animal.zone == zone and not self.gone[id] then
 						table.insert(list, mirror(self, animal))
@@ -96,13 +103,6 @@ local function worldOf(self: Predict): RunSim.World
 				end
 				table.sort(list, byId)
 				self.lists[zone] = list
-			else
-				for _, copy in list do
-					local animal = Field.animals[copy.id]
-					if animal then
-						mirror(self, animal)
-					end
-				end
 			end
 			-- copia: la simulación recorre la lista mientras van cayendo
 			return table.clone(list)
@@ -150,6 +150,7 @@ function Predict.new(sim: any, seed: number, top: string, startedAt: number, zon
 		wallHp = sim.wallHp,
 		focus = sim.focus,
 		mods = sim.mods,
+		rules = sim.rules,
 		top = top,
 		now = startedAt,
 		startZone = zone,

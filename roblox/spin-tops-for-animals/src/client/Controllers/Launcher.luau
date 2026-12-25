@@ -23,6 +23,7 @@ local Store = require(Kit.Store)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
+local Drive = require(script.Parent.Drive)
 local Field = require(script.Parent.Field)
 local RunView = require(script.Parent.RunView)
 
@@ -52,6 +53,8 @@ local button: Ui.Button
 local autoButton: Ui.Button
 local wallButton: Ui.Button
 local meter: Frame
+local pips: Frame
+local dots: { Frame } = {}
 local needle: Frame
 local bands: { Frame } = {}
 local locks: { TextLabel } = {}
@@ -61,6 +64,23 @@ local perfectZone: Frame
 local function wave(clock: number): number
 	local phase = (clock / 0.85) % 2
 	return if phase <= 1 then phase else 2 - phase
+end
+
+--- En plena tirada el botón grande es EMBESTIR, con sus cargas encima.
+local function paintDash()
+	local charges = RunView.charges()
+	local dashing = state == "flying" and not nyx
+	pips.Visible = dashing
+	if not dashing then
+		return
+	end
+	button.setText(Loc.t("dash"))
+	button.setColor(Ui.ORANGE)
+	button.setEnabled(charges > 0)
+	for index, dot in dots do
+		dot.Visible = index <= math.max(Config.Dash.max, charges)
+		dot.BackgroundColor3 = if index <= charges then Ui.YELLOW else Ui.INK
+	end
 end
 
 local function setState(next: State)
@@ -76,6 +96,7 @@ local function setState(next: State)
 	else
 		button.setEnabled(false)
 	end
+	paintDash()
 end
 
 --- El veredicto del tiro (sólo a mano: con el automático no hay nada que juzgar).
@@ -117,7 +138,11 @@ local function begin()
 end
 
 local function press()
-	if state == "idle" then
+	if state == "flying" and not nyx then
+		-- responde al apretar, no al soltar
+		Drive.dash()
+		button.pop()
+	elseif state == "idle" then
 		begin()
 	elseif state == "charging" then
 		fire(power, false)
@@ -237,6 +262,31 @@ local function build()
 	})
 	wallButton.root.Visible = false
 
+	pips = Ui.frame({
+		Name = "Charges",
+		Size = UDim2.fromScale(0.2, 0.045),
+		Position = UDim2.fromScale(0.5, 0.81),
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = gui,
+	}, {
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Padding = UDim.new(0.06, 0),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	for index = 1, Config.Dash.max + 1 do
+		dots[index] = Ui.frame({
+			Size = UDim2.fromScale(0.9, 0.9),
+			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			LayoutOrder = index,
+			Parent = pips,
+		}, { Ui.corner(0.5), Ui.stroke(3, Ui.WHITE) })
+	end
+
 	meter = Ui.frame({
 		Name = "Meter",
 		Size = UDim2.fromScale(0.34, 0.06),
@@ -323,6 +373,7 @@ function Launcher.start()
 			setState("idle")
 		end
 	end)
+	RunView.Charges:Connect(paintDash)
 	Field.FocusChanged:Connect(function(focus: number)
 		wallButton.setColor(if focus == -1 then Ui.ORANGE else Ui.GRAY)
 	end)

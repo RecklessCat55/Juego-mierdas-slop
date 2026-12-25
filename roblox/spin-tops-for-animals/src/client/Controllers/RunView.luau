@@ -51,7 +51,8 @@ type Clone = { model: Model, root: BasePart }
 type Run = {
 	mine: boolean,
 	--- la simulación propia (sólo en la de quien mira)
-	predict: Predict.Predict?,
+	--- (`any`: el analizador antiguo no sabe comparar `State` consigo mismo por el Rng genérico)
+	predict: any,
 	startedAt: number,
 	--- lo que le falta por corregir a lo que se ve
 	ox: number,
@@ -60,8 +61,6 @@ type Run = {
 	fromX: number,
 	fromZ: number,
 	launchT: number,
-	--- hora del final según el servidor
-	serverEnd: number?,
 	--- en el barro; salto de rampa (cuándo empezó y cuánto dura)
 	mud: boolean,
 	jumpAt: number,
@@ -74,6 +73,8 @@ type Run = {
 	giant: Body?,
 	clones: { Clone },
 	disc: Part?,
+	--- flecha de rumbo (dos brazos), sólo en la propia
+	tip: { Part },
 	events: { Types.RunEvent },
 	--- ya ha llegado el suceso End
 	closed: boolean,
@@ -122,6 +123,7 @@ local KIND = RunSim.KIND
 local SCALE = Contact.TOP_SCALE
 local GIANT = Config.Pickups.giantRadius
 local LAUNCH_HEIGHT = 9
+local CONE = math.rad(Config.Run.cone)
 
 local playing: { [number]: Run } = {}
 --- última peonza vista de cada jugador (en el estadio se usa la misma)
@@ -181,6 +183,9 @@ local function close(userId: number, run: Run)
 	end
 	if run.disc then
 		run.disc:Destroy()
+	end
+	for _, arm in run.tip do
+		arm:Destroy()
 	end
 	if run.mine then
 		settling = if run.predict then run else nil
@@ -717,6 +722,16 @@ local function pose(userId: number, run: Run, dt: number)
 		table.insert(roots, disc)
 		table.insert(frames, CFrame.new(x, 0.25, z) * CFrame.Angles(0, 0, math.pi / 2))
 	end
+	-- adónde va (o adónde le pides ir): celeste si mandas tú
+	local course = if wheel then wheel * CONE else run.heading
+	local ahead = CFrame.new(x, 0.6, z) * CFrame.Angles(0, course, 0) * CFrame.new(0, 0, radius + 10.5)
+	for index, arm in run.tip do
+		local side = if index == 1 then 1 else -1
+		arm.Color = if wheel then Color3.fromRGB(70, 230, 255) else Ui.WHITE
+		arm.Transparency = if run.ending > 0 or run.clock < run.launchT then 1 else 0.2
+		table.insert(roots, arm)
+		table.insert(frames, ahead * CFrame.Angles(0, side * math.rad(45), 0) * CFrame.new(0, 0, -2.3))
+	end
 	local cloned = run.clock < run.clonesUntil and run.ending == 0
 	for index, clone in run.clones do
 		clone.model.Parent = if cloned then folder else nil
@@ -736,12 +751,34 @@ local function pose(userId: number, run: Run, dt: number)
 	end
 end
 
-local function play(userId: number, topId: string, startX: number, data: buffer)
+local function play(
+	userId: number,
+	topId: string,
+	startedAt: number,
+	zone: number,
+	startX: number,
+	data: buffer,
+	seed: number,
+	sim: any
+)
 	cut(userId)
 	local mine = userId == me()
 	local top = Tops.byId[topId] or Tops.byId.wood
 	lastTop[userId] = top.id
-	local events = Timeline.decode(data)
+	-- la propia la calcula Predict al momento; las demás llegan hechas y con retraso
+	local predict: any = nil
+	local events: { Types.RunEvent }
+	if mine then
+		settling = nil
+		local mods: Types.Mods = sim.mods or {}
+		PickupsView.setExtra((mods.coins or 0) > 0)
+		local made = Predict.new(sim, seed, top.id, startedAt, zone, startX)
+		predict = made
+		events = made.state.events
+	else
+		events = Timeline.decode(data)
+	end
+	local late = if mine then 0 else -(Config.Run.lag + 0.1)
 	-- sale de los pies del jugador
 	local origin = Vector3.new(startX, 0, (if events[1] then events[1].z else 0) - 14)
 	local owner = Players:GetPlayerByUserId(userId)
@@ -767,10 +804,38 @@ local function play(userId: number, topId: string, startX: number, data: buffer)
 			parent = folder,
 		})
 	end
+	local tip: { Part } = {}
+	if mine then
+		for index = 1, 2 do
+			tip[index] = Make.part({
+				name = "Heading",
+				size = Vector3.new(1.5, 0.2, 5.4),
+				cframe = CFrame.new(0, -60, 0),
+				color = Ui.WHITE,
+				material = Enum.Material.Neon,
+				transparency = 0.2,
+				shadow = false,
+				parent = folder,
+			})
+		end
+	end
 	body.root.CFrame = CFrame.new(origin.X, 0.2, origin.Z)
 	body.model.Parent = folder
 	local run: Run = {
+		tip = tip,
 		mine = mine,
+		predict = predict,
+		startedAt = startedAt,
+		ox = 0,
+		oz = 0,
+		fromX = origin.X,
+		fromZ = origin.Z,
+		launchT = Config.Run.launchTime / (top.speed or 1),
+		mud = false,
+		jumpAt = -10,
+		jumpFor = 0,
+		puff = 0,
+		turn = 0,
 		top = top.id,
 		color = color,
 		body = body,
@@ -780,8 +845,8 @@ local function play(userId: number, topId: string, startX: number, data: buffer)
 		events = events,
 		closed = false,
 		at = 1,
-		clock = 0,
-		ideal = 0,
+		clock = late,
+		ideal = late,
 		pause = 0,
 		px = origin.X,
 		pz = origin.Z,
@@ -809,16 +874,30 @@ local function play(userId: number, topId: string, startX: number, data: buffer)
 	playing[userId] = run
 	Sfx.play("launch", nil, if mine then 1 else 0.25)
 	if mine then
-		setCharges(Config.Dash.start)
 		Walls.setRunning(true)
-		RunView.Started:Fire(#events)
+		RunView.Started:Fire(0)
 	end
 end
 
---- Más sucesos de una tirada que ya se está viendo.
+--- Más sucesos de una tirada que ya se está viendo. De la propia, sólo confirman.
 local function extend(userId: number, data: buffer)
 	local run = playing[userId]
 	if not run then
+		local old = settling
+		if userId == me() and old and old.predict then
+			Predict.confirm(old.predict, Timeline.decode(data), old.clock)
+		end
+		return
+	end
+	local predict = run.predict
+	if predict then
+		local dx, dz = Predict.confirm(predict, Timeline.decode(data), run.clock)
+		run.ox += dx
+		run.oz += dz
+		-- demasiado lejos para fundirlo: salta
+		if run.ox * run.ox + run.oz * run.oz > Config.Drive.snap ^ 2 then
+			run.ox, run.oz = 0, 0
+		end
 		return
 	end
 	for _, event in Timeline.decode(data) do
@@ -848,28 +927,38 @@ function RunView.pose(): (Vector3?, number)
 	return Vector3.new(run.x, 0, run.z), run.heading
 end
 
---- Desde dónde saldrá una embestida pedida ahora: el servidor va por delante de lo
---- que se ve, así que es lo último que ha llegado.
-function RunView.front(): Vector3?
-	local run = playing[me()]
-	if not run or run.closed then
-		return nil
-	end
-	local last = run.events[#run.events]
-	return if last then Vector3.new(last.x, 0, last.z) else nil
+--- El volante de quien mira (-1 izquierda del mundo … 1; nil = piloto automático).
+function RunView.steer(value: number?)
+	wheel = value
 end
 
---- Pide una embestida hacia (x, z), con respuesta a la vista en este mismo fotograma.
+--- A qué embestiría alguien con buen ojo (nil sin tirada).
+function RunView.aim(): (number?, number)
+	local run = playing[me()]
+	if not run or not run.predict then
+		return nil, 0
+	end
+	return RunSim.aim(run.predict.state)
+end
+
+--- Pide una embestida hacia (x, z): se ve en este mismo fotograma.
 function RunView.dash(x: number, z: number)
 	local run = playing[me()]
-	if not run then
+	local predict = run and run.predict
+	if not run or not predict or predict.state.done or predict.state.charges <= 0 then
 		return
 	end
-	Net.fire("Dash", x, z)
+	Predict.dash(predict, x, z)
 	local here = Vector3.new(run.x, 0, run.z)
 	Stage.ring(here, radiusOf(run) * 2.6, radiusOf(run), Ui.WHITE, 0.25)
 	Fx.burst(here + Vector3.new(0, 2, 0), run.color, 14, 0.9)
 	Sfx.play("charge", 1.8)
+	-- adónde va: recortado al cono de delante, como lo hará la simulación
+	local dx, dz = x - run.x, z - run.z
+	local angle = math.clamp(math.atan2(dx, math.max(0, dz)), -CONE, CONE)
+	local d = Config.Dash
+	local far = math.clamp(math.sqrt(dx * dx + dz * dz) + d.follow, d.min, d.reach)
+	Stage.arrow(here, here + Vector3.new(math.sin(angle) * far, 0, math.cos(angle) * far), run.color)
 end
 
 function RunView.start()
@@ -881,13 +970,15 @@ function RunView.start()
 		function(
 			userId: number,
 			topId: string,
-			_startedAt: number,
-			_zone: number,
+			startedAt: number,
+			zone: number,
 			startX: number,
 			_perfect: boolean,
-			data: buffer
+			data: buffer,
+			seed: number,
+			sim: any
 		)
-			play(userId, topId, startX, data)
+			play(userId, topId, startedAt, zone, startX, data, seed, sim)
 		end
 	)
 	Net.on("RunMore", function(batch: { { any } })
@@ -897,7 +988,8 @@ function RunView.start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		lastTop[player.UserId] = nil
-		cut(player.UserId)
+		-- un respiro: el último lote del servidor puede llegar después que la marcha
+		task.delay(0.5, cut, player.UserId)
 	end)
 	-- al renacer, la tirada en curso ya está cobrada y sus muros vuelven a estar en pie
 	Store.on("rebirths", function(value: number, old: number?)
@@ -906,12 +998,19 @@ function RunView.start()
 		end
 	end)
 	RunService.Heartbeat:Connect(function(dt: number)
+		local old = settling
+		if old and old.predict then
+			old.ideal += dt
+			if Predict.expire(old.predict, old.ideal) then
+				settling = nil
+			end
+		end
 		if next(playing) == nil then
 			return
 		end
 		table.clear(roots)
 		table.clear(frames)
-		for userId, run in playing do
+		for userId, run: Run in playing do
 			pose(userId, run, dt)
 		end
 		Make.move(roots, frames)

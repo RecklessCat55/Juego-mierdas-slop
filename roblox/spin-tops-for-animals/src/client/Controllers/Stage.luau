@@ -25,6 +25,10 @@ local folder: Folder
 local rings: { Ring } = {}
 local shards: { Shard } = {}
 local marks: { Mark } = {}
+--- la flecha de adónde va la embestida: astil y dos puntas
+local arrow: { Part } = {}
+local arrowLeft = 0
+local ARROW_LIFE = 0.45
 local ringAt, shardAt, markAt = 0, 0, 0
 
 local function part(name: string, shape: Make.Shape, material: Enum.Material): Part
@@ -88,7 +92,35 @@ function Stage.skid(a: Vector3, b: Vector3, width: number)
 	end
 end
 
+--- Flecha a ras de suelo de `a` a `b`, con anillo en el destino.
+function Stage.arrow(a: Vector3, b: Vector3, color: Color3)
+	local along = b - a
+	local length = along.Magnitude
+	if length < 1 then
+		return
+	end
+	local frame = CFrame.lookAt(a, b) + Vector3.new(0, 0.45, 0)
+	arrow[1].Size = Vector3.new(0.9, 0.12, length - 2)
+	arrow[1].CFrame = frame * CFrame.new(0, 0, -length / 2)
+	for side = -1, 1, 2 do
+		local head = arrow[if side < 0 then 2 else 3]
+		head.Size = Vector3.new(0.9, 0.12, 4.4)
+		head.CFrame = frame * CFrame.new(0, 0, -length) * CFrame.Angles(0, side * math.rad(40), 0) * CFrame.new(0, 0, 2)
+	end
+	for _, piece in arrow do
+		piece.Color = color:Lerp(Color3.new(1, 1, 1), 0.5)
+	end
+	arrowLeft = ARROW_LIFE
+	Stage.ring(b, 6, 2, color, ARROW_LIFE)
+end
+
 local function step(dt: number)
+	if arrowLeft > 0 then
+		arrowLeft -= dt
+		for _, piece in arrow do
+			piece.Transparency = math.clamp(1 - arrowLeft / ARROW_LIFE * 0.9, 0.1, 1)
+		end
+	end
 	for _, ring in rings do
 		if ring.t < ring.life then
 			ring.t = math.min(ring.life, ring.t + dt)
@@ -135,6 +167,9 @@ function Stage.start()
 		local mark = part("Skid", "block", Enum.Material.SmoothPlastic)
 		mark.Color = Color3.fromRGB(60, 45, 70)
 		marks[index] = { part = mark, t = 9 }
+	end
+	for index = 1, 3 do
+		arrow[index] = part("Arrow", "block", Enum.Material.Neon)
 	end
 	RunService.Heartbeat:Connect(step)
 end

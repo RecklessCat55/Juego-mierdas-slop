@@ -54,6 +54,7 @@ local ORDER = {
 	"Walls",
 	"PickupsView",
 	"RunView",
+	"Drive",
 	"Launcher",
 	"Hud",
 	"PlotView",

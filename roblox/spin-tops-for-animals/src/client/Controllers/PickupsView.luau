@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Contact = require(Shared.Util.Contact)
 local Herding = require(Shared.Util.Herding)
+local Layout = require(Shared.Util.Layout)
 local Make = require(Shared.Kit.Make)
 local Pickups = require(Shared.Util.Pickups)
 
@@ -194,10 +195,65 @@ local taken: { [number]: boolean } = {}
 local roots: { BasePart } = {}
 local frames: { CFrame } = {}
 local wanted: { [number]: boolean } = {}
+local extra = false
+
+--- Charco: varias manchas planas con burbujas.
+local function mud(): { Make.Piece }
+	local brown, dark = rgb(118, 78, 46), rgb(82, 52, 32)
+	local r = Config.Pickups.mudRadius
+	local list: { Make.Piece } = {
+		{ s = CYL, z = Vector3.new(0.3, r * 1.8, r * 1.8), p = Vector3.new(0, 0.15, 0), r = FLAT, c = brown },
+	}
+	for index = 0, 4 do
+		local angle = index / 5 * math.pi * 2 + 0.6
+		local x, z = math.sin(angle) * r * 0.62, math.cos(angle) * r * 0.62
+		table.insert(list, {
+			s = CYL,
+			z = Vector3.new(0.34 + index * 0.01, r * 0.75, r * 0.75),
+			p = Vector3.new(x, 0.17, z),
+			r = FLAT,
+			c = brown,
+		})
+		table.insert(
+			list,
+			{ s = BALL, z = Vector3.one * (0.6 + index * 0.2), p = Vector3.new(x * 0.6, 0.2, z * 0.7), c = dark }
+		)
+	end
+	return list
+end
+
+--- Rampa: sube hacia +Z, con flechas que se ven de lejos.
+local function ramp(): { Make.Piece }
+	local r = Config.Pickups.rampRadius
+	local list: { Make.Piece } = {
+		{ s = WEDGE, z = Vector3.new(r * 2, 2.4, r * 2), p = Vector3.new(0, 1.2, 0), c = rgb(255, 140, 40) },
+	}
+	local slope = math.deg(math.atan2(2.4, r * 2))
+	for row = -1, 1 do
+		local z = row * r * 0.55
+		local y = 1.2 + z * 2.4 / (r * 2) + 0.15
+		for side = -1, 1, 2 do
+			table.insert(list, {
+				z = Vector3.new(r * 0.85, 0.2, 0.6),
+				p = Vector3.new(side * r * 0.32, y, z),
+				r = Vector3.new(-slope, side * 32, 0),
+				c = Ui.WHITE,
+				m = neon,
+			})
+		end
+	end
+	return list
+end
 
 local function build(kind: string): Item
 	local bumper = kind == "bumper"
-	local model, root = Make.rig(kind, if bumper then mushroom() else pieces(kind), 1)
+	local ground = kind == "mud" or kind == "ramp"
+	local shape = if bumper
+		then mushroom()
+		elseif kind == "mud" then mud()
+		elseif kind == "ramp" then ramp()
+		else pieces(kind)
+	local model, root = Make.rig(kind, shape, 1)
 	local caps: { Cap } = {}
 	local disc: Part? = nil
 	if bumper then
@@ -207,7 +263,7 @@ local function build(kind: string): Item
 				table.insert(caps, { part = child, weld = weld, size = child.Size, at = weld.C0 })
 			end
 		end
-	else
+	elseif not ground then
 		local color = COLORS[kind]
 		-- el disco marca lo que hay que pisar; el haz se ve desde la otra punta
 		disc = Make.part({
@@ -265,17 +321,17 @@ local function build(kind: string): Item
 end
 
 --- Coloca en (x, z) un modelo de la clase `kind` (reutilizado si lo hay).
-local function show(id: number, kind: string, x: number, z: number)
+local function show(id: number, kind: string, zone: number, x: number, z: number)
 	local list = free[kind]
 	local item = if list then table.remove(list) else nil
 	local used = item or build(kind)
-	used.at = Vector3.new(x, 0, z)
+	used.at = Layout.place(zone, x, z)
 	used.phase = x * 0.7 + z * 0.3
 	used.model.Parent = folder
 	used.root.CFrame = CFrame.new(used.at)
 	local disc = used.disc
 	if disc then
-		disc.CFrame = CFrame.new(x, 0.22, z) * CFrame.Angles(0, 0, math.pi / 2)
+		disc.CFrame = CFrame.new(used.at + Vector3.new(0, 0.22, 0)) * CFrame.Angles(0, 0, math.pi / 2)
 	end
 	shown[id] = used
 end
@@ -295,8 +351,16 @@ local function hide(id: number)
 	table.insert(list, item)
 end
 
---- Las zonas a la vista y lo que hay ahora en ellas. Las claves de recarga llevan el
---- turno; los champiñones van en negativo.
+--- Pinta lo que toca ahora y no estuviera ya.
+local function want(id: number, kind: string, zone: number, x: number, z: number)
+	wanted[id] = true
+	if not shown[id] then
+		show(id, kind, zone, x, z)
+	end
+end
+
+--- Las zonas a la vista y lo que hay ahora en ellas. Las recargas, el barro y la
+--- rampa cambian con el turno (su clave lo lleva); los champiñones van en -id.
 local function refresh()
 	local z = workspace.CurrentCamera.CFrame.Position.Z + 45
 	local turn = Pickups.turnAt(workspace:GetServerTimeNow())
@@ -304,20 +368,23 @@ local function refresh()
 	for zone = 1, Config.World.zones do
 		local start = Herding.zoneStart(zone)
 		if start + Config.World.zoneLength > z - 60 and start < z + 190 then
-			for _, pickup in Pickups.at(zone, turn) do
+			local list = Pickups.at(zone, turn)
+			if extra then
+				table.insert(list, Pickups.extra(zone, turn))
+			end
+			for _, pickup in list do
 				if not taken[pickup.key] then
-					wanted[pickup.key] = true
-					if not shown[pickup.key] then
-						show(pickup.key, Pickups.CLASSES[pickup.class], pickup.x, pickup.z)
-					end
+					want(pickup.key, Pickups.CLASSES[pickup.class], zone, pickup.x, pickup.z)
 				end
 			end
 			for _, bumper in Pickups.bumpers(zone) do
-				wanted[-bumper.id] = true
-				if not shown[-bumper.id] then
-					show(-bumper.id, "bumper", bumper.x, bumper.z)
-				end
+				want(-bumper.id, "bumper", zone, bumper.x, bumper.z)
 			end
+			for _, spot in Pickups.mud(zone, turn) do
+				want(spot.key, "mud", zone, spot.x, spot.z)
+			end
+			local slope = Pickups.ramp(zone, turn)
+			want(slope.key, "ramp", zone, slope.x, slope.z)
 		end
 	end
 	for id in shown do
@@ -325,6 +392,11 @@ local function refresh()
 			hide(id)
 		end
 	end
+end
+
+--- La carta Dorada añade una recarga de monedas por zona.
+function PickupsView.setExtra(on: boolean)
+	extra = on
 end
 
 --- Alguien (la peonza propia) ha cogido una recarga.

@@ -48,6 +48,11 @@ Runs.cashMultiplier = function(_player: Player): number
 end
 Runs.observe = function(_player: Player, _events: { Types.RunEvent }) end
 
+--- Cómo está el suelo (el clima lo cambiará); hoy, neutro.
+Runs.rules = function(): RunSim.Rules
+	return { grip = 1, spinCost = 1, speed = 1, wind = 0 }
+end
+
 --- Pago pendiente de una tirada en curso
 type Due = { t: number, pay: () -> () }
 type Live = {
@@ -265,7 +270,9 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	local fallen: { [number]: Types.Animal } = {}
 	local seed = math.floor(seeds:range(1, 2 ^ 31))
 	-- lo que la vista de quien conduce necesita para calcular lo mismo
+	local rules = Runs.rules()
 	local sim = {
+		rules = rules,
 		stats = stats,
 		launch = mult,
 		unlocked = data.zone,
@@ -274,6 +281,7 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 		mods = mods,
 	}
 	local state = RunSim.begin({
+		rules = rules,
 		stats = stats,
 		mods = mods,
 		top = data.top,

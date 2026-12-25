@@ -72,6 +72,15 @@ local function review()
 end
 
 function Coach.start()
+	-- la primera tirada con cargas: se puede embestir (también con el automático)
+	RunView.Started:Connect(function()
+		task.delay(1.3, function()
+			if RunView.isPlaying() and RunView.charges() > 0 then
+				local key = if Store.get("auto") == true then "tip_dash_auto" else "tip_dash"
+				Tips.offer("dash", Loc.t(key), Launcher.button())
+			end
+		end)
+	end)
 	Launcher.Fired:Connect(function(power: number)
 		Tips.dismiss()
 		if fighting() then
