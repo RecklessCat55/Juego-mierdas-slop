@@ -21,6 +21,8 @@ local list: Net.RemoteList = {
 	--- { { userId, buffer }, … }: lo nuevo de todas las tiradas; 10 por segundo como mucho
 	RunMore = { dir = "S2C" },
 	Catch = { dir = "S2C" },
+	--- (valor, hora a la que acaba la Fiebre o 0, nivel)
+	Fever = { dir = "S2C" },
 	Shout = { dir = "S2C" },
 	NyxState = { dir = "S2C", unreliable = true },
 	NyxHit = { dir = "S2C", unreliable = true },

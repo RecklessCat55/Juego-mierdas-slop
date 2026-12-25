@@ -16,6 +16,9 @@ local Net = require(Shared.Kit.Net)
 
 local Common = require(script.Parent.Common)
 local Counter = require(script.Parent.Counter)
+local Show = require(script.Parent.Show)
+local Pop = require(script.Parent.Pop)
+local Fx = require(script.Parent.Fx)
 local Panels = require(script.Parent.Panels)
 local Sfx = require(script.Parent.Sfx)
 local Store = require(script.Parent.Store)
@@ -99,15 +102,33 @@ local function pill(gui: Instance, position: UDim2, size: UDim2, icon: string, c
 	return root, label
 end
 
+local LETTERS = { Ui.YELLOW, Ui.TEAL, Ui.PINK, Ui.PURPLE, Ui.ORANGE }
+
 --- Dinero, dinero por segundo (`cps`), gemas y potenciadores. Devuelve la caja del dinero.
-function Dash.money(gui: Instance): GuiObject
+function Dash.money(gui: Instance, celebrate: boolean?): GuiObject
 	local cash, cashText = pill(gui, UDim2.fromScale(0.008, 0.01), UDim2.fromScale(0.215, 0.115), "💵", Ui.GREEN)
 	local counter = Counter.new(function(value: number)
 		cashText.Text = Fmt.cash(value)
 	end)
 	local first = true
+	--- letra más alta vista (0 = sin letra, 1 = K, 2 = M…): cambiar de letra es enorme
+	local letter = 0
 	Store.on("cash", function(value: number)
 		counter.set(value, first)
+		local reached = math.max(0, math.floor(math.log10(math.max(1, value)) / 3 + 1e-9))
+		if reached > letter then
+			letter = reached
+			cashText.TextColor3 = LETTERS[math.min(reached, #LETTERS)]
+			if celebrate and not first then
+				Show.big(5, 1.6, function(small: boolean)
+					Show.mark(5, "letter")
+					Pop.word(Fmt.cash(value), "giant", { quiet = small })
+					Ui.pop(cash, 1.4)
+					Sfx.play("jackpot")
+					Fx.confetti(if small then 16 else 50)
+				end)
+			end
+		end
 		first = false
 	end)
 	local rate = Ui.text({

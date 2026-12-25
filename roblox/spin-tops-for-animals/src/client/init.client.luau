@@ -39,6 +39,8 @@ Sfx.start()
 Store.start()
 Fx.start()
 Toast.start()
+require(Kit.Loot).start()
+require(Kit.Tally).start()
 Panels.start()
 -- con un menú abierto, la música baja
 Sfx.duckWhile(function()
@@ -53,12 +55,13 @@ local ORDER = {
 	"Field",
 	"Walls",
 	"PickupsView",
+	"SkyView",
+	"FeverView",
 	"RunView",
 	"Drive",
 	"Launcher",
 	"Hud",
 	"PlotView",
-	"SkyView",
 	"NyxView",
 	"Feed",
 	"Menus",

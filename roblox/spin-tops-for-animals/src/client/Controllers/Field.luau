@@ -23,6 +23,7 @@ local Names = require(Shared.Util.Names)
 local Net = require(Shared.Kit.Net)
 local Signal = require(Shared.Kit.Signal)
 local Species = require(Shared.Species)
+local Cheer = require(Shared.Util.Cheer)
 local Traits = require(Shared.Traits)
 local Types = require(Shared.Types)
 
@@ -75,6 +76,7 @@ type View = {
 	jump: number,
 	shell: { BasePart },
 	spark: BasePart?,
+	beam: BasePart?,
 }
 
 type Fall = {
@@ -338,6 +340,20 @@ local function buildView(animal: Types.Animal): View
 		shell = {},
 		spark = nil,
 	}
+	if Cheer.rare(animal) then
+		-- columna de luz: se ve desde donde se tira
+		view.beam = Make.part({
+			name = "Beam",
+			shape = "cyl",
+			size = Vector3.new(60, 1.6, 1.6),
+			cframe = CFrame.new(0, -90, 0),
+			color = Species.MUTATIONS[animal.mutation].color or color,
+			material = Enum.Material.Neon,
+			transparency = 0.6,
+			shadow = false,
+			parent = model,
+		})
+	end
 	dress(view, animal.id)
 	return view
 end
@@ -558,6 +574,10 @@ local function forget(animal: Types.Animal): View?
 	end
 	local view = views[id]
 	views[id] = nil
+	if view and view.beam then
+		view.beam:Destroy()
+		view.beam = nil
+	end
 	return view
 end
 
@@ -755,6 +775,10 @@ local function step(dt: number)
 			end
 			if view.spark then
 				view.spark.Color = if (now * 7 + seed) % 2 < 1 then Ui.YELLOW else Ui.ORANGE
+			end
+			if view.beam then
+				table.insert(roots, view.beam)
+				table.insert(frames, CFrame.new(x, 30, z) * CFrame.Angles(0, 0, math.pi / 2))
 			end
 			table.insert(roots, view.root)
 			table.insert(frames, frame)

@@ -148,8 +148,14 @@ local function setRainbow(on: boolean)
 	arc = Make.static("Rainbow", pieces, CFrame.new(0, 0, 1750), 1, workspace)
 end
 
+--- en la Fiebre el cielo es noche violeta, sea cual sea el clima
+local fevered = false
+
 --- Aplica el aspecto del cielo y de la zona en la que se juega.
 local function apply()
+	if fevered then
+		return
+	end
 	local weather = Sky.at(workspace:GetServerTimeNow())
 	local id = if weather then weather.id else nil
 	local look = if id then LOOKS[id] else CLEAR
@@ -205,6 +211,17 @@ local function buildForecast()
 			task.wait(1)
 		end
 	end)
+end
+
+function SkyView.fever(on: boolean, seconds: number)
+	fevered = on
+	local info = TweenInfo.new(seconds, Enum.EasingStyle.Sine)
+	if on then
+		Ui.tween(Lighting, info, { ClockTime = 0, Brightness = 2 })
+		Ui.tween(air, info, { Color = Color3.fromRGB(125, 70, 215), Haze = 1 })
+	elseif Store.isLoaded() then
+		apply()
+	end
 end
 
 function SkyView.start()

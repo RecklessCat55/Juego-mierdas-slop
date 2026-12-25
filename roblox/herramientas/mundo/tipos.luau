@@ -176,7 +176,7 @@ local FALTAN: { [string]: { [string]: any } } = {
 		Neutral = true,
 		FollowUserId = 0,
 	},
-	Sound = { SoundId = "" },
+	Sound = { SoundId = "", PlaybackLoudness = 0 },
 	Atmosphere = { StartDistance = 0 },
 	UserInputService = { MouseBehavior = E.MouseBehavior.Default, MouseIconEnabled = true, VREnabled = false },
 	GuiService = { MenuIsOpen = false, TouchControlsEnabled = true, AutoSelectGuiEnabled = true },

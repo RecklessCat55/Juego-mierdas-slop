@@ -22,14 +22,20 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Dash = require(Kit.Dash)
+local Loot = require(Kit.Loot)
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
+local Sfx = require(Kit.Sfx)
+local Show = require(Kit.Show)
 local Store = require(Kit.Store)
+local Tally = require(Kit.Tally)
 local Ui = require(Kit.Ui)
 
+local FeverView = require(script.Parent.FeverView)
 local Field = require(script.Parent.Field)
 local Launcher = require(script.Parent.Launcher)
 local RunView = require(script.Parent.RunView)
+local Stage = require(script.Parent.Stage)
 
 local Hud = {}
 
@@ -231,15 +237,14 @@ local function buildBottom()
 	})
 end
 
---- a partir de cuántos el final del combo merece cartel
-local BIG_COMBO = 10
-
---- El combo es un contador vivo (Kit.Pop); al acabar la tirada recuenta lo ganado, enseña
---- el multiplicador y vuela hacia el dinero.
+--- El combo es un contador vivo (Kit.Pop); al acabar la tirada, el recuento (Kit.Tally)
+--- enseña lo ganado y los multiplicadores que ya lo han multiplicado.
 local function buildCombo()
-	local count, best, money = 0, 0, 0
+	local count, best, money, boosted, record, runs, round = 0, 0, 0, 0, 0, 0, 0
 	RunView.Started:Connect(function()
-		count, money = 0, 0
+		count, money, boosted = 0, 0, 0
+		round += 1
+		Tally.finish()
 	end)
 	RunView.Combo:Connect(function(combo: number)
 		count = combo
@@ -247,20 +252,59 @@ local function buildCombo()
 			Pop.combo(combo, best, Store.get("auto") == true)
 		end
 	end)
-	Net.on("Catch", function(_species, _size, _mutation, _kept, cash: number)
+	Net.on("Catch", function(_species, _size, _mutation, _kept, cash: number, _new, _combo, mult: number?)
 		money += cash
+		-- lo que ha puesto la Fiebre
+		boosted += cash - cash / (mult or 1)
 	end)
 	RunView.Ended:Connect(function()
-		local animals = Config.Animals
-		if count >= BIG_COMBO then
-			Pop.word(`COMBO ×{count}`, "giant")
-		end
-		Pop.comboEnd(money, {
-			mult = math.min(animals.comboMax, 1 + animals.comboStep * (count - 1)),
-			target = cashPill,
-		})
-		best = math.max(best, count)
-		count, money = 0, 0
+		local mine = round
+		-- los últimos cobros llegan un instante después
+		task.delay(Config.Run.lag + 0.15, function()
+			if mine ~= round or Store.get("fighting") == true then
+				return
+			end
+			Pop.comboHide()
+			if money <= 0 then
+				-- tirada sólo contra el muro: se recuenta lo que queda de él
+				local left = Store.number("wall")
+				local max = Economy.wallHp(math.max(1, Store.number("zone")))
+				if left > 0 and left < max then
+					Pop.word(`🧱 {math.ceil(100 * left / max)}%`, "crack", { quiet = true })
+					Sfx.play("crack")
+					Show.mark(2, "wall_left")
+				end
+				return
+			end
+			local animals = Config.Animals
+			local mults: { Tally.Mult } = {}
+			local function mult(key: string, value: number, color: Color3)
+				if value >= 1.05 then
+					local text = string.gsub(string.format("%.1f", value), "%.0$", "")
+					table.insert(mults, { text = Loc.t(key, { n = text }), value = value, color = color })
+				end
+			end
+			mult("tally_combo", math.min(animals.comboMax, 1 + animals.comboStep * (count - 1)), Ui.YELLOW)
+			mult("tally_fever", money / math.max(1, money - boosted), Ui.PINK)
+			runs += 1
+			local beaten = runs > 3 and money > record
+			record = math.max(record, money)
+			Loot.toCounter(cashPill, nil, Loot.tier(money, Store.number("cps")))
+			Tally.play({
+				total = money,
+				mults = mults,
+				record = if beaten then Loc.t("tally_record") else nil,
+				small = Store.get("auto") == true,
+				onRecord = function()
+					local character = (Players.LocalPlayer :: Player).Character
+					local root = character and character:FindFirstChild("HumanoidRootPart")
+					if root and root:IsA("BasePart") then
+						Stage.ring(root.Position, 2, 60, Ui.YELLOW, 0.7)
+					end
+				end,
+			})
+			best = math.max(best, count)
+		end)
 	end)
 end
 
@@ -484,7 +528,7 @@ end
 
 function Hud.start()
 	gui = Ui.screen("Hud", 10)
-	cashPill = Dash.money(gui)
+	cashPill = Dash.money(gui, true)
 	Dash.corner(gui)
 	menu = Dash.menu(gui, MENU, unlocked)
 	upgrades = Dash.upgrades(gui, UPGRADES, {
@@ -497,6 +541,8 @@ function Hud.start()
 	buildTop()
 	buildBottom()
 	Pop.start()
+	Loot.setCounter(cashPill)
+	FeverView.watch(Hud.upgradeButton)
 	buildCombo()
 	-- quedan el dinero, las gemas y el contador de Nyx; el resto se aparta al conducir
 	for _, child in gui:GetChildren() do

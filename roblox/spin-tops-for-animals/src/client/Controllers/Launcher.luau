@@ -20,6 +20,7 @@ local Kit = script.Parent.Parent.Kit
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
+local Show = require(Kit.Show)
 local Store = require(Kit.Store)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
@@ -125,6 +126,7 @@ local function fire(value: number, quiet: boolean)
 	if value >= cfg.perfectMin and value <= cfg.perfectMax then
 		say("perfect")
 		Sfx.play("perfect")
+		Show.mark(2, "perfect")
 	elseif value > 0.5 then
 		say("good")
 	else
@@ -141,6 +143,7 @@ local function begin()
 	pressedAt = os.clock()
 	setState("charging")
 	Sfx.play("charge")
+	Show.mark(1, "charge")
 end
 
 local function press()

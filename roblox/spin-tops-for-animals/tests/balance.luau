@@ -16,9 +16,13 @@ local RunPilot = load(shared.Util.RunPilot)
 local Species = load(shared.Species)
 local Tops = load(shared.Tops)
 local Rng = load(shared.Kit.Rng)
+local Cheer = load(shared.Util.Cheer)
+local Hype = load(shared.Kit.Hype)
 
 local MINUTES = tonumber(process.args[1]) or 150
 -- ajustes de prueba sin tocar el código:  lune run tests/balance 90 Animals.sellSeconds=8
+-- media del primer renacer con N semillas:  lune run tests/balance 60 media=12
+local average = 0
 for index = 2, #process.args do
 	local path, value = string.match(process.args[index], "^([%w%.]+)=([%-%d%.e]+)$")
 	local at: any = Config
@@ -26,7 +30,11 @@ for index = 2, #process.args do
 	for i = 1, #keys - 1 do
 		at = at[keys[i]]
 	end
-	at[keys[#keys]] = tonumber(value)
+	if path == "media" then
+		average = tonumber(value) :: number
+	else
+		at[keys[#keys]] = tonumber(value)
+	end
 end
 
 local function clock(s: number): string
@@ -204,6 +212,10 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		end
 	end
 
+	-- la Fiebre, como la cuenta el servidor: quien conduce la gana y cobra doble
+	local hype, volley, fevers = Hype.new(), Cheer.volley(), 0
+	local firstFever: number? = nil
+
 	while now < MINUTES * 60 do
 		-- los que caigan en esta tirada hay que recordarlos
 		local dead = table.clone(animals)
@@ -231,19 +243,36 @@ local function play(active: boolean, seed: number, verbose: boolean)
 				p.cash += math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds))
 			end
 		end
+		--- qué vencidos caen con la Fiebre encendida
+		local doubled: { [number]: boolean } = {}
+		for _, event in r.events do
+			local points = Cheer.points(event, dead[event.id], volley)
+			if points > 0 then
+				local was = hype.fever
+				Hype.feed(hype, if firstFever then points else points * Cheer.ROOKIE, now + event.t, not active)
+				if hype.fever > 0 and was == 0 then
+					fevers += 1
+					firstFever = firstFever or now + event.t
+				end
+			end
+			if event.kind == RunSim.KIND.Knock then
+				doubled[event.id] = Hype.isFever(hype, now + event.t)
+			end
+		end
 		for _, ko in r.knocked do
 			local a = dead[ko.id]
+			local fever = if doubled[ko.id] then 2 else 1
 			local pet = { s = Species.list[a.species].id, z = a.size, m = a.mutation }
 			local worth = Economy.petIncome(pet) * Economy.cashMultiplier(p)
 			knocks += 1
-			p.cash += Economy.bounty(worth, ko.combo, p.perks.bounty)
+			p.cash += Economy.bounty(worth, ko.combo, p.perks.bounty) * fever
 			local seen = p.index[pet.s] or {}
 			p.index[pet.s] = seen
 			seen[Economy.variantKey(pet.z, pet.m)] = true
 			local stays, out = Economy.placePet(p.pets, pet, Economy.slots(p, 0))
 			local sold = if not stays then pet else out
 			if sold then
-				p.cash += Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p))
+				p.cash += Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p)) * fever
 			end
 			table.insert(pending, { at = now + ko.t + rng:range(5, 11), zone = a.zone })
 		end
@@ -304,9 +333,25 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			out ..= if spent[kind] then ` {kind}@{clock(spent[kind])}` else ""
 		end
 		print(out)
+		print(`  Fiebres: {fevers}, la primera a los {clock(firstFever or 0)}`)
 		print(re .. `(total {#rebirthAt}, zona máx. {cycleBest}, ingreso final {string.format("%.3g", income())}/s)`)
 	end
 	return zoneAt, rebirthAt, firstBuy
+end
+
+if average > 0 then
+	for _, active in { true, false } do
+		local total, count = 0, 0
+		for seed = 1, average do
+			local _, rebirths = play(active, seed * 101, false)
+			if rebirths[1] then
+				total += rebirths[1]
+				count += 1
+			end
+		end
+		print(`{if active then "activo" else "auto"}: primer renacer medio {clock(total / math.max(1, count))} ({count}/{average})`)
+	end
+	return
 end
 
 for _, active in { true, false } do

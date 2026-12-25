@@ -46,7 +46,13 @@ end
 Runs.cashMultiplier = function(_player: Player): number
 	return 1
 end
-Runs.observe = function(_player: Player, _events: { Types.RunEvent }) end
+Runs.observe = function(
+	_player: Player,
+	_events: { Types.RunEvent },
+	_fallen: { [number]: Types.Animal },
+	_driven: boolean
+)
+end
 
 --- Cómo está el suelo (el clima lo cambiará); hoy, neutro.
 Runs.rules = function(): RunSim.Rules
@@ -65,6 +71,8 @@ type Live = {
 	--- vencidos por esta tirada, a la espera de su suceso Knock
 	fallen: { [number]: Types.Animal },
 	closed: boolean,
+	--- ha cogido el volante o ha embestido: cuenta como jugada
+	driven: boolean?,
 }
 
 local live: { [Player]: Live } = {}
@@ -76,7 +84,8 @@ local seeds = Rng.new(os.time() * 31 + math.random(1, 1e6))
 local function catch(player: Player, animal: Types.Animal, combo: number)
 	local species = Species.list[animal.species]
 	local pet: Types.Pet = { s = species.id, z = animal.size, m = animal.mutation }
-	local kept, cash, isNew = Progress.addPet(player, pet, combo, Runs.cashMultiplier(player))
+	local mult = Runs.cashMultiplier(player)
+	local kept, cash, isNew = Progress.addPet(player, pet, combo, mult)
 	Stats.add(player, "knocks", 1)
 	if animal.size > 1 then
 		Stats.add(player, "bigs", 1)
@@ -87,7 +96,7 @@ local function catch(player: Player, animal: Types.Animal, combo: number)
 	if species.rarity ~= "Common" and species.rarity ~= "Rare" then
 		Stats.add(player, "epics", 1)
 	end
-	Net.send(player, "Catch", animal.species, animal.size, animal.mutation, kept, cash, isNew, combo)
+	Net.send(player, "Catch", animal.species, animal.size, animal.mutation, kept, cash, isNew, combo, mult)
 	-- las rarezas grandes se anuncian a todo el servidor
 	if species.rarity == "Secret" or animal.size == 4 or (species.rarity == "Legendary" and animal.mutation >= 5) then
 		Net.sendAll("Shout", player.DisplayName, species.id, animal.size, animal.mutation)
@@ -115,7 +124,7 @@ local function digest(run: Live, events: { Types.RunEvent })
 	local player = run.player
 	local state = run.state
 	local KIND = RunSim.KIND
-	Runs.observe(player, events)
+	Runs.observe(player, events, run.fallen, run.driven == true)
 	for _, event in events do
 		if event.kind == KIND.Knock then
 			local animal = run.fallen[event.id]
@@ -333,13 +342,18 @@ function Runs.steer(player: Player, step: number, wire: number?)
 	local run = reachable(player, step)
 	if run then
 		RunSim.steer(run.state, step, RunSim.wheel(wire))
+		run.driven = run.driven or wire ~= nil
 	end
 end
 
 --- Pide una embestida en la tirada en curso.
 function Runs.dash(player: Player, x: number, z: number, step: number?): boolean
 	local run = reachable(player, step)
-	return run ~= nil and RunSim.dash(run.state, x, z, step)
+	if not run or not RunSim.dash(run.state, x, z, step) then
+		return false
+	end
+	run.driven = true
+	return true
 end
 
 --- Órdenes de prueba (Meta las registra con la misma puerta que las demás).

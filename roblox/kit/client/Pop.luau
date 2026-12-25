@@ -1378,6 +1378,9 @@ local function burn(c: Combo, strength: number)
 	end
 end
 
+--- tramo mínimo de las letras (la Fiebre las engorda)
+local lowest = 1
+
 local function hideCombo()
 	local c = combo
 	if c then
@@ -1533,7 +1536,7 @@ function Pop.combo(count: number, best: number?, quiet: boolean?)
 	local c = combo or newCombo()
 	combo = c
 	local fresh = c.state ~= "live"
-	local tier = tierOf(count)
+	local tier = math.max(tierOf(count), math.min(lowest, #STEPS))
 	c.raised = fresh or tier > c.tier
 	c.state = "live"
 	c.count = count
@@ -1581,6 +1584,16 @@ function Pop.comboEnd(total: number, options: EndOptions?)
 		write(c.mult, "×" .. (string.gsub(string.format("%.1f", mult), "%.0$", "")), LOOKS.combo3)
 	end
 	place(c)
+end
+
+--- Tramo mínimo del contador de combo (1 = el de siempre).
+function Pop.floor(tier: number)
+	lowest = tier
+end
+
+--- Quita el contador de combo sin recuento (el recuento lo hace Kit.Tally).
+function Pop.comboHide()
+	hideCombo()
 end
 
 --- Quita todo al instante (al cambiar de pantalla).

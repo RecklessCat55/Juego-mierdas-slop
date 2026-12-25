@@ -400,4 +400,16 @@ add(
 )
 add("tuto_top", "You can buy a new top!", "¡Puedes comprar otra peonza!", "Você pode comprar outro pião!")
 
+-- la Fiebre y el recuento
+add("hype_1", "Warming up!", "¡Calienta!", "Esquentando!")
+add("hype_2", "Heating up!", "¡Se enciende!", "Pegando fogo!")
+add("hype_3", "On fire!", "¡Arde!", "Em chamas!")
+add("hype_4", "Crazy!", "¡Locura!", "Loucura!")
+add("hype_5", "FEVER!", "¡FIEBRE!", "FEBRE!")
+add("hype_drive", "You drive!", "¡Conduce tú!", "Dirija você!")
+add("tally_record", "RECORD!", "¡RÉCORD!", "RECORDE!")
+add("tally_combo", "Caroms ×{n}", "Carambolas ×{n}", "Carambolas ×{n}")
+add("tally_fever", "Fever ×{n}", "Fiebre ×{n}", "Febre ×{n}")
+add("levels_up", "+{n} LEVELS", "+{n} NIVELES", "+{n} NÍVEIS")
+
 return strings

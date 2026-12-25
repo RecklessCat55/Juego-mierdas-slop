@@ -14,9 +14,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
+local Cheer = require(Shared.Util.Cheer)
 local Config = require(Shared.Config)
 local Contact = require(Shared.Util.Contact)
+local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
+local Layout = require(Shared.Util.Layout)
 local Loc = require(Shared.Kit.Loc)
 local Make = require(Shared.Kit.Make)
 local Net = require(Shared.Kit.Net)
@@ -29,15 +32,19 @@ local Tops = require(Shared.Tops)
 local Traits = require(Shared.Traits)
 local Types = require(Shared.Types)
 local Voices = require(Shared.Voices)
+local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
+local Loot = require(Kit.Loot)
+local Show = require(Kit.Show)
 local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
+local FeverView = require(script.Parent.FeverView)
 local Field = require(script.Parent.Field)
 local PickupsView = require(script.Parent.PickupsView)
 local Predict = require(script.Parent.Predict)
@@ -45,7 +52,7 @@ local Stage = require(script.Parent.Stage)
 local Walls = require(script.Parent.Walls)
 
 --- Una peonza pintada.
-type Body = { model: Model, root: BasePart, trail: Trail }
+type Body = { model: Model, root: BasePart, trail: Trail, base: ColorSequence, long: number }
 type Clone = { model: Model, root: BasePart }
 
 type Run = {
@@ -110,6 +117,10 @@ type Run = {
 	--- vencidos casi a la vez (un golpe que tumba a varios)
 	volley: number,
 	volleyAt: number,
+	--- ha cogido el volante o ha embestido (cuenta como jugada)
+	driven: boolean,
+	--- veinteavos de muro que quedaban en pie
+	tenth: number?,
 }
 
 local RunView = {}
@@ -143,14 +154,30 @@ local wheel: number? = nil
 local settling: Run? = nil
 
 local DIRT = Color3.fromRGB(120, 85, 55)
+--- dónde cayeron los que aún no ha pagado el servidor
+local drops: { Vector3 } = {}
 
 local function me(): number
 	return (Players.LocalPlayer :: Player).UserId
 end
 
-local function buildBody(topId: string, scale: number, mine: boolean): Body
+--- Tramos de fuerza y de giro que lleva la peonza de alguien.
+local function tiers(userId: number): (number, number)
+	if userId == me() then
+		local up = Store.get("up") or {}
+		return math.min(5, (up.power or 0) // 10), math.min(5, (up.spin or 0) // 10)
+	end
+	local player = Players:GetPlayerByUserId(userId)
+	local power = player and player:GetAttribute("PowerTier")
+	local spin = player and player:GetAttribute("SpinTier")
+	return if type(power) == "number" then power else 0, if type(spin) == "number" then spin else 0
+end
+
+local function buildBody(topId: string, scale: number, mine: boolean, userId: number): Body
 	local top = Tops.byId[topId] or Tops.byId.wood
-	local model, root = Make.rig("Top_" .. topId, TopArt.pieces(topId), scale)
+	local power, spin = tiers(userId)
+	scale *= 1 + TopArt.GROW * power
+	local model, root = Make.rig("Top_" .. topId, TopArt.grown(topId, power), scale)
 	local a0: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 0.5, 0), Parent = root })
 	local a1: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 2.6 * scale, 0), Parent = root })
 	local trail: Trail = Ui.new("Trail", {
@@ -173,7 +200,7 @@ local function buildBody(topId: string, scale: number, mine: boolean): Body
 			Parent = model,
 		})
 	end
-	return { model = model, root = root, trail = trail }
+	return { model = model, root = root, trail = trail, base = trail.Color, long = 0.07 * spin }
 end
 
 --- Se acaba de pintar una tirada (la propia devuelve la pantalla).
@@ -193,6 +220,7 @@ local function close(userId: number, run: Run)
 		arm:Destroy()
 	end
 	if run.mine then
+		Show.mark(1, "fell")
 		settling = if run.predict then run else nil
 		PickupsView.setExtra(false)
 		Field.setRun(nil)
@@ -304,6 +332,11 @@ local function struck(run: Run, event: Types.RunEvent)
 		end
 	end
 	if run.mine then
+		Show.mark(if tackle then 2 else 1, "hit")
+		local level = FeverView.level()
+		if level >= 1 then
+			Fx.burst(point, if level >= 4 then Color3.fromHSV(math.random(), 0.8, 1) else Ui.YELLOW, 3 + level, 0.6)
+		end
 		if kind ~= KIND.Zap then
 			hitSound(run, id)
 		end
@@ -365,8 +398,42 @@ local function knocked(run: Run, event: Types.RunEvent)
 		RunView.Combo:Fire(event.value)
 		run.volley = if event.t - run.volleyAt < 0.15 then run.volley + 1 else 1
 		run.volleyAt = event.t
+		if where then
+			table.insert(drops, where)
+			while #drops > 24 do
+				table.remove(drops, 1)
+			end
+		end
+		Show.mark(2, "knock")
+		if animal and Cheer.rare(animal) then
+			Show.big(4, 1, function(small: boolean)
+				Show.mark(4, "rare")
+				if where then
+					Stage.ring(where, 2, 22, Ui.YELLOW, 0.6)
+					Fx.burst(where + Vector3.new(0, 6, 0), Ui.YELLOW, if small then 14 else 40, 2)
+				end
+			end)
+		end
+		if run.volley >= 5 then
+			-- el último del grupo: se ve despacio y saltan todos
+			local after = run.events[run.at]
+			local index = run.at
+			while after and after.t - event.t < 0.15 and after.kind ~= KIND.Knock do
+				index += 1
+				after = run.events[index]
+			end
+			if not after or after.t - event.t >= 0.15 then
+				Show.slow(0.25)
+				Show.big(3, 1, function()
+					Sfx.announce("combo")
+					for _, down in run.downs do
+						Fx.burst(down + Vector3.new(0, 3, 0), Ui.WHITE, 8, 1.4)
+					end
+				end)
+			end
+		end
 		if run.volley >= 3 then
-			Pop.word(`{Loc.t("pop_smash")} ×{run.volley}`, "smash", { quiet = quiet() })
+			Pop.word(`{Loc.t("pop_smash")} ×{run.volley}`, "smash", { quiet = quiet() or Show.busy() })
 		end
 		if voice then
 			Sfx.voice("faint_" .. voice.family, voice.pitch)
@@ -405,6 +472,7 @@ local function makeClones(run: Run)
 end
 
 local function picked(run: Run, event: Types.RunEvent)
+	local userId = if run.mine then me() else 0
 	local name = Pickups.CLASSES[event.value]
 	if not name then
 		return
@@ -412,7 +480,7 @@ local function picked(run: Run, event: Types.RunEvent)
 	if name == "giant" then
 		run.giantUntil = run.clock + Config.Pickups.giantTime
 		if not run.giant then
-			run.giant = buildBody(run.top, SCALE * GIANT, run.mine)
+			run.giant = buildBody(run.top, SCALE * GIANT, run.mine, userId)
 		end
 		Stage.ring(Vector3.new(event.x, 0, event.z), 2, 16, Ui.PURPLE)
 	elseif name == "clones" then
@@ -436,6 +504,18 @@ local function rammed(run: Run, event: Types.RunEvent)
 	local hard = run.dashing
 	local where = Vector3.new(event.x, 3, event.z + radiusOf(run))
 	Walls.hit(event.id, event.value, where, if hard then 3 else 1)
+	-- cada veinteava parte de muro tumbada se canta
+	local state = run.predict and run.predict.state
+	if state then
+		local max = Economy.wallHp(event.id)
+		local tenth = math.ceil(20 * math.max(0, state.wallHp) / max)
+		if run.tenth and tenth < run.tenth and tenth > 0 then
+			Pop.world(where + Vector3.new(0, 11, -2), `🧱 {tenth * 5}%`, "crack", signSize(1.1))
+			Sfx.play("crack", 0.8 + (20 - tenth) * 0.035)
+			Show.mark(2, "wall_tenth")
+		end
+		run.tenth = tenth
+	end
 	Fx.number(where + Vector3.new(0, 5, -2), Fmt.short(event.value), Ui.ORANGE, if hard then 1.6 else 1.1)
 	Fx.burst(where, Ui.ORANGE, if hard then 22 else 7, if hard then 1.6 else 1)
 	Sfx.play("wall", 0.8 + math.min(run.hits, 30) * 0.018)
@@ -446,10 +526,35 @@ local function rammed(run: Run, event: Types.RunEvent)
 	end
 end
 
+--- Tamaño del estímulo (docs/DOPAMINA.md §7) de lo que no se apunta en otro sitio.
+local STIMULUS = {
+	[KIND.Wall] = 1,
+	[KIND.Push] = 1,
+	[KIND.Zone] = 1,
+	[KIND.Miss] = 1,
+	[KIND.Mud] = 1,
+	[KIND.Jump] = 1,
+	[KIND.Bumper] = 1,
+	[KIND.Dash] = 1,
+	[KIND.Charge] = 1,
+	[KIND.End] = 1,
+	[KIND.Crack] = 2,
+	[KIND.Boom] = 2,
+	[KIND.Roll] = 2,
+	[KIND.Revive] = 2,
+	[KIND.Pickup] = 2,
+}
+
 --- Efectos de un suceso.
 local function trigger(run: Run, event: Types.RunEvent)
 	local kind = event.kind
 	local mine = run.mine
+	if mine then
+		FeverView.event(event, Field.animals[event.id], run.driven)
+		if STIMULUS[kind] then
+			Show.mark(STIMULUS[kind], "run")
+		end
+	end
 	local where = Vector3.new(event.x, 3, event.z)
 	if Predict.damages(kind) then
 		struck(run, event)
@@ -485,6 +590,16 @@ local function trigger(run: Run, event: Types.RunEvent)
 		if mine then
 			Walls.shatter(event.id, true)
 			CameraRig.burst(8)
+			Show.slow(0.35)
+			local zone = event.id
+			Show.big(4, 1.4, function(small: boolean)
+				Show.mark(4, "wall")
+				local at = Vector3.new(event.x, 0, Layout.wallZ(zone))
+				local after = Zones[zone + 1] or Zones[zone]
+				-- la zona nueva entra en color de fuera adentro
+				Stage.ring(at, if small then 30 else 90, 4, after.wall, 0.7)
+				Fx.burst(at + Vector3.new(0, 14, 6), Ui.WHITE, 30, 3)
+			end)
 		end
 	elseif kind == KIND.Zone then
 		if mine then
@@ -557,6 +672,7 @@ end
 local function tick(run: Run, dt: number)
 	if run.predict then
 		run.ideal = workspace:GetServerTimeNow() - run.startedAt
+		run.driven = run.driven or wheel ~= nil
 		Predict.steer(run.predict, wheel)
 		Predict.step(run.predict, run.ideal)
 		Predict.expire(run.predict, run.ideal)
@@ -573,7 +689,8 @@ local function tick(run: Run, dt: number)
 		run.clock = if run.predict then run.ideal else run.clock + math.max(0, lag + dt)
 		return
 	end
-	local step = math.min(lag, dt * (1 + math.clamp(lag / 0.12, 0, 2)))
+	-- la cámara lenta sólo frena lo pintado: el reloj de sucesos se recupera después
+	local step = math.min(lag, dt * (1 + math.clamp(lag / 0.12, 0, 2))) * (if run.mine then Show.pace() else 1)
 	local last = run.events[#run.events]
 	if not run.predict and not run.closed and last then
 		-- al acercarse al final de lo que ha llegado, frena en vez de clavarse
@@ -715,7 +832,16 @@ local function pose(userId: number, run: Run, dt: number)
 		body.model.Parent = folder
 		body.trail:Clear()
 	end
-	local life = if run.dashing then 0.6 else 0.34
+	local level = if run.mine then FeverView.level() else 0
+	if not run.mine then
+		local owner = Players:GetPlayerByUserId(userId)
+		level = if owner and owner:GetAttribute("Hype") == 5 then 5 else 0
+	end
+	local color = FeverView.trail(level, body.base)
+	if body.trail.Color ~= color then
+		body.trail.Color = color
+	end
+	local life = (if run.dashing then 0.6 else 0.34) + body.long + 0.06 * math.min(2, level)
 	if body.trail.Lifetime ~= life then
 		body.trail.Lifetime = life
 		body.trail.LightEmission = if run.dashing then 1 else 0.6
@@ -800,7 +926,7 @@ local function play(
 		origin = feet.Position
 	end
 	local color = Color3.fromHex(top.colors[2])
-	local body = buildBody(top.id, SCALE, mine)
+	local body = buildBody(top.id, SCALE, mine, userId)
 	local disc: Part? = nil
 	if mine then
 		-- la huella: justo lo que toca
@@ -881,12 +1007,19 @@ local function play(
 		downs = {},
 		volley = 0,
 		volleyAt = -1,
+		driven = false,
+		tenth = if predict
+			then math.ceil(20 * predict.state.wallHp / Economy.wallHp(math.max(1, predict.state.unlocked)))
+			else nil,
 	}
 	for _, event in events do
 		run.closed = run.closed or event.kind == KIND.End
 	end
 	playing[userId] = run
 	Sfx.play("launch", nil, if mine then 1 else 0.25)
+	if mine then
+		Show.mark(1, "launch")
+	end
 	if mine then
 		Walls.setRunning(true)
 		RunView.Started:Fire(0)
@@ -967,6 +1100,7 @@ function RunView.dash(x: number, z: number)
 	if not run or not predict or predict.state.done or predict.state.charges <= 0 then
 		return
 	end
+	run.driven = true
 	Predict.dash(predict, x, z)
 	local here = Vector3.new(run.x, 0, run.z)
 	Stage.ring(here, radiusOf(run) * 2.6, radiusOf(run), Ui.WHITE, 0.25)
@@ -981,6 +1115,36 @@ function RunView.dash(x: number, z: number)
 end
 
 function RunView.start()
+	local function mine(): Vector3?
+		local run = playing[me()]
+		return if run then Vector3.new(run.x, 0, run.z) else nil
+	end
+	Loot.setSink(mine)
+	FeverView.follow(RunView.pose)
+	FeverView.others(function(userId: number): Vector3?
+		local run = playing[userId]
+		return if run then Vector3.new(run.x, 0, run.z) else nil
+	end)
+	Net.on(
+		"Catch",
+		function(_species: number, _size: number, _mutation: number, _kept: boolean, cash: number, isNew: boolean)
+			local at = table.remove(drops, 1) or mine()
+			if isNew then
+				Show.mark(3, "new")
+			end
+			if not at or cash <= 0 then
+				return
+			end
+			local level = FeverView.level()
+			local tier = Loot.tier(cash, Store.number("cps"))
+			Loot.burst(at, cash, tier, level >= 5)
+			-- en Locura, monedas dobles a la vista
+			if level >= 4 then
+				Loot.burst(at + Vector3.new(2, 0, 2), cash, tier, level >= 5)
+			end
+			Show.mark(1, "loot")
+		end
+	)
 	folder = Instance.new("Folder")
 	folder.Name = "Tops"
 	folder.Parent = workspace

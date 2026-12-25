@@ -34,6 +34,8 @@ Template.data = {
 	auto = false,
 	-- paso del tutorial
 	step = 0,
+	-- ya ha tenido su primera Fiebre
+	fevered = false,
 	-- campos del kit
 	stats = {} :: { [string]: number },
 	boosts = {} :: { [string]: number },
