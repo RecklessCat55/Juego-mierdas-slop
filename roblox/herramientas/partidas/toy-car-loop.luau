@@ -503,7 +503,9 @@ return function(t)
 		t.vale(datos.cash < 200, `dinero justo después de renacer: {datos.cash}`)
 		p:corre(1)
 		t.igual(datos.rebirths, 1, "renaceres")
-		t.vale(datos.engine == 0 and datos.speed == 0 and datos.cars == 0, "mejoras a cero")
+		t.vale(datos.engine == 0 and datos.speed == 0, "mejoras a cero")
+		t.igual(datos.cars, 2, "«Coches», lo justo para los que conserva")
+		t.igual(t.publico(p, a, "spots"), 3, "sitios")
 		t.igual(#datos.gates, 1, "puertas")
 		t.igual(#datos.garage, 3, "coches que conserva")
 		t.igual(
@@ -679,6 +681,8 @@ return function(t)
 		t.igual(t.datos(p, b).gems, gemas[2], "quien se fue no cobra")
 		t.vale(t.datos(p, b).cash > dineroCasa, "la pista de casa no paga durante la carrera")
 		t.igual(datos.garage[1].c, "nyx", "a la séptima victoria llega su coche")
+		t.igual(#datos.garage, 2, "el de Nyx no quita el sitio a nadie")
+		t.igual(t.publico(p, a, "spots"), 2, "sitios con su coche")
 		t.igual(t.publico(p, a, "racing"), false, "sigue corriendo")
 		-- el turbo vuelve a ser el de casa sin tocar nada
 		t.igual(ea.turbo[a].lista[#ea.turbo[a].lista][1][1], false, "la aguja se queda como en la carrera")
@@ -686,6 +690,63 @@ return function(t)
 		p:corre(0.3)
 		t.igual(marcha(a, 1).humor, 1, "no puede acelerar en casa tras la carrera")
 		envia(p, a, "Pedal", false, 0)
+
+		local Cars = modulo(p, "Shared.Cars")
+		local Economy = modulo(p, "Shared.Util.Economy")
+		--- ¿Vale 1,5 veces el mejor de los demás, y caben todos justo?
+		local function cuadra(sitios, coches, cuando)
+			t.igual(datos.garage[1].c, "nyx", `{cuando}: el de Nyx, delante`)
+			t.igual(#datos.garage, coches, `{cuando}: coches`)
+			t.igual(t.publico(p, a, "spots"), sitios, `{cuando}: sitios`)
+			local mejor = Cars.byId[datos.garage[2].c].value
+			t.cerca(Economy.carValue(datos.garage[1], datos.garage), 1.5 * mejor, 1e-6, `{cuando}: su valor`)
+			local puestos = parcela(a, 1):GetAttribute("Cars")
+			t.igual(#string.split(puestos, "],["), coches, `{cuando}: coches en la pista`)
+		end
+		t.orden(p, a, "cash 1e12")
+		for _ = 1, 3 do
+			pide(p, a, "Upgrade", "cars", false)
+		end
+		for _, coche in { "duck", "piano", "dino", "penguin" } do
+			t.orden(p, a, `car {coche}/1/1`)
+		end
+		p:corre(0.5)
+		cuadra(5, 5, "antes de renacer")
+		pide(p, a, "Rebirth")
+		t.igual(datos.rebirths, 1, "no renace")
+		t.igual(datos.cars, 2, "nivel de «Coches» al renacer")
+		cuadra(4, 4, "al renacer")
+		t.orden(p, a, "cash 1e12")
+		pide(p, a, "Upgrade", "cars", false)
+		t.igual(t.publico(p, a, "spots"), 5, "la compra no da un sitio")
+		t.orden(p, a, "car robot/1/1")
+		p:corre(0.5)
+		cuadra(5, 5, "con un coche nuevo")
+	end)
+
+	t.caso("una partida guardada con más coches que sitios se arregla sola", function()
+		local p = sala()
+		local a = entra(p, "Ana", 1001)
+		local datos = t.datos(p, a)
+		datos.rebirths, datos.cars = 1, 0
+		datos.garage = {
+			{ c = "duck", z = 1, m = 1 },
+			{ c = "piano", z = 1, m = 1 },
+			{ c = "nyx", z = 1, m = 1 },
+			{ c = "nyx", z = 1, m = 1 },
+			{ c = "woody", z = 1, m = 1 },
+		}
+		p:sale(a)
+		p:corre(2)
+		a = entra(p, "Ana", 1001)
+		datos = t.datos(p, a)
+		t.igual(datos.cars, 2, "sitios para los que conservó")
+		t.igual(#datos.garage, 4, "un solo coche de Nyx")
+		t.igual(datos.garage[1].c, "nyx", "y delante")
+		t.igual(t.publico(p, a, "spots"), 4, "sitios")
+		t.orden(p, a, "cash 1e12")
+		pide(p, a, "Upgrade", "cars", false)
+		t.igual(t.publico(p, a, "spots"), 5, "cada compra da un sitio")
 	end)
 
 	t.caso("la carrera sale sola a su hora en todos los servidores", function()

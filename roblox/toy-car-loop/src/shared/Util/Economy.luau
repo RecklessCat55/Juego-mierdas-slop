@@ -42,13 +42,46 @@ end
 
 -- ────────────────────────────── Coches ────────────────────────────
 
---- Lo que vale una vuelta del coche sin motor ni puertas.
-function Economy.carValue(car: Types.Car): number
+--- El de Nyx no vale por sí mismo: escala con el resto del garaje.
+local function isNyx(car: Types.Car): boolean
+	return car.c == Cars.SPECIAL.nyx
+end
+
+local function ownValue(car: Types.Car): number
 	local def = Cars.byId[car.c]
 	if not def then
 		return 0
 	end
 	return def.value * Cars.SIZES[car.z].value * Cars.MUTATIONS[car.m].value
+end
+
+function Economy.hasNyx(garage: { Types.Car }): boolean
+	for _, car in garage do
+		if isNyx(car) then
+			return true
+		end
+	end
+	return false
+end
+
+--- El mejor valor del garaje sin contar el de Nyx; como poco, el del coche número 1.
+function Economy.bestValue(garage: { Types.Car }): number
+	local best = Cars.list[1].value
+	for _, car in garage do
+		if not isNyx(car) then
+			best = math.max(best, ownValue(car))
+		end
+	end
+	return best
+end
+
+--- Lo que vale una vuelta del coche sin motor ni puertas. `garage` es el garaje en el
+--- que está: el de Nyx vale según lo que tenga al lado (su tamaño y acabado no cuentan).
+function Economy.carValue(car: Types.Car, garage: { Types.Car }?): number
+	if isNyx(car) then
+		return Config.Race.carFactor * Economy.bestValue(garage or {})
+	end
+	return ownValue(car)
 end
 
 --- Precio redondeado a dos cifras: «$1,300» se lee; «$1,287» no.
@@ -63,7 +96,11 @@ function Economy.salePrice(price: number, level: number): number
 	return math.floor(price * (1 - Config.Perks.sale.step * level))
 end
 
+--- El de Nyx no se vende: ni un duplicado vale dinero.
 function Economy.sellValue(car: Types.Car): number
+	if isNyx(car) then
+		return 0
+	end
 	return Economy.carPrice(Cars.indexOf[car.c], car.z, car.m) * Config.Parade.sell
 end
 
@@ -71,17 +108,82 @@ function Economy.variantKey(size: number, mutation: number): string
 	return `{size}_{mutation}`
 end
 
+--- Sitios en la pista. El coche de Nyx trae el suyo: no le quita plaza a nadie.
 function Economy.spots(profile: Types.Profile, extra: number): number
-	return Economy.upgradeValue("cars", profile.cars) + extra
+	local own = if Economy.hasNyx(profile.garage) then 1 else 0
+	return Economy.upgradeValue("cars", profile.cars) + extra + own
+end
+
+--- El nivel más bajo de «Coches» que da al menos `count` sitios.
+function Economy.carsLevel(count: number): number
+	local def = Config.Upgrades.cars
+	return math.clamp(math.ceil((count - def.base) / def.step), 0, def.max)
+end
+
+local function others(garage: { Types.Car }): number
+	return #garage - (if Economy.hasNyx(garage) then 1 else 0)
+end
+
+--- El nivel que queda al comprar un «Coches». Siempre deja un sitio libre de más,
+--- aunque el garaje guardado tuviera más coches que sitios.
+function Economy.nextCarsLevel(profile: Types.Profile, extra: number): number
+	local needed = Economy.carsLevel(others(profile.garage) + 1 - extra)
+	return math.min(Economy.upgradeMax("cars"), math.max(profile.cars + 1, needed))
+end
+
+--- Renacer: quedan los mejores (y el de Nyx, que no ocupa ninguna de esas plazas).
+--- Devuelve el nivel de «Coches» con el que se empieza para que quepan.
+function Economy.rebirthGarage(garage: { Types.Car }): number
+	local kept = 0
+	local slot = 1
+	while slot <= #garage do
+		if isNyx(garage[slot]) then
+			slot += 1
+		elseif kept < Config.Rebirth.keep then
+			kept += 1
+			slot += 1
+		else
+			table.remove(garage, slot)
+		end
+	end
+	return Economy.carsLevel(kept)
+end
+
+--- El nivel mínimo de una partida guardada: la de quien ya renació puede traer los
+--- coches que conservó sin sitios para ellos.
+function Economy.minCarsLevel(profile: Types.Profile): number
+	if profile.rebirths < 1 then
+		return 0
+	end
+	return Economy.carsLevel(math.min(others(profile.garage), Config.Rebirth.keep))
+end
+
+--- Ordena el garaje de mejor a peor (el de Nyx, siempre delante).
+function Economy.sortGarage(garage: { Types.Car })
+	local best = Economy.bestValue(garage)
+	local function value(car: Types.Car): number
+		return if isNyx(car) then Config.Race.carFactor * best else ownValue(car)
+	end
+	table.sort(garage, function(a: Types.Car, b: Types.Car): boolean
+		return value(a) > value(b)
+	end)
 end
 
 --- Mete un coche en la pista si mejora lo que hay. Devuelve si se queda y, si ha
---- desplazado a otro, cuál. La pista queda ordenada de mejor a peor.
+--- desplazado a otro, cuál. La pista queda ordenada de mejor a peor. El de Nyx entra
+--- siempre (una vez) y nadie lo desplaza.
 function Economy.placeCar(garage: { Types.Car }, car: Types.Car, spots: number): (boolean, Types.Car?)
-	local value = Economy.carValue(car)
+	if isNyx(car) then
+		if Economy.hasNyx(garage) then
+			return false, nil
+		end
+		table.insert(garage, 1, car)
+		return true, nil
+	end
+	local value = ownValue(car)
 	local at = #garage + 1
 	for index, other in garage do
-		if value > Economy.carValue(other) then
+		if not isNyx(other) and value > ownValue(other) then
 			at = index
 			break
 		end
@@ -166,7 +268,7 @@ end
 function Economy.lapValue(profile: Types.Profile): number
 	local total = 0
 	for _, car in profile.garage do
-		total += LapSim.average(Economy.carValue(car), profile.gates, #profile.garage)
+		total += LapSim.average(Economy.carValue(car, profile.garage), profile.gates, #profile.garage)
 	end
 	return total * Economy.unit(profile)
 end

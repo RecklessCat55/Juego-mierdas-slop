@@ -92,8 +92,15 @@ return function()
 					return Economy.carPrice(tier, 1, mutation)
 				end)
 			end
-			grows(1, #Cars.list, function(tier: number): number
-				return Economy.carValue({ c = Cars.list[tier].id, z = 1, m = 1 })
+			-- el de Nyx no tiene valor propio
+			local own: { number } = {}
+			for _, car in Cars.list do
+				if not Cars.SPECIAL[car.id] then
+					table.insert(own, Economy.carValue({ c = car.id, z = 1, m = 1 }))
+				end
+			end
+			grows(1, #own, function(index: number): number
+				return own[index]
 			end)
 		end)
 
@@ -152,7 +159,7 @@ return function()
 				local all: { number } = {}
 				for _ = 1, 25 do
 					local car: Types.Car = {
-						c = Cars.list[rng:int(1, #Cars.list)].id,
+						c = Cars.list[rng:int(1, Cars.indexOf.nyx - 1)].id,
 						z = rng:int(1, #Cars.SIZES),
 						m = rng:int(1, #Cars.MUTATIONS),
 					}
@@ -203,6 +210,120 @@ return function()
 			expect(Economy.gateSlots(profile({ rebirths = 60 }))).to.equal(Config.Gates.maxSlots)
 			expect(Economy.layouts(0)).to.equal(1)
 			expect(Economy.layouts(60)).to.equal(#Tracks)
+		end)
+	end)
+
+	local function nyx(): Types.Car
+		return { c = "nyx", z = 1, m = 1 }
+	end
+
+	local function randomCar(rng: any): Types.Car
+		local car = Cars.list[rng:int(1, #Cars.list)]
+		while Cars.SPECIAL[car.id] do
+			car = Cars.list[rng:int(1, #Cars.list)]
+		end
+		return { c = car.id, z = rng:int(1, #Cars.SIZES), m = rng:int(1, #Cars.MUTATIONS) }
+	end
+
+	describe("el coche de Nyx", function()
+		it("vale siempre 1,5 veces tu mejor coche, con su tamaño y acabado", function()
+			local rng = Rng.new(5)
+			for _ = 1, 100 do
+				local spots = rng:int(1, 8)
+				local garage: { Types.Car } = { nyx() }
+				for _ = 1, 15 do
+					Economy.placeCar(garage, randomCar(rng), spots + 1)
+					local best = 0
+					for slot = 2, #garage do
+						best = math.max(best, Economy.carValue(garage[slot]))
+					end
+					expect(garage[1].c).to.equal("nyx")
+					expect(Economy.carValue(garage[1], garage) / best).to.be.near(Config.Race.carFactor, 1e-9)
+				end
+			end
+		end)
+
+		it("sin otro coche vale 1,5 veces el número 1, y su tamaño no multiplica", function()
+			local least = Config.Race.carFactor * Cars.list[1].value
+			expect(Economy.carValue(nyx())).to.be.near(least, 1e-9)
+			local big: Types.Car = { c = "nyx", z = #Cars.SIZES, m = #Cars.MUTATIONS }
+			expect(Economy.carValue(big, { big })).to.be.near(least, 1e-9)
+		end)
+
+		it("cuenta en lo que paga la vuelta", function()
+			local garage: { Types.Car } = { nyx(), { c = "duck", z = 2, m = 2 } }
+			local alone = Economy.lapValue(profile({ garage = { garage[2] }, gates = { { k = "mult", l = 1 } } }))
+			local both = Economy.lapValue(profile({ garage = garage, gates = { { k = "mult", l = 1 } } }))
+			expect(both / alone).to.be.near(1 + Config.Race.carFactor, 1e-9)
+		end)
+
+		it("entra con su propio sitio, una sola vez, y nadie lo desplaza ni se vende", function()
+			local garage: { Types.Car } = { { c = "duck", z = 1, m = 1 } }
+			local stays, out = Economy.placeCar(garage, nyx(), 1)
+			expect(stays).to.equal(true)
+			expect(out).to.equal(nil)
+			expect(#garage).to.equal(2)
+			expect(Economy.spots(profile({ garage = garage }), 0)).to.equal(2)
+			expect((Economy.placeCar(garage, nyx(), 2))).to.equal(false)
+			local _, gone = Economy.placeCar(garage, { c = "blackhole", z = 4, m = 6 }, 2)
+			expect((gone :: Types.Car).c).to.equal("duck")
+			expect(garage[1].c).to.equal("nyx")
+			expect(Economy.sellValue(nyx())).to.equal(0)
+		end)
+	end)
+
+	describe("sitios para los coches que conservas", function()
+		it("renacer deja los mejores, el de Nyx aparte, y sitio justo para ellos", function()
+			local rng = Rng.new(9)
+			for _ = 1, 100 do
+				local garage: { Types.Car } = {}
+				local hasNyx = rng:chance(0.5)
+				if hasNyx then
+					garage[1] = nyx()
+				end
+				local cars = rng:int(1, 8)
+				for _ = 1, cars do
+					Economy.placeCar(garage, randomCar(rng), cars + (if hasNyx then 1 else 0))
+				end
+				local level = Economy.rebirthGarage(garage)
+				local kept = math.min(cars, Config.Rebirth.keep)
+				expect(#garage).to.equal(kept + (if hasNyx then 1 else 0))
+				expect(Economy.hasNyx(garage)).to.equal(hasNyx)
+				expect(Economy.spots(profile({ garage = garage, cars = level }), 0)).to.equal(#garage)
+			end
+		end)
+
+		it("cada compra de «Coches» deja un sitio libre, venga como venga la partida", function()
+			for count = 1, 9 do
+				local garage: { Types.Car } = {}
+				for slot = 1, count do
+					garage[slot] = { c = "duck", z = 1, m = 1 }
+				end
+				for _, extra in { 0, 2 } do
+					for level = 0, Config.Upgrades.cars.max - 1 do
+						local data = profile({ garage = garage, cars = level })
+						local after = Economy.nextCarsLevel(data, extra)
+						expect(after > level).to.equal(true)
+						if after < Config.Upgrades.cars.max then
+							data.cars = after
+							expect(Economy.spots(data, extra) > count).to.equal(true)
+						end
+						-- y sin coches de más, se compra un nivel y ya está
+						if count <= Economy.upgradeValue("cars", level) + extra then
+							expect(after).to.equal(level + 1)
+						end
+					end
+				end
+			end
+		end)
+
+		it("una partida guardada tras renacer sin sitios los recupera; sin renacer, no se regala nada", function()
+			local garage: { Types.Car } = { nyx() }
+			for slot = 2, 6 do
+				garage[slot] = { c = "duck", z = 1, m = 1 }
+			end
+			expect(Economy.minCarsLevel(profile({ garage = garage, rebirths = 1 }))).to.equal(Config.Rebirth.keep - 1)
+			expect(Economy.minCarsLevel(profile({ garage = garage }))).to.equal(0)
 		end)
 	end)
 

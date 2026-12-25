@@ -166,7 +166,7 @@ function Laps.refresh(player: Player)
 	table.clear(track.leads)
 	table.clear(track.laps)
 	for slot, car in data.garage do
-		local value = Economy.carValue(car)
+		local value = Economy.carValue(car, data.garage)
 		track.leads[slot] = Layout.spot(slot)
 		track.laps[slot] = math.floor(part + track.leads[slot])
 		track.plain[slot] = LapSim.run(value, data.gates, #data.garage, 1).value * unit

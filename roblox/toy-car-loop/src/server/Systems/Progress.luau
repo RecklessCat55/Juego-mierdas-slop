@@ -177,7 +177,7 @@ local function buyUpgrade(player: Player, kind: string, many: boolean)
 		if not Wallet.spend(player, "cash", Economy.upgradeCost(kind, level, data.rebirths), "Upgrade", kind) then
 			break
 		end
-		data[kind] = level + 1
+		data[kind] = if kind == "cars" then Economy.nextCarsLevel(data, extraSpots(player)) else level + 1
 		bought += 1
 	end
 	if bought == 0 then
@@ -288,14 +288,12 @@ local function rebirth(player: Player)
 	end
 	data.rebirths += 1
 	Wallet.set(player, "cash", 0)
-	data.engine, data.speed, data.cars = 0, 0, 0
+	data.engine, data.speed = 0, 0
 	data.gates = { { k = "add", l = 1 } }
 	-- estrena circuito si le toca uno nuevo
 	data.layout = Economy.layouts(data.rebirths)
-	-- los mejores van delante: se quedan esos
-	while #data.garage > Config.Rebirth.keep do
-		table.remove(data.garage)
-	end
+	-- se quedan los mejores, con sitio para ellos
+	data.cars = Economy.rebirthGarage(data.garage)
 	publish(player, data)
 	Plots.place(player)
 	Stats.max(player, "rebirths", data.rebirths)
@@ -344,19 +342,23 @@ end
 
 --- Datos de versiones anteriores del catálogo: fuera lo que ya no exista.
 local function tidy(data: Types.Profile)
+	local nyx = false
 	for slot = #data.garage, 1, -1 do
 		local car = data.garage[slot]
-		if not Cars.byId[car.c] or not Cars.SIZES[car.z] or not Cars.MUTATIONS[car.m] then
+		local known = Cars.byId[car.c] and Cars.SIZES[car.z] and Cars.MUTATIONS[car.m]
+		-- y el de Nyx, una sola vez
+		if not known or (nyx and car.c == Cars.SPECIAL.nyx) then
 			table.remove(data.garage, slot)
+		else
+			nyx = nyx or car.c == Cars.SPECIAL.nyx
 		end
 	end
 	if #data.garage == 0 then
 		data.garage[1] = { c = "woody", z = 1, m = 1 }
 	end
 	-- si cambian los valores del catálogo, la pista sigue de mejor a peor
-	table.sort(data.garage, function(a: Types.Car, b: Types.Car): boolean
-		return Economy.carValue(a) > Economy.carValue(b)
-	end)
+	Economy.sortGarage(data.garage)
+	data.cars = math.max(data.cars, Economy.minCarsLevel(data))
 	for slot = #data.gates, 1, -1 do
 		local gate = data.gates[slot]
 		if not Gates.byId[gate.k] then

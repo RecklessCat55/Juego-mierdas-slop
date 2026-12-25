@@ -45,7 +45,7 @@ local function hasBetterOrder(): boolean
 	if #gates < 2 or not garage or not garage[1] then
 		return false
 	end
-	return LapSim.hint(Economy.carValue(garage[1]), gates, #garage) ~= nil
+	return LapSim.hint(Economy.carValue(garage[1], garage), gates, #garage) ~= nil
 end
 
 --- ¿Hay una pirueta en tu pista a la que aún no llegas?

@@ -84,6 +84,14 @@ return function()
 		for _, car in Cars.list do
 			needs("car_" .. car.id)
 		end
+		-- la regla del coche de Nyx dice la misma cifra que Config
+		local factor = tostring(Config.Race.carFactor)
+		local comma = (string.gsub(factor, "%.", ","))
+		local rule: { [string]: string } = (Strings :: any).car_nyx_rule
+		local shown: { [string]: string } = { en = factor, es = comma, pt = comma }
+		for lang, figure in shown do
+			expect(string.find(rule[lang], figure, 1, true) ~= nil).to.equal(true)
+		end
 		for _, size in Cars.SIZES do
 			needs("size_" .. size.id)
 		end

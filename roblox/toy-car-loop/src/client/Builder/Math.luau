@@ -102,7 +102,7 @@ end
 
 function Math.run(list: { Types.Gate }, lap: number?): (LapSim.Result, number, number)
 	local cars = Math.garage()
-	local base = Economy.carValue(cars[1])
+	local base = Economy.carValue(cars[1], cars)
 	return LapSim.run(base, list, #cars, lap or 1), base, Economy.unit(Math.profile(list))
 end
 

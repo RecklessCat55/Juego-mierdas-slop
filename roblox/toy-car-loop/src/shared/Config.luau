@@ -161,6 +161,8 @@ Config.Race = {
 	loseGems = 4,
 	--- victorias para llevarse su coche
 	winsForCar = 7,
+	--- su coche vale tantas veces tu mejor coche de los demás
+	carFactor = 1.5,
 }
 
 Config.Friends = { perFriend = 0.15, maxFriends = 5 }

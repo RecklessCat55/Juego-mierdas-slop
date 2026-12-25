@@ -1,7 +1,7 @@
 --!nocheck
 --[[
 	Lo que sale en las portadas de este juego, construido por su propio código:
-	  coche/<id>/<acabado>   puerta/<tipo>   pista/<circuito>   carrera   habitacion/…
+	  coche/<id>/<acabado>   puerta/<tipo>   pista/<circuito>   carrera   juguete/<nombre>
 	Los datos llevan la curva de cada pista (para poner coches encima) y sus piruetas.
 ]]
 local roblox = require("@lune/roblox")
@@ -22,7 +22,7 @@ return function(p)
 	local Road = p:modulo(c, "Art.Road")
 
 	local modelos = {}
-	local datos = { pistas = {}, mundo = {} }
+	local datos = { pistas = {} }
 
 	local function curva(path)
 		local marcos = {}
@@ -74,11 +74,5 @@ return function(p)
 		end
 	end)
 
-	modelos.mundo = c.servicios.Workspace.Map
-	datos.mundo = {
-		plotX = Config.World.plotX,
-		plotGap = Config.World.plotGap,
-		ancho = Config.World.trackWidth,
-	}
 	return modelos, datos
 end

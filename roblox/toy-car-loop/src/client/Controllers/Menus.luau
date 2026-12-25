@@ -151,15 +151,25 @@ local function buildIndex(body: Frame)
 				maxText = 24,
 				Parent = card,
 			})
-			if car.id == Cars.SPECIAL.nyx and not seen then
+			if car.id == Cars.SPECIAL.nyx then
+				-- no tiene tamaños ni acabados: su regla y, si falta, cómo ganarlo
 				ink({
-					Text = "🏁 " .. Loc.t("alb_nyx", { a = Store.number("nyxWins"), b = Config.Race.winsForCar }),
-					TextColor3 = Ui.darker(Ui.PURPLE, 0.3),
-					Size = UDim2.fromScale(0.52, 0.45),
-					Position = UDim2.fromScale(0.465, 0.48),
+					Text = Loc.t("car_nyx_rule"),
+					Size = UDim2.fromScale(0.52, if seen then 0.45 else 0.27),
+					Position = UDim2.fromScale(0.465, if seen then 0.48 else 0.43),
 					maxText = 22,
 					Parent = card,
 				})
+				if not seen then
+					ink({
+						Text = "🏁 " .. Loc.t("alb_nyx", { a = Store.number("nyxWins"), b = Config.Race.winsForCar }),
+						TextColor3 = Ui.darker(Ui.PURPLE, 0.3),
+						Size = UDim2.fromScale(0.52, 0.26),
+						Position = UDim2.fromScale(0.465, 0.71),
+						maxText = 22,
+						Parent = card,
+					})
+				end
 			else
 				local sizes: { boolean }, finishes: { boolean } = {}, {}
 				for key in seen or {} do

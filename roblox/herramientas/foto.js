@@ -39,6 +39,8 @@ async function main() {
   await pagina.waitForFunction(() => window.listo === true);
   for (const t of trabajos) {
     const datos = JSON.parse(fs.readFileSync(t.entrada, 'utf8'));
+    // una lista vacía de Luau sale como {}
+    for (const lista of ['piezas', 'carteles', 'laminas', 'particulas']) if (!Array.isArray(datos[lista])) datos[lista] = [];
     const url = await pagina.evaluate(([d, e]) => window.foto(d, e), [datos, escala]);
     fs.writeFileSync(t.salida, Buffer.from(url.split(',')[1], 'base64'));
     console.log(t.salida);

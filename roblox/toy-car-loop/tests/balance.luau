@@ -48,20 +48,23 @@ for _, skill in skills do
 						return
 					end
 					local p = state.profile
-					local best = p.garage[1]
+					-- el mejor propio: el de Nyx va delante, pero escala con él
+					local nyx = p.garage[1].c == "nyx"
+					local best = p.garage[if nyx and p.garage[2] then 2 else 1]
 					local text = string.format(
-						"  %3d′  $%-6s %-7s motor %-3d vel %-2d coches %d/%d  %s  mejor %s%d%d  r%d",
+						"  %3d′  $%-6s %-7s motor %-3d vel %-2d coches %d/%d  %s  mejor %s%d%d%s  r%d",
 						minute,
 						short(state.cash),
 						short(state.idle) .. "/s",
 						p.engine,
 						p.speed,
 						#p.garage,
-						1 + p.cars,
+						1 + p.cars + (if nyx then 1 else 0),
 						table.concat(state.kinds, " "),
 						best.c,
 						best.z,
 						best.m,
+						if nyx then "+nyx" else "",
 						p.rebirths
 					)
 					print(text)
@@ -78,5 +81,7 @@ for _, skill in skills do
 		end
 		print(`  1ª compra {clock(r.first)} · mayor espera {clock(r.longest)} · {r.bought} compras`)
 		print(`  puertas {table.concat(gates, " ")} · {table.concat(marks, " ")}`)
+		local nyx = if r.nyx then clock(r.nyx) else "no llega"
+		print(`  carreras ganadas {r.wins} · coche de Nyx {nyx}`)
 	end
 end

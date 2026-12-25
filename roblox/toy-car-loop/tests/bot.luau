@@ -36,8 +36,23 @@ export type Result = {
 	gates: { [number]: number },
 	--- mejor modelo en el momento de cada renacer
 	cars: { number },
+	--- carreras ganadas y cuándo llegó el coche de Nyx (nil = no llegó)
+	wins: number,
+	nyx: number?,
 	minutes: number,
 }
+
+--- Gana a Nyx el 35, 60 u 85 % de las carreras según su habilidad.
+local function winChance(skill: number): number
+	local points = { { 0.1, 0.35 }, { 0.4, 0.6 }, { 0.8, 0.85 } }
+	for index = 2, #points do
+		local low, high = points[index - 1], points[index]
+		if skill <= high[1] or index == #points then
+			return math.clamp(low[2] + (skill - low[1]) / (high[1] - low[1]) * (high[2] - low[2]), 0, 1)
+		end
+	end
+	return 0
+end
 
 --- Orden razonable de quien ha entendido «sumar antes de multiplicar».
 local RANK = { pole = 1, add = 2, boost = 3, mult = 4, echo = 5, convoy = 6, jackpot = 7, chain = 8, photo = 9 }
@@ -69,6 +84,8 @@ type Option = { cost: number, ratio: number, buy: () -> () }
 function Bot.play(options: Options): Result
 	local skill = options.skill
 	local rng = Rng.new(options.seed)
+	-- la suerte en carrera va aparte: el desfile no cambia por correrlas
+	local luck = Rng.new(options.seed + 1)
 	local p: any = {
 		cash = 0,
 		engine = 0,
@@ -82,8 +99,17 @@ function Bot.play(options: Options): Result
 		perks = { cash = 0, turbo = 0, sale = 0, offline = 0 },
 	}
 	local now, nextCar = 0, 1
-	local result: Result =
-		{ first = -1, longest = 0, bought = 0, rebirths = {}, gates = {}, cars = {}, minutes = options.minutes }
+	local result: Result = {
+		first = -1,
+		longest = 0,
+		bought = 0,
+		rebirths = {},
+		gates = {},
+		cars = {},
+		wins = 0,
+		minutes = options.minutes,
+	}
+	local gems, race, raceEnd = 0, Config.Race.offset, nil :: number?
 	local lastBuy = 0
 	-- turbo: fase del ciclo
 	local phase, left, mult, bonus, bonusLeft, streak = "rest", 1, 1, 1, 0, 0
@@ -128,7 +154,7 @@ function Bot.play(options: Options): Result
 					p[kind] -= 1
 				end
 				consider(Economy.upgradeCost(kind, p[kind], p.rebirths), ratio, function()
-					p[kind] += 1
+					p[kind] = if kind == "cars" then Economy.nextCarsLevel(p, 0) else p[kind] + 1
 				end)
 			end
 		end
@@ -158,7 +184,7 @@ function Bot.play(options: Options): Result
 						table.insert(p.gates, { k = def.id, l = 1 })
 						sort()
 						-- y sigue la pista del editor
-						local a, b = LapSim.hint(Economy.carValue(p.garage[1]), p.gates, #p.garage)
+						local a, b = LapSim.hint(Economy.carValue(p.garage[1], p.garage), p.gates, #p.garage)
 						if a and b then
 							p.gates[a], p.gates[b] = p.gates[b], p.gates[a]
 						end
@@ -205,12 +231,54 @@ function Bot.play(options: Options): Result
 		end
 	end
 
+	--- Las gemas de las carreras van a la ventaja de dinero.
+	local function perks()
+		local perk = Config.Perks.cash
+		while p.perks.cash < perk.max and gems >= Economy.perkCost("cash", p.perks.cash) do
+			gems -= Economy.perkCost("cash", p.perks.cash)
+			p.perks.cash += 1
+			plan = nil
+			refresh()
+		end
+	end
+	local function finishRace()
+		local won = luck:chance(winChance(skill))
+		local minutes = if won then Config.Race.winMinutes else Config.Race.loseMinutes
+		p.cash += math.max(200, idle * 60 * minutes)
+		gems += if won then Config.Race.winGems else Config.Race.loseGems
+		if won then
+			result.wins += 1
+			if result.wins == Config.Race.winsForCar then
+				local nyx = { c = Cars.SPECIAL.nyx, z = 1, m = 1 }
+				Economy.placeCar(p.garage, nyx, Economy.spots(p, 0))
+				result.nyx = now
+				plan = nil
+				refresh()
+			end
+		end
+		perks()
+	end
+
 	refresh()
 	while now < options.minutes * 60 and result.bought < (options.maxBought or math.huge) do
 		local dt = 0.25
 		now += dt
 		left -= dt
 		bonusLeft -= dt
+		if now >= race then
+			-- mientras corre no atiende el turbo de casa
+			raceEnd = race + Config.Race.duration
+			race += Config.Race.every
+			phase, mult, bonusLeft, streak = "rest", 1, 0, 0
+			refresh()
+		end
+		if raceEnd then
+			left = 1
+			if now >= raceEnd then
+				raceEnd = nil
+				finishRace()
+			end
+		end
 		if left <= 0 then
 			if phase == "rest" then
 				phase, left, mult = "hold", Config.Turbo.heat * 0.86, Config.Turbo.speed
@@ -263,19 +331,19 @@ function Bot.play(options: Options): Result
 				table.insert(result.rebirths, now)
 				local top = 1
 				for _, car in p.garage do
-					top = math.max(top, Cars.indexOf[car.c])
+					if car.c ~= Cars.SPECIAL.nyx then
+						top = math.max(top, Cars.indexOf[car.c])
+					end
 				end
 				table.insert(result.cars, top)
 				p.rebirths += 1
 				if p.rebirths >= (options.maxRebirths or math.huge) then
 					return result
 				end
-				p.cash, p.engine, p.speed, p.cars = 0, 0, 0, 0
+				p.cash, p.engine, p.speed = 0, 0, 0
 				p.gates = { { k = "add", l = 1 } }
 				p.layout = Economy.layouts(p.rebirths)
-				for slot = #p.garage, Config.Rebirth.keep + 1, -1 do
-					p.garage[slot] = nil
-				end
+				p.cars = Economy.rebirthGarage(p.garage)
 				plan = nil
 				refresh()
 			elseif idle * 90 < cost then

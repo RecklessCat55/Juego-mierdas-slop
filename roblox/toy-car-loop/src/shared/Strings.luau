@@ -49,6 +49,8 @@ add("car_moon", "Moonmobile", "Lunamóvil", "Luamóvel")
 add("car_glitch", "Gl1tchm0b1le", "Gl1tchm0v1l", "Gl1tchm0v3l")
 add("car_goldthrone", "Golden Throne", "Trono de Oro", "Trono de Ouro")
 add("car_nyx", "Nyx's Limo", "Limusina de Nyx", "Limusine da Nyx")
+-- la cifra es Config.Race.carFactor, escrita como se lee en cada idioma
+add("car_nyx_rule", "Always ×1.5 your best car", "Siempre ×1,5 tu mejor coche", "Sempre ×1,5 o seu melhor carro")
 add("car_galaxy", "Galaxymobile", "Galaxiamóvil", "Galáxiamóvel")
 add("car_blackhole", "Black Holemobile", "Agujero Negromóvil", "Buraco Negromóvel")
 

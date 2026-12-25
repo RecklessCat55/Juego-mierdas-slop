@@ -78,7 +78,7 @@ end
 
 local function bestValue(): number
 	local garage = Store.get("garage")
-	return if garage and garage[1] then Economy.carValue(garage[1]) else 1
+	return if garage and garage[1] then Economy.carValue(garage[1], garage) else 1
 end
 
 --- El cambio de puertas que más mejora, o nil si ya están bien puestas.
