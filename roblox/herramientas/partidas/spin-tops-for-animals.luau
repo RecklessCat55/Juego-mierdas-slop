@@ -30,9 +30,12 @@ return function(t)
 		return para ~= nil and c:pulsa(para)
 	end
 	local function listo(p, c, limite)
-		return p:hasta(limite or 20, function()
+		local ok = p:hasta(limite or 20, function()
 			return boton(p, c, "launch") ~= nil and p:modulo(c, "Controllers.Launcher").isIdle()
 		end)
+		-- los menús vuelven deslizándose al acabar la tirada
+		p:corre(0.25)
+		return ok
 	end
 	local function visibles(c)
 		local lista = {}
@@ -444,6 +447,119 @@ return function(t)
 		local stats = t.datos(p, a).stats
 		t.vale((stats.smashes or 0) + (stats.tackles or 0) > 0, "la embestida no golpea")
 		t.vale((stats.pickups or 0) >= 1, "la recarga forzada no se cuenta")
+	end)
+
+	t.caso("pantalla limpia: conduciendo sólo queda lo justo y los menús vuelven", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001, dispositivo = t.DISPOSITIVOS.movil })
+		p:corre(4)
+		for _, linea in { "zone 3", "top phoenix", "cash 1e9" } do
+			t.orden(p, a, linea)
+		end
+		p:corre(2)
+		local Pop = p:modulo(a, "Kit.Pop")
+		local Hud = p:modulo(a, "Controllers.Hud")
+		local RunView = p:modulo(a, "Controllers.RunView")
+		local menu = Hud.menuButton("shop").Parent
+		local casa = menu.Position.X.Scale
+		local peor, protagonistas, vistos = 0, 0, {}
+		local function mira()
+			p:como(a, function()
+				local cajas, x, y, r = Pop.boxes()
+				local palabras = 0
+				for _, caja in cajas do
+					vistos[caja.kind] = true
+					palabras += if caja.kind == "word" then 1 else 0
+					if r > 0 then
+						local dx = math.max(math.abs(caja.x - x) - caja.hw, 0)
+						local dy = math.max(math.abs(caja.y - y) - caja.hh, 0)
+						local entra = r - math.sqrt(dx * dx + dy * dy)
+						peor = math.max(peor, entra)
+					end
+				end
+				protagonistas = math.max(protagonistas, palabras)
+			end)
+		end
+		--- el aviso de Nyx abre su ventana según la hora: aquí estorba
+		local function cierra()
+			p:como(a, function()
+				p:modulo(a, "Kit.Panels").close()
+			end)
+		end
+		local function tira(durante)
+			t.orden(p, a, "launch 0.87")
+			p:corre(0.3)
+			for paso = 1, 900 do
+				p:corre(0.05)
+				mira()
+				if durante then
+					durante(paso)
+				end
+				if not RunView.isPlaying() then
+					break
+				end
+			end
+		end
+		local function vuelve(como)
+			p:corre(0.6)
+			t.igual(Hud.stage(), "full", `pantalla tras {como}`)
+			t.cerca(menu.Position.X.Scale, casa, 0.001, `los menús no vuelven tras {como}`)
+		end
+		for _ = 1, 3 do
+			tira(function(paso)
+				if paso == 20 then
+					cierra()
+					p:corre(0.3)
+					t.igual(Hud.stage(), "hidden", "conduciendo no se apartan los menús")
+					t.vale(menu.Position.X.Scale < 0, "los menús siguen a la vista")
+					t.orden(p, a, "charges 3")
+					t.orden(p, a, "pickup bomb")
+					t.orden(p, a, "dash")
+				elseif paso == 30 then
+					p:como(a, function()
+						p:modulo(a, "Kit.Panels").open("shop")
+					end)
+					p:corre(0.3)
+					t.igual(Hud.stage(), "full", "con un menú abierto se esconde algo")
+					p:como(a, function()
+						p:modulo(a, "Kit.Panels").close()
+					end)
+				end
+			end)
+			vuelve("acabar la tirada")
+		end
+		t.igual(protagonistas <= 1, true, "más de un protagonista")
+		t.vale(vistos.sign and vistos.combo, "no se ha visto ningún cartel")
+		t.vale(peor < 6, `un cartel dentro del círculo de la peonza ({peor} px)`)
+		tira(function(paso)
+			if paso == 20 then
+				a.jugador.Character.Humanoid.Health = 0
+				p:corre(0.3)
+				t.igual(Hud.stage(), "full", "al morir no vuelven")
+			end
+		end)
+		p:corre(10)
+		vuelve("morir")
+		a.jugador.Character.Humanoid.Health = 100
+		tira(function(paso)
+			if paso == 20 then
+				local Net = p:modulo(a, "Shared.Kit.Net")
+				p:como(a, function()
+					Net.fire("Rebirth")
+				end)
+			end
+		end)
+		vuelve("renacer")
+		-- el automático llega tras unos cuantos lanzamientos
+		t.datos(p, a).stats.launches = 20
+		p:como(a, function()
+			p:modulo(a, "Shared.Kit.Net").fire("SetAuto", true)
+		end)
+		p:hasta(15, RunView.isPlaying)
+		cierra()
+		p:corre(0.3)
+		t.igual(Hud.stage(), "half", "en automático no van a media transparencia")
+		t.cerca(menu.Position.X.Scale, casa, 0.001, "en automático se van")
 	end)
 
 	t.caso("el texto de un premio por minutos dice lo que se cobra", function()

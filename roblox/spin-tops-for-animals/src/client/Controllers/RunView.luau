@@ -107,6 +107,9 @@ type Run = {
 	hz: number,
 	--- dónde cayó cada animal (para las explosiones)
 	downs: { [number]: Vector3 },
+	--- vencidos casi a la vez (un golpe que tumba a varios)
+	volley: number,
+	volleyAt: number,
 }
 
 local RunView = {}
@@ -118,6 +121,8 @@ RunView.Combo = Signal.new() :: Signal.Signal<number>
 RunView.Zone = Signal.new() :: Signal.Signal<number>
 --- Cargas de embestida que quedan en la tirada propia
 RunView.Charges = Signal.new() :: Signal.Signal<number>
+--- Se ha ganado una embestida
+RunView.Charged = Signal.new() :: Signal.Signal<>
 
 local KIND = RunSim.KIND
 local SCALE = Contact.TOP_SCALE
@@ -193,6 +198,7 @@ local function close(userId: number, run: Run)
 		Field.setRun(nil)
 		Walls.setRunning(false)
 		CameraRig.release()
+		Pop.avoid(nil)
 		RunView.Ended:Fire()
 	end
 end
@@ -310,7 +316,7 @@ local function struck(run: Run, event: Types.RunEvent)
 			Stage.ring(point, 1, 11, Ui.ORANGE)
 			if tackle then
 				-- la habilidad que se aprende: la que más ruido hace
-				Pop.word(Loc.t("pop_tackle"), "smash", { quiet = quiet(), size = 1.3 })
+				Pop.world(above + Vector3.new(0, 4, 0), Loc.t("pop_tackle"), "smash", signSize(1))
 				Stage.ring(point, 2, 20, Ui.YELLOW, 0.45)
 				Fx.burst(above, Ui.YELLOW, 30, 1.8)
 				CameraRig.burst(8)
@@ -357,6 +363,11 @@ local function knocked(run: Run, event: Types.RunEvent)
 	end
 	if run.mine then
 		RunView.Combo:Fire(event.value)
+		run.volley = if event.t - run.volleyAt < 0.15 then run.volley + 1 else 1
+		run.volleyAt = event.t
+		if run.volley >= 3 then
+			Pop.word(`{Loc.t("pop_smash")} ×{run.volley}`, "smash", { quiet = quiet() })
+		end
 		if voice then
 			Sfx.voice("faint_" .. voice.family, voice.pitch)
 		end
@@ -411,7 +422,7 @@ local function picked(run: Run, event: Types.RunEvent)
 	if run.mine then
 		PickupsView.take(event.id)
 		local style = if name == "giant" then "giant" elseif name == "bomb" then "boom" else "reward"
-		Pop.word(Loc.t("pop_" .. name), style, { quiet = quiet() })
+		Pop.world(Vector3.new(event.x, 9, event.z), Loc.t("pop_" .. name), style, signSize(1))
 		Sfx.play("pickup_" .. name)
 	end
 end
@@ -514,7 +525,7 @@ local function trigger(run: Run, event: Types.RunEvent)
 		end
 	elseif kind == KIND.Charge then
 		if mine then
-			Pop.word(Loc.t("pop_charge"), "reward", { at = UDim2.fromScale(0.5, 0.7), size = 0.6 })
+			RunView.Charged:Fire()
 			Sfx.play("dash_ready")
 		end
 	elseif kind == KIND.Boom then
@@ -747,6 +758,7 @@ local function pose(userId: number, run: Run, dt: number)
 	if run.mine then
 		local position = Vector3.new(x, 0, z)
 		CameraRig.follow(position, run.heading, speed)
+		Pop.avoid(Vector3.new(x, y + 1.5, z))
 		Field.setRun(position)
 	end
 end
@@ -867,6 +879,8 @@ local function play(
 		hx = 0,
 		hz = 1,
 		downs = {},
+		volley = 0,
+		volleyAt = -1,
 	}
 	for _, event in events do
 		run.closed = run.closed or event.kind == KIND.End
@@ -925,6 +939,11 @@ function RunView.pose(): (Vector3?, number)
 		return nil, 0
 	end
 	return Vector3.new(run.x, 0, run.z), run.heading
+end
+
+--- ¿Hay alguien al volante ahora mismo?
+function RunView.steering(): boolean
+	return wheel ~= nil
 end
 
 --- El volante de quien mira (-1 izquierda del mundo … 1; nil = piloto automático).

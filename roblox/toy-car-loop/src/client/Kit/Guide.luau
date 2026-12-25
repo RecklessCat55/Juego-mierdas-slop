@@ -6,6 +6,7 @@
 
 local RunService = game:GetService("RunService")
 
+local Pop = require(script.Parent.Pop)
 local Ui = require(script.Parent.Ui)
 
 local Guide = {}
@@ -16,8 +17,14 @@ local bubbleText: TextLabel
 local target: GuiObject? = nil
 local connection: RBXScriptConnection? = nil
 local gui: ScreenGui
+--- hay un consejo en marcha (aunque ahora se esconda porque pasa un protagonista)
+local busy = false
 
 local function follow()
+	-- nunca a la vez que un cartel protagonista
+	local quiet = not Pop.busy()
+	bubble.Visible = quiet
+	hand.Visible = quiet and target ~= nil
 	local object = target
 	if not object or not object.Parent then
 		return
@@ -39,38 +46,43 @@ local function follow()
 	else
 		local above = at.Y > screen.Y * 0.24
 		bubble.AnchorPoint = Vector2.new(0.5, if above then 1 else 0)
-		bubble.Position = UDim2.fromOffset(center.X, if above then at.Y - 12 else at.Y + size.Y + 44)
+		-- sobre el botón de acción, sin pisar las cargas ni la aguja
+		local over = math.min(at.Y - 12, screen.Y * 0.73)
+		bubble.Position = UDim2.fromOffset(center.X, if above then over else at.Y + size.Y + 44)
 	end
 end
 
 --- ¿Hay algo señalado ahora mismo?
 function Guide.isBusy(): boolean
-	return bubble.Visible
+	return busy
+end
+
+local function begin()
+	busy = true
+	Ui.pop(bubble, 0.7)
+	if not connection then
+		connection = RunService.Heartbeat:Connect(follow)
+	end
+	follow()
 end
 
 function Guide.point(object: GuiObject, text: string)
 	target = object
 	bubbleText.Text = text
-	hand.Visible = true
-	bubble.Visible = true
-	Ui.pop(bubble, 0.7)
-	if not connection then
-		connection = RunService.Heartbeat:Connect(follow)
-	end
+	begin()
 end
 
---- Frase sin flecha, centrada arriba.
+--- Frase sin flecha, encima del botón de acción.
 function Guide.say(text: string)
 	target = nil
-	hand.Visible = false
-	bubble.Visible = true
 	bubbleText.Text = text
-	bubble.AnchorPoint = Vector2.new(0.5, 0)
-	bubble.Position = UDim2.fromScale(0.5, 0.2)
-	Ui.pop(bubble, 0.7)
+	bubble.AnchorPoint = Vector2.new(0.5, 1)
+	bubble.Position = UDim2.fromScale(0.5, 0.73)
+	begin()
 end
 
 function Guide.clear()
+	busy = false
 	target = nil
 	hand.Visible = false
 	bubble.Visible = false

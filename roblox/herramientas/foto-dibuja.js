@@ -197,7 +197,9 @@ function escribir(g, n) {
   const texto = n.rico ? n.texto.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '') : n.texto;
   const EM = 0.86; // TextSize es la altura de línea; la letra ocupa algo menos
   const pon = (t) => { g.font = `${t * EM}px ${familia}, "Noto Color Emoji", sans-serif`; };
-  let t = n.max, lineas;
+  // con tamaño fijo, un UIScale encoge también la letra y su contorno
+  const e = n.fijo ? (n.e ?? 1) : 1;
+  let t = n.max * e, lineas;
   const cabe = (s) => {
     pon(s);
     lineas = n.ajusta ? trocear(g, texto, n.w) : texto.split('\n');
@@ -221,7 +223,7 @@ function escribir(g, n) {
   lineas.forEach((l, i) => {
     const y = y0 + (i + 0.54) * t;
     if (n.tz) {
-      g.save(); g.globalAlpha *= 1 - (n.tz.t || 0); g.strokeStyle = n.tz.c; g.lineWidth = n.tz.g * 2; g.strokeText(l, x, y);
+      g.save(); g.globalAlpha *= 1 - (n.tz.t || 0); g.strokeStyle = n.tz.c; g.lineWidth = n.tz.g * e * 2; g.strokeText(l, x, y);
       if (tt > 0) { g.globalAlpha *= tt; g.fillStyle = n.tz.c; g.fillText(l, x, y); }
       g.restore();
     }

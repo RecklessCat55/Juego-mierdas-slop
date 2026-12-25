@@ -4,6 +4,10 @@
 	combo. Cada letra son cuatro capas (canto de tinta, relieve, cara con degradado y
 	brillo) y todo sale de reservas que se crean una vez: usar un cartel no crea nada.
 
+	Reglas de pantalla limpia (valen para todos los juegos): un solo protagonista (`word`)
+	a la vez, arriba y 0,8 s; como mucho 2 carteles de mundo, pequeños y 0,5 s; el combo,
+	fijo a la derecha; y ningún cartel dentro del círculo de `Pop.avoid`.
+
 	No se usan Tweens (serían instancias nuevas en cada uso): un único Heartbeat calcula
 	la pose de cada letra a partir de su edad, así que volver a usar un hueco lo
 	reinicia limpio y nada se queda a medias. Todo se diseña en unidades con la letra a
@@ -92,10 +96,17 @@ type Word = {
 	k: number,
 	x: number,
 	y: number,
-	channel: string,
+	--- cuánto más deprisa que su estilo pasa, para durar lo que manda la regla
+	rate: number,
+	--- caja que ocupa ahora en pantalla (centro y medio tamaño)
+	cx: number,
+	cy: number,
+	hw: number,
+	hh: number,
 }
 
-type Sign = { word: Word, gui: BillboardGui, anchor: Attachment, studs: number }
+type Sign = { word: Word, at: Vector3 }
+export type Box = { kind: string, x: number, y: number, hw: number, hh: number }
 
 local Pop = {}
 
@@ -232,8 +243,16 @@ local SIDES = NumberSequence.new({
 	NumberSequenceKeypoint.new(1, 1),
 })
 
+--- reglas: tamaños en partes de la pantalla, tiempos en segundos, letra mínima 14 px
+local AVOID = 0.22
+local HERO_Y, HERO_WIDE, HERO_TALL, HERO_LIFE = 0.17, 0.4, 0.15, 0.8
+local SIGN_TALL, SIGN_LIFE, SIGNS = 0.07, 0.5, 2
+local COMBO_X, COMBO_Y, COMBO_TALL = 0.86, 0.3, 0.14
+local MIN_K = 0.14
+
 local screen: ScreenGui? = nil
-local words: { Word } = {}
+local hero: Word? = nil
+local avoidAt: Vector3? = nil
 local signs: { Sign } = {}
 local clock = 0
 local flashes = { -9, -9, -9 }
@@ -258,6 +277,47 @@ local function flash(): boolean
 	flashes[flashAt] = clock
 	flashAt = flashAt % 3 + 1
 	return true
+end
+
+--- el último círculo con el que se colocó algo (para las pruebas)
+local seenX, seenY, seenR = 0, 0, 0
+
+--- El círculo prohibido en pantalla: centro y radio (radio 0 = no hay).
+local function circle(): (number, number, number)
+	local camera = workspace.CurrentCamera
+	local at = avoidAt
+	if not at or not camera then
+		return 0, 0, 0
+	end
+	local point = camera:WorldToScreenPoint(at)
+	if point.Z <= 0 then
+		return 0, 0, 0
+	end
+	seenX, seenY, seenR = point.X, point.Y, viewport().Y * AVOID
+	return seenX, seenY, seenR
+end
+
+--- Saca una caja del círculo por el lado que menos la mueva sin salirse de la pantalla.
+local function outside(x: number, y: number, hw: number, hh: number): (number, number)
+	local px, py, r = circle()
+	local dx, dy = math.max(math.abs(x - px) - hw, 0), math.max(math.abs(y - py) - hh, 0)
+	if dx * dx + dy * dy >= r * r then
+		return x, y
+	end
+	local view = viewport()
+	local tall, wide = math.sqrt(r * r - dx * dx) + hh + 1, math.sqrt(r * r - dy * dy) + hw + 1
+	local bx, by, best = x, py - tall, math.huge
+	local function try(nx: number, ny: number)
+		local far = math.abs(nx - x) + math.abs(ny - y)
+		if nx >= hw and nx <= view.X - hw and ny >= hh and ny <= view.Y - hh and far < best then
+			bx, by, best = nx, ny, far
+		end
+	end
+	try(x, py - tall)
+	try(x, py + tall)
+	try(px - wide, y)
+	try(px + wide, y)
+	return bx, by
 end
 
 -- ---------------------------------------------------------------- curvas
@@ -585,7 +645,7 @@ local function decorate(rig: Rig, style: string, l: Look)
 	local w, h = rig.width, rig.height
 	if style == "perfect" then
 		for index = 1, 9 do
-			local s = shape(rig, rig.behind, "ray", 0, 0, 34, math.max(360, w * 0.85), hex("#FFE66A"))
+			local s = shape(rig, rig.behind, "ray", 0, 0, 34, h * 1.6, hex("#FFE66A"))
 			s.grad.Transparency = ENDS
 			s.grad.Rotation = 90
 			s.r = index * 20
@@ -716,14 +776,14 @@ local function moveShape(word: Word, s: Shape, t: number, fade: number)
 		put(s, s.x + s.vx * out(a), s.y - a * 22, side, side * 0.7, 0, if t < s.p then 0 else (1 - a) * fade)
 	elseif kind == "ring" then
 		local a = unit((t - s.p) / 0.42)
-		local grow = 1 + out(a) * (if word.style == "boom" then 7 else 0.8)
+		local grow = 1 + out(a) * (if word.style == "boom" then 2 else 0.8)
 		put(s, s.x, s.y, s.w * grow, s.h * grow, 0, 1)
 		s.frame.BackgroundTransparency = 1
 		s.edge.Transparency = if t < s.p then 1 else math.max(a, 1 - fade)
 		s.frame.Visible = t >= s.p and a < 1
 	elseif kind == "blast" then
 		local a = unit((t - s.p) / 0.25)
-		local side = s.w * (1 + out(a) * 6)
+		local side = s.w * (1 + out(a) * 2)
 		put(s, s.x, s.y, side, side * 0.7, 0, if t < s.p then 0 else (1 - a) * 0.75)
 	elseif kind == "chunk" then
 		local a = math.max(0, t - s.p)
@@ -983,13 +1043,16 @@ end
 local function pose(word: Word)
 	local rig, t, l = word.rig, word.age, word.look
 	local x, y, tilt, size = poseWord(word.style, l, t)
+	size = math.min(size, 1.1)
+	word.hw, word.hh = (rig.width / 2 + 30) * word.k, (rig.height / 2 + 40) * word.k
+	word.cx, word.cy = outside(word.x + x * word.k, word.y + y * word.k, word.hw, word.hh)
 	rig.scale.Scale = word.k * size
-	rig.root.Position = UDim2.fromOffset(word.x + x * word.k, word.y + y * word.k)
+	rig.root.Position = UDim2.fromOffset(word.cx, word.cy)
 	rig.root.Rotation = tilt
 	for index = 1, rig.used do
 		local glyph = rig.glyphs[index]
 		local gx, gy, rotation, s, alpha = poseGlyph(word, glyph, index, t)
-		paint(glyph, gx, gy, rotation, s, alpha)
+		paint(glyph, gx, gy, rotation, math.min(s, 1.2), alpha)
 		local sweep = if word.style == "weak" or Fx.isCalm() then -1 else (t - 0.3) / 0.45
 		if word.style == "perfect" and sweep > 1.3 then
 			sweep = (t - 0.95) / 0.4
@@ -1005,6 +1068,33 @@ local function pose(word: Word)
 	end
 end
 
+--- Cartel de mundo: un saltito y fuera, sin adornos ni letras que salgan volando.
+local function poseSign(sign: Sign)
+	local word = sign.word
+	local rig, t = word.rig, word.age
+	local camera = workspace.CurrentCamera
+	local point = if camera then camera:WorldToScreenPoint(sign.at) else Vector3.zero
+	-- detrás de la cámara no se pinta
+	rig.root.Visible = point.Z > 1
+	local view = viewport()
+	word.hw, word.hh = (rig.width / 2 + 12) * word.k, (rig.height / 2 + 10) * word.k
+	word.cx, word.cy = outside(
+		math.clamp(point.X, word.hw, math.max(word.hw, view.X - word.hw)),
+		math.clamp(point.Y, word.hh, math.max(word.hh, view.Y - word.hh)),
+		word.hw,
+		word.hh
+	)
+	rig.scale.Scale = word.k * (if Fx.isCalm() then 1 else 0.6 + 0.4 * out(t / 0.1))
+	rig.root.Position = UDim2.fromOffset(word.cx, word.cy)
+	rig.root.Rotation = word.look.tilt * 0.5
+	local alpha = unit(t / 0.05) * (1 - unit((t - (SIGN_LIFE - 0.12)) / 0.12))
+	for index = 1, rig.used do
+		local glyph = rig.glyphs[index]
+		paint(glyph, glyph.x, glyph.y, 0, 1, alpha)
+		shine(glyph, -1)
+	end
+end
+
 -- ---------------------------------------------------------------- arranque
 local function ensure(): ScreenGui
 	local gui = screen
@@ -1013,38 +1103,26 @@ local function ensure(): ScreenGui
 	end
 	local fresh = Ui.screen("Pop", 30)
 	screen = fresh
-	RunService.Heartbeat:Connect(function(dt: number)
+	-- después de la cámara: el círculo prohibido se mide con lo que se va a ver
+	RunService:BindToRenderStep("KitPop", Enum.RenderPriority.Camera.Value + 10, function(dt: number)
 		clock += dt
-		for _, word in words do
-			if word.live then
-				word.age += dt
-				if word.age >= word.look.life then
-					stop(word)
-				else
-					pose(word)
-				end
+		local word = hero
+		if word and word.live then
+			word.age += dt * word.rate
+			if word.age >= word.look.life then
+				stop(word)
+			else
+				pose(word)
 			end
 		end
 		for _, sign in signs do
-			local word = sign.word
-			if word.live then
-				word.age += dt
-				local camera = workspace.CurrentCamera
-				local depth = if camera
-					then (sign.anchor.WorldPosition - camera.CFrame.Position):Dot(camera.CFrame.LookVector)
-					else 0
-				if word.age >= word.look.life or not camera or depth < 8 then
-					stop(word)
-					sign.gui.Enabled = false
+			local shown = sign.word
+			if shown.live then
+				shown.age += dt
+				if shown.age >= SIGN_LIFE then
+					stop(shown)
 				else
-					-- tamaño en píxeles con tope: cerca de la cámara no se hace gigante
-					local height = camera.ViewportSize.Y
-					local perStud = height / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * math.max(26, depth))
-					word.k = math.min(height * 0.11, sign.studs * perStud) / 100
-					sign.gui.Size = UDim2.fromOffset((word.rig.width + 160) * word.k, (word.rig.height + 160) * word.k)
-					word.x = (word.rig.width + 160) * word.k / 2
-					word.y = (word.rig.height + 160) * word.k / 2
-					pose(word)
+					poseSign(sign)
 				end
 			end
 		end
@@ -1063,44 +1141,35 @@ local function newWord(parent: Instance): Word
 		k = 1,
 		x = 0,
 		y = 0,
-		channel = "",
+		rate = 1,
+		cx = 0,
+		cy = 0,
+		hw = 0,
+		hh = 0,
 	}
 end
 
 local function newSign(): Sign
-	local anchor = Instance.new("Attachment")
-	anchor.Name = "PopSign"
-	anchor.Parent = workspace.Terrain
-	local gui: BillboardGui = Ui.new("BillboardGui", {
-		AlwaysOnTop = true,
-		LightInfluence = 0,
-		MaxDistance = 220,
-		ClipsDescendants = false,
-		Adornee = anchor,
-		Enabled = false,
-		Parent = ensure(),
-	})
-	local sign: Sign = { word = newWord(gui), gui = gui, anchor = anchor, studs = 3 }
+	local sign: Sign = { word = newWord(ensure()), at = Vector3.zero }
 	table.insert(signs, sign)
 	return sign
 end
 
 --- El hueco libre y, si no hay, el más viejo.
-local function oldest<T>(list: { T }, max: number, make: () -> T, word: (T) -> Word): T
-	local best: T? = nil
-	for _, item in list do
-		local w = word(item)
-		if not w.live then
-			return item
+local function freeSign(): Sign
+	local best: Sign? = nil
+	for _, sign in signs do
+		if not sign.word.live then
+			return sign
 		end
-		if not best or w.age > word(best).age then
-			best = item
+		if not best or sign.word.age > best.word.age then
+			best = sign
 		end
 	end
-	if #list < max then
-		return make()
+	if #signs < SIGNS then
+		return newSign()
 	end
-	return best :: T
+	return best :: Sign
 end
 
 local function show(word: Word, text: string, style: string)
@@ -1114,70 +1183,54 @@ local function show(word: Word, text: string, style: string)
 	word.rig.root.Visible = true
 end
 
---- Cartel en pantalla. `at` manda el sitio; `quiet` = mitad de tamaño y apartado.
+--- El punto del mundo que ningún cartel puede tapar (nil = ninguno).
+function Pop.avoid(position: Vector3?)
+	avoidAt = position
+end
+
+--- ¿Hay un protagonista en pantalla?
+function Pop.busy(): boolean
+	local word = hero
+	return word ~= nil and word.live
+end
+
+--- El protagonista: arriba en el centro, uno solo (el nuevo sustituye al anterior).
+--- `quiet` = mitad de tamaño. `at` se admite por compatibilidad: la franja es fija.
 function Pop.word(text: string, style: string, options: Options?)
 	ensure()
 	local o: Options = options or {}
 	local view = viewport()
-	local quiet = o.quiet == true
 	local l = LOOKS[style] or LOOKS.good
-	local at = o.at or (if quiet then UDim2.fromScale(0.39, 0.26) else UDim2.fromScale(0.5, l.at))
-	local channel = `{math.round(at.X.Scale * 10)}:{math.round(at.Y.Scale * 10)}`
-	-- dos carteles nunca comparten sitio: el que estaba se va ya
-	for _, other in words do
-		if other.live and other.channel == channel then
-			other.age = math.max(other.age, other.look.life - 0.14)
-		end
-	end
-	local word = oldest(words, 4, function(): Word
-		local fresh = newWord(ensure())
-		table.insert(words, fresh)
-		return fresh
-	end, function(w: Word): Word
-		return w
-	end)
-	word.channel = channel
+	local word = hero or newWord(ensure())
+	hero = word
+	stop(word)
 	show(word, text, style)
+	word.rate = l.life / HERO_LIFE
 	local rig = word.rig
-	local tall = math.max(14, l.size * view.Y * (o.size or 1) * (if quiet then 0.5 else 1))
-	local max = view.X * (if quiet then 0.36 else 0.68)
-	if rig.width * tall / 100 > max and string.find(text, " ") then
+	local tall = l.size * view.Y * (o.size or 1) * (if o.quiet then 0.5 else 1)
+	local wide = view.X * HERO_WIDE
+	if wide / (rig.width + 60) < view.Y * HERO_TALL / 290 and string.find(text, " ") then
 		write(rig, text, l, 2)
 	end
-	-- el estallido, la cinta y la corona sobresalen: se cuenta en el ancho
-	word.k = math.min(tall / 100, max / math.max(1, rig.width + 40))
-	local half = (rig.width / 2 + 30) * word.k
-	word.x =
-		math.clamp(at.X.Scale * view.X + at.X.Offset, math.min(half, view.X / 2), math.max(view.X - half, view.X / 2))
-	word.y = at.Y.Scale * view.Y + at.Y.Offset
+	-- el estallido, la cinta y la corona sobresalen: se cuenta en el hueco
+	word.k = math.max(MIN_K, math.min(tall / 100, wide / (rig.width + 60), view.Y * HERO_TALL / (rig.height + 90)))
+	word.x, word.y = view.X / 2, view.Y * HERO_Y
 	decorate(rig, word.style, l)
 	pose(word)
 end
 
---- Cartel de cómic pegado a un punto del mundo.
+--- Cartel de cómic pegado a un punto del mundo: pequeño y breve.
 function Pop.world(position: Vector3, text: string, style: string, size: number?)
 	ensure()
-	local sign = oldest(signs, 4, newSign, function(s: Sign): Word
-		return s.word
-	end)
+	local sign = freeSign()
 	local word = sign.word
+	stop(word)
 	show(word, text, style)
-	sign.studs = 2.6 * (size or 1)
-	sign.anchor.WorldPosition = position
-	local camera = workspace.CurrentCamera
-	local height = if camera then camera.ViewportSize.Y else 390
-	word.k = math.min(height * 0.11, sign.studs * height / 50) / 100
-	word.x, word.y = (word.rig.width + 160) * word.k / 2, (word.rig.height + 160) * word.k / 2
-	-- sin adorno propio de cómic, un estallido detrás para que sea cartel
-	if word.style == "smash" or word.style == "perfect" or word.style == "boss" or word.style == "round" then
-		decorate(word.rig, word.style, word.look)
-	else
-		local l = word.look
-		burstDecor(word.rig, word.rig.width * 0.9, word.rig.height * 1.15, Ui.WHITE, hex("#FFF2B8"), l.ink)
-	end
-	sign.gui.Size = UDim2.fromOffset(word.x * 2, word.y * 2)
-	sign.gui.Enabled = true
-	pose(word)
+	sign.at = position
+	local view = viewport()
+	local tall = view.Y * SIGN_TALL / 120 * math.min(1, size or 1)
+	word.k = math.max(MIN_K, math.min(tall, view.X * 0.3 / math.max(1, word.rig.width)))
+	poseSign(sign)
 end
 
 -- ---------------------------------------------------------------- combo
@@ -1203,6 +1256,10 @@ type Combo = {
 	k: number,
 	x: number,
 	y: number,
+	cx: number,
+	cy: number,
+	hw: number,
+	hh: number,
 	total: number,
 	ending: EndOptions,
 }
@@ -1247,6 +1304,10 @@ local function newCombo(): Combo
 		k = 1,
 		x = 0,
 		y = 0,
+		cx = 0,
+		cy = 0,
+		hw = 0,
+		hh = 0,
 		total = 0,
 		ending = {},
 	}
@@ -1343,6 +1404,7 @@ local function place(c: Combo)
 	local tier = c.tier
 	local ending = c.state == "ending"
 	local grow = 1 + (tier - 1) * 0.085
+	local view = viewport()
 	-- cada subida estampa el número; si además cambia de tramo, más fuerte
 	local hit = if ending or calm then 1 else stamp(t, if c.raised then 2.4 else 1.75, 0.09)
 	local lean = (if c.count % 2 == 0 then 1 else -1) * (if calm then 0 else 5 + tier * 1.3)
@@ -1358,7 +1420,6 @@ local function place(c: Combo)
 	if ending then
 		-- final: recuento, multiplicador y vuelo al dinero
 		local fly = unit((t - 1.35) / 0.45)
-		local view = viewport()
 		local goal = Vector2.new(view.X * 0.1, view.Y * 0.07)
 		local target = c.ending.target
 		local gui = screen
@@ -1383,12 +1444,22 @@ local function place(c: Combo)
 			return
 		end
 	end
+	if not ending then
+		-- la caja entera, a la derecha y fuera del círculo
+		local small = math.max(0.55, 14 / (100 * size))
+		c.hw = math.max(c.number.width * grow * 0.55, c.label.width * small / 2) * size
+		c.hh = (55 * grow + 50 * small + 4) * size
+		local down = (50 * small + 4) / 2 * size * 2
+		local bx, by = outside(math.min(x, view.X - c.hw), y + down, c.hw, c.hh)
+		c.cx, c.cy = bx, by
+		x, y = bx, by - down
+	end
 	c.root.Position = UDim2.fromOffset(x, y)
 	c.root.Rotation = spin
 	c.scale.Scale = size
-	letters(c.number, 0, -6, grow * hit * 1.5, tilt, if tier >= 4 then 2.5 else 0, c.time)
+	letters(c.number, 0, -6, grow * math.min(hit, 1.3) * 1.1, tilt, if tier >= 4 then 2.5 else 0, c.time)
 	c.fire.root.Position = UDim2.fromOffset(0, 0)
-	c.fire.scale.Scale = grow * 1.4 * (if calm then 1 else 1 + math.max(0, 0.2 - t) * 1.2)
+	c.fire.scale.Scale = grow * 0.7 * (if calm then 1 else 1 + math.max(0, 0.2 - t) * 1.2)
 	burn(c, fire)
 	local halo = ring
 	if halo then
@@ -1403,9 +1474,11 @@ local function place(c: Combo)
 	local counting = ending and c.total > 0
 	c.label.root.Visible = not counting
 	c.best.Visible = not ending and c.record >= 2
-	local under = 74 * grow + 10
-	letters(c.label, 0, under, 0.5 + tier * 0.02, tilt * 0.4, 7, c.time)
-	c.best.Position = UDim2.fromOffset(0, under + 50)
+	-- COMBO nunca baja de 14 px
+	local small = math.max(0.55, 14 / (100 * c.k))
+	local under = 55 * grow + 50 * small + 4
+	letters(c.label, 0, under, small, tilt * 0.4, 7, c.time)
+	c.best.Position = UDim2.fromOffset(0, under + 50 * small + 24)
 	c.money.root.Visible = counting and t > 0.1
 	c.mult.root.Visible = counting and (c.ending.mult or 1) > 1.001 and t > 0.8
 	if counting then
@@ -1415,7 +1488,15 @@ local function place(c: Combo)
 			write(c.money, text, LOOKS.reward)
 		end
 		local thump = if calm then 1 else 1 + math.max(0, 0.12 - math.abs(t - 0.8)) * 2.4
-		letters(c.money, 0, under + 8, 0.78 * thump * (0.4 + 0.6 * back((t - 0.1) / 0.2)), -3, 0, c.time)
+		letters(
+			c.money,
+			0,
+			under + 8,
+			math.max(0.78, small) * thump * (0.4 + 0.6 * back((t - 0.1) / 0.2)),
+			-3,
+			0,
+			c.time
+		)
 		letters(
 			c.mult,
 			math.max(70, c.number.width * grow) * 0.95,
@@ -1467,15 +1548,18 @@ function Pop.combo(count: number, best: number?, quiet: boolean?)
 		c.raised = false
 	end
 	local view = viewport()
-	c.k = view.Y * (if c.quiet then 0.068 else 0.125) / 100
-	-- a la derecha del centro, sin tapar la peonza ni las mejoras
-	c.x = view.X * (if c.quiet then 0.63 else 0.635)
-	c.y = view.Y * (if c.quiet then 0.31 else 0.43)
+	-- la marca sólo en pantallas donde se lee; el conjunto, como mucho el 14 % del alto
+	local roomy = view.Y >= 600
+	local tall = view.Y * COMBO_TALL
+	local k = math.min((tall - 16) / 148, tall / (if roomy then 260 else 210))
+	c.k = math.max(MIN_K, k * (if c.quiet then 0.75 else 1))
+	c.x = view.X * COMBO_X
+	c.y = view.Y * COMBO_Y - 28 * c.k
 	local style = LOOKS["combo" .. tier]
 	write(c.number, "×" .. count, style, 1, 0.55)
 	write(c.label, "COMBO", style)
 	local record = c.record >= 2
-	c.best.Text = if record then `👑 {math.max(c.record, count)}` else ""
+	c.best.Text = if record and roomy then `👑 {math.max(c.record, count)}` else ""
 	c.best.TextColor3 = if count > c.record then hex("#FFD21E") else Ui.WHITE
 	c.root.Visible = true
 	place(c)
@@ -1501,25 +1585,45 @@ end
 
 --- Quita todo al instante (al cambiar de pantalla).
 function Pop.clear()
-	for _, word in words do
-		stop(word)
+	if hero then
+		stop(hero)
 	end
 	for _, sign in signs do
 		stop(sign.word)
-		sign.gui.Enabled = false
 	end
 	hideCombo()
+end
+
+--- Para las pruebas: las cajas de lo que hay ahora en pantalla y el círculo prohibido.
+function Pop.boxes(): ({ Box }, number, number, number)
+	local list: { Box } = {}
+	local function add(kind: string, word: Word)
+		if word.live and word.rig.root.Visible then
+			table.insert(list, { kind = kind, x = word.cx, y = word.cy, hw = word.hw, hh = word.hh })
+		end
+	end
+	if hero then
+		add("word", hero)
+	end
+	for _, sign in signs do
+		add("sign", sign.word)
+	end
+	local c = combo
+	if c and c.state == "live" then
+		table.insert(list, { kind = "combo", x = c.cx, y = c.cy, hw = c.hw, hh = c.hh })
+	end
+	return list, seenX, seenY, if avoidAt then seenR else 0
 end
 
 --- Crea las reservas de antemano para que el primer golpe no dé un tirón.
 function Pop.start()
 	ensure()
-	while #words < 3 do
+	if not hero then
 		local word = newWord(ensure())
 		write(word.rig, "MMMMMMMMMMMM", LOOKS.good)
-		table.insert(words, word)
+		hero = word
 	end
-	while #signs < 3 do
+	while #signs < SIGNS do
 		write(newSign().word.rig, "MMMMMMMM", LOOKS.good)
 	end
 	combo = combo or newCombo()

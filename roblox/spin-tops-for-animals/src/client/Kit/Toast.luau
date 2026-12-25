@@ -55,7 +55,7 @@ function Toast.show(text: string, kind: string?, icon: string?)
 		GroupTransparency = 1,
 		LayoutOrder = math.floor(os.clock() * 100),
 	}, { Ui.corner(0.4), Ui.stroke(2.5) })
-	Ui.text({
+	local label = Ui.text({
 		Text = if icon then `{icon}  {text}` else text,
 		Size = UDim2.fromScale(0.92, 0.72),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -63,6 +63,8 @@ function Toast.show(text: string, kind: string?, icon: string?)
 		maxText = 30,
 		Parent = root,
 	})
+	-- una sola línea
+	label.TextWrapped = false
 	root.Parent = holder
 	Ui.tween(root, Ui.SMOOTH, { GroupTransparency = 0 })
 	Ui.pop(root, 0.8)
@@ -82,8 +84,9 @@ end
 function Toast.start()
 	local gui = Ui.screen("Toasts", 60)
 	holder = Ui.frame({
-		Size = UDim2.fromScale(0.46, 0.4),
-		Position = UDim2.fromScale(0.5, 0.17),
+		Size = UDim2.fromScale(0.6, 0.4),
+		-- debajo de la franja del protagonista (Pop)
+		Position = UDim2.fromScale(0.5, 0.25),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundTransparency = 1,
 		Parent = gui,

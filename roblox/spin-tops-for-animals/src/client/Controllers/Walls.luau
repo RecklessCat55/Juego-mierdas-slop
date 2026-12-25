@@ -17,9 +17,9 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
+local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
-local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
 type Wall = { model: Model, bricks: { Part }, home: { CFrame }, fill: Frame, label: TextLabel, gui: BillboardGui }
@@ -176,7 +176,7 @@ function Walls.shatter(zone: number, mine: boolean)
 		Fx.confetti()
 		Fx.burst(Vector3.new(0, 12, Layout.wallZ(zone)), Zones[zone].wall, 50, 3)
 		if after then
-			Toast.show(Loc.t("wall_down", { zone = Loc.t("zone_" .. after.id) }), "gold", after.icon)
+			Pop.word(Loc.t("wall_down", { zone = Loc.t("zone_" .. after.id) }), "round")
 		end
 	end
 	task.spawn(function()

@@ -54,6 +54,9 @@ export type State = {
 local Bowl = {}
 
 Bowl.BANDS = { "soft", "medium", "hard" }
+--- radios de choque: lo que se dibuja (NyxView) mide exactamente esto
+Bowl.BOSS_RADIUS = 6.5
+Bowl.TOP_RADIUS = 2.4
 local R = Config.World.bowlRadius
 local STEP = 1 / 60
 local READ_EVERY = 11
@@ -99,7 +102,7 @@ function Bowl.new(players: number, rng: Rng.Rng): State
 			z = 0,
 			vx = 14,
 			vz = 0,
-			r = 6.5,
+			r = Bowl.BOSS_RADIUS,
 			mass = 9,
 			spin = 1,
 			band = 0,
@@ -152,7 +155,7 @@ function Bowl.launch(state: State, key: number, power: number, perfect: boolean)
 		-- hacia el centro con efecto: entra en órbita en vez de cruzar recta
 		vx = -math.cos(angle) * speed * 0.8 - math.sin(angle) * speed * 0.6,
 		vz = -math.sin(angle) * speed * 0.8 + math.cos(angle) * speed * 0.6,
-		r = 2.4,
+		r = Bowl.TOP_RADIUS,
 		mass = 1 + 0.5 * power,
 		spin = 1,
 		band = band,

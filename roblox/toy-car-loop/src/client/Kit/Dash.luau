@@ -52,10 +52,8 @@ local FINGER = 44
 --- alto de cada mejora y hueco entre ellas, en partes de la columna
 local ROW = 0.232
 local GAP = 0.022
---- «TODO» junto a su mejora o, para no pisar al de la fila de al lado, una columna más allá
---- (en anchos del botón de la mejora)
-local NEAR = UDim2.fromScale(-0.06, 0.5)
-local FAR = UDim2.fromScale(-0.52, 0.5)
+--- «TODO»: una columna pegada a su mejora (en anchos del botón de la mejora)
+local BESIDE = UDim2.fromScale(-0.04, 0.5)
 
 local boosts: TextLabel
 
@@ -123,7 +121,8 @@ function Dash.money(gui: Instance): GuiObject
 	Store.on("cps", function(value: number)
 		rate.Text = `+{Fmt.cash(value)}/s`
 	end)
-	local _, gems = pill(gui, UDim2.fromScale(0.232, 0.018), UDim2.fromScale(0.115, 0.09), "💎", Ui.TEAL)
+	local gemsPill, gems = pill(gui, UDim2.fromScale(0.232, 0.018), UDim2.fromScale(0.115, 0.09), "💎", Ui.TEAL)
+	gemsPill.Name = "Gems"
 	Store.on("gems", function(value: number)
 		gems.Text = Fmt.short(value)
 	end)
@@ -361,7 +360,6 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 		level: TextLabel,
 		cost: TextLabel,
 		color: Color3,
-		order: number,
 		all: All,
 		price: (level: number) -> number,
 		following: (level: number) -> number,
@@ -427,14 +425,18 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 		end)
 		-- fuera del botón y con hueco: no se toca uno queriendo el otro
 		all.root.AnchorPoint = Vector2.new(1, 0.5)
-		all.root.Position = NEAR
+		all.root.Position = BESIDE
 		all.root.Size = UDim2.fromScale(0.42, 1)
+		-- el mínimo de dedo sólo de ancho: de alto, lo que mida su mejora
+		local least = all.root:FindFirstChildOfClass("UISizeConstraint")
+		if least then
+			least.MinSize = Vector2.new(FINGER, 0)
+		end
 		view = {
 			button = button,
 			level = level,
 			cost = cost,
 			color = item.color,
-			order = order,
 			all = all,
 			price = price,
 			following = following,
@@ -463,22 +465,11 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 			end
 		end
 	end
-	--- En pantallas bajas las filas miden menos que un dedo: los «TODO» van en zigzag.
-	local function spread()
-		local tight = holder.AbsoluteSize.Y * (ROW + GAP) < FINGER
-		for _, view in views do
-			local spot = if tight and view.order % 2 == 0 then FAR else NEAR
-			if view.all.root.Position ~= spot then
-				view.all.root.Position = spot
-			end
-		end
-	end
 	local function paintAll()
 		local levels = Store.get("up")
 		if not levels then
 			return
 		end
-		spread()
 		local cash, now = Store.number("cash"), os.clock()
 		for id, view in views do
 			if view.button.root.Visible and now >= view.wait then

@@ -5,6 +5,7 @@
 	Automático gratis tras unos lanzamientos: quien quiera mirar, mira.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -53,6 +54,7 @@ local button: Ui.Button
 local autoButton: Ui.Button
 local wallButton: Ui.Button
 local meter: Frame
+local plus: TextLabel
 local pips: Frame
 local dots: { Frame } = {}
 local needle: Frame
@@ -101,7 +103,11 @@ end
 
 --- El veredicto del tiro (sólo a mano: con el automático no hay nada que juzgar).
 local function say(style: string)
-	Pop.word(Loc.t(style), style, { at = UDim2.fromScale(0.5, 0.62) })
+	local character = (Players.LocalPlayer :: Player).Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		Pop.world(root.Position + Vector3.new(0, 6, 0), Loc.t(style), style)
+	end
 end
 
 local function fire(value: number, quiet: boolean)
@@ -278,6 +284,15 @@ local function build()
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
+	plus = Ui.text({
+		Text = "+1",
+		TextColor3 = Ui.YELLOW,
+		Size = UDim2.fromScale(0.07, 0.065),
+		Position = UDim2.fromScale(0.605, 0.82),
+		AnchorPoint = Vector2.new(0, 1),
+		Visible = false,
+		Parent = gui,
+	})
 	for index = 1, Config.Dash.max + 1 do
 		dots[index] = Ui.frame({
 			Size = UDim2.fromScale(0.9, 0.9),
@@ -374,6 +389,21 @@ function Launcher.start()
 		end
 	end)
 	RunView.Charges:Connect(paintDash)
+	-- «+1» en el punto de carga que se acaba de encender
+	local gained = 0
+	RunView.Charged:Connect(function()
+		local dot = dots[math.clamp(RunView.charges(), 1, #dots)]
+		Ui.pop(dot, 1.8)
+		gained += 1
+		local mine = gained
+		plus.Visible = true
+		Ui.pop(plus, 1.5)
+		task.delay(0.6, function()
+			if gained == mine then
+				plus.Visible = false
+			end
+		end)
+	end)
 	Field.FocusChanged:Connect(function(focus: number)
 		wallButton.setColor(if focus == -1 then Ui.ORANGE else Ui.GRAY)
 	end)
