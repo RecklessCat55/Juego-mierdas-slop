@@ -34,6 +34,8 @@ local Store = require(Kit.Store)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
+local CameraRig = require(script.Parent.CameraRig)
+
 --- Un coche dibujado en la cinta: modelo y cartel, que se reciclan juntos.
 type View = {
 	key: string,
@@ -93,6 +95,8 @@ local newText: TextLabel
 local button: Ui.Button
 
 local shown = true
+--- con la cámara de carrera, los precios se verían a través del circuito
+local tagsHidden = false
 local chosen: number? = nil
 local chosenAt = 0
 local betterSince = 0
@@ -318,6 +322,7 @@ local function acquire(offer: Types.Offer): View
 		end
 	end
 	made.gui.Size = TAG
+	made.gui.Enabled = not tagsHidden
 	made.gui.StudsOffsetWorldSpace = Vector3.new(0, made.height + 2.8, 0)
 	paintView(offer, made)
 	made.model.Parent = folder
@@ -382,6 +387,14 @@ local function moveBelt(clock: number)
 		table.insert(frames, CFrame.new(position) * CFrame.Angles(0, t * math.pi * 4, 0))
 	end
 	Make.move(roots, frames)
+
+	local racing = CameraRig.mode() == "race"
+	if racing ~= tagsHidden then
+		tagsHidden = racing
+		for _, view in views do
+			view.gui.Enabled = not racing
+		end
+	end
 end
 
 -- ──────────────────────────── La tarjeta ──────────────────────────
@@ -542,13 +555,15 @@ end
 local function pick(point: Vector2): number?
 	local ray = workspace.CurrentCamera:ScreenPointToRay(point.X, point.Y)
 	local best: number? = nil
-	local bestAlong = math.huge
+	-- manda el que queda más cerca del dedo, no el primero que corta el rayo
+	local bestMiss = math.huge
 	for id, view in views do
 		local offset = view.root.Position + Vector3.new(0, view.height / 2 + 1, 0) - ray.Origin
 		local along = offset:Dot(ray.Direction)
-		if along > 0 and along < 420 and along < bestAlong then
-			if (offset - ray.Direction * along).Magnitude < math.max(5.5, view.height * 1.2) then
-				best, bestAlong = id, along
+		if along > 0 and along < 420 then
+			local miss = (offset - ray.Direction * along).Magnitude
+			if miss < math.max(5.5, view.height * 1.2) and miss < bestMiss then
+				best, bestMiss = id, miss
 			end
 		end
 	end
@@ -798,7 +813,8 @@ end
 
 --- ¿Hay ahora mismo en la tarjeta un coche que mejora la pista y se puede pagar?
 function ParadeView.canBuy(): boolean
-	return ready
+	-- escondida no cuenta: el tutorial señalaría una tarjeta que no se ve
+	return ready and shown
 end
 
 --- Esconde la tarjeta (editor, carrera) o la vuelve a enseñar.

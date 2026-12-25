@@ -312,21 +312,22 @@ end
 
 -- ───────────────────────────── Cámara ─────────────────────────────
 
-local function cameraFrame(): CFrame?
+--- La cámara de carrera (CameraRig) pide dónde va el coche y lo sigue suavizando; a estas
+--- velocidades se quedaría muy atrás, así que se le da un punto adelantado lo que se retrasa.
+local function cameraTarget(): CFrame?
 	local me = mine
 	if not me or not race then
 		return nil
 	end
-	local eye = Layout.racer(me.at - 24, me.side * 0.55).Position + Vector3.new(0, 13, 0)
-	local look = Layout.racer(me.at + 22, me.side * 0.45).Position + Vector3.new(0, 2, 0)
-	return CFrame.lookAt(eye, look)
+	local lead = me.rate / (if Fx.isCalm() then 7.5 else 12)
+	return Layout.racer(me.at + lead, me.side * 0.6)
 end
 
 local function film()
 	if not filming then
 		filming = true
 		backTo = CameraRig.mode()
-		CameraRig.race(cameraFrame)
+		CameraRig.race(cameraTarget)
 	end
 end
 
@@ -840,7 +841,8 @@ end
 
 local function build()
 	gui = Ui.screen("Race", 18)
-	modal = Ui.screen("RaceResult", 65)
+	-- por encima de los avisos de premio (repiten lo mismo) y de los bocadillos de ayuda
+	modal = Ui.screen("RaceResult", 85)
 
 	banner = Ui.frame({
 		Name = "Banner",
@@ -945,7 +947,7 @@ local function build()
 
 	lights = Ui.frame({
 		Size = UDim2.fromScale(0.2, 0.09),
-		Position = UDim2.fromScale(0.5, 0.245),
+		Position = UDim2.fromScale(0.5, 0.228),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundColor3 = Ui.INK,
 		Visible = false,
@@ -960,8 +962,8 @@ local function build()
 	end
 	big = Ui.text({
 		FontFace = Ui.TITLE,
-		Size = UDim2.fromScale(0.3, 0.17),
-		Position = UDim2.fromScale(0.5, 0.43),
+		Size = UDim2.fromScale(0.3, 0.14),
+		Position = UDim2.fromScale(0.5, 0.39),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		stroke = 5,
 		maxText = 100,

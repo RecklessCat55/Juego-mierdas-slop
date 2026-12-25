@@ -188,10 +188,9 @@ local function apply(id: string?)
 		Ambient = if look then look.ambient else base.Ambient,
 		OutdoorAmbient = if look then look.outdoor else base.OutdoorAmbient,
 	})
-	Ui.tween(grade, SLOW, {
-		TintColor = if look then look.tint else Color3.new(1, 1, 1),
-		Saturation = if look then 0.18 else 0,
-	})
+	-- por separado: el parpadeo de la disco vuelve a mover el tono y anularía el tween entero
+	Ui.tween(grade, SLOW, { TintColor = if look then look.tint else Color3.new(1, 1, 1) })
+	Ui.tween(grade, SLOW, { Saturation = if look then 0.18 else 0 })
 	setRain(look)
 	setBall(id == "disco")
 end
@@ -213,7 +212,8 @@ local function announce(event: Types.RoomEvent)
 	local panel = Ui.frame({
 		Name = "Event",
 		Size = UDim2.fromScale(0.42, 0.21),
-		Position = UDim2.fromScale(0.5, 0.2),
+		-- por debajo del aviso de carrera, que suele coincidir con el comienzo
+		Position = UDim2.fromScale(0.5, 0.42),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundColor3 = Ui.darker(kind.color, 0.5),
 		Parent = gui,
