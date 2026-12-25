@@ -8,6 +8,7 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 | Fase | Qué trae | Estado |
 |---|---|---|
 | 1 | Conducir la peonza, placajes, golpes de verdad, letras y sonidos, música, botón «TODO» (§1-8, 11) | en marcha |
+| **1b** | **El subidón**: Fiebre, dinero que se toca, recuento, momentos grandes (`docs/DOPAMINA.md`) | diseñada, va la siguiente |
 | 2 | Apuntar, racha, especial de cada peonza, copiloto, último tirón (§12) | diseñada |
 | 3 | Clima que cambia la partida (§15) | diseñada |
 | 4 | Doce mundos distintos con portal (§13) | diseñada |
@@ -19,6 +20,7 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 | Fase | Qué trae | Estado |
 |---|---|---|
 | 1 | Repaso de luz, cámara y menús; botón «TODO»; base y 9 coches de muestra | en marcha |
+| **1b** | **El subidón**: Fiebre, el circuito que suena, valor a la vista (`docs/DOPAMINA.md`) | diseñada; espera al kit de las peonzas |
 | 2 | Los otros 27 coches y los arreglos de la auditoría | esperando la muestra |
 | 3 | Carreras conducidas con el coche que elijas, y clima que cambia el agarre | diseñada |
 | 4 | Más circuitos de carreras | por diseñar |
