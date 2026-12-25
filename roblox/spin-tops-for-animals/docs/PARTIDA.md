@@ -9,8 +9,8 @@ se ve tocar, toca (y al revés).
 
 ## 1. Tirada en vivo
 
-Antes el servidor calculaba la tirada entera al lanzar. Ahora la calcula sobre la marcha,
-un poco por delante de lo que se ve, y por eso se puede intervenir.
+Antes el servidor calculaba la tirada entera al lanzar. Ahora se calcula sobre la marcha, a pasos
+fijos, y **la conduce quien juega** (sección 3).
 
 ```lua
 -- shared/Util/RunSim.luau (pura; sigue recibiendo reloj y azar)
@@ -24,14 +24,24 @@ export type World = {
 }
 RunSim.begin(input): State                -- input: el de ahora con `world` en vez de `animals`
 RunSim.step(state, untilT)                -- añade tramos enteros a state.events hasta pasar de untilT
+RunSim.steer(state, tick, wheel: number?) -- volante −1…1 desde ese paso; nil = piloto automático
 RunSim.dash(state, x, z): boolean         -- pide embestida; se aplica al empezar el siguiente tramo
 RunSim.drain(state): { RunEvent }         -- sucesos nuevos desde la última vez
 RunSim.run(input, pilot?): Result         -- para bots y pruebas: begin + step hasta el final
 ```
 
-- `Runs.luau` avanza todas las tiradas a 10 Hz hasta `transcurrido + Config.Run.ahead` (0,25 s).
-- `Run` (a todos): igual que ahora, con el primer lote. **`RunMore`** (a todos, un solo envío
-  por paso con todas las tiradas): `{ { userId, buffer }, … }`. Nunca más de 10 por segundo.
+- Pasos fijos de 1/20 s y azar con semilla (`Kit.Rng`), que viaja en `Run`: con el mismo mundo y el
+  mismo volante, servidor y cliente calculan lo mismo.
+- **La peonza propia la calcula el cliente al momento**, con este mismo módulo y un `World` suyo
+  (la vida que le llega del servidor menos sus golpes sin confirmar). Girar se nota en el acto.
+- El servidor calcula cada tirada con `Config.Run.lag` (0,25 s) de retraso, metiendo cada volante en
+  su paso; lo que llega tarde entra en el siguiente. **Sólo él** quita vida, vence y paga.
+- `Run` (a todos): igual que ahora, más la semilla. **`RunMore`** (a todos, un solo envío por paso con
+  todas las tiradas): `{ { userId, buffer }, … }`. Nunca más de 10 por segundo. Las peonzas de los
+  demás se dibujan con eso.
+- La propia usa `RunMore` para corregirse: menos de 1 stud, nada; hasta 10, se funde en 0,3 s; más,
+  salta. Un golpe ya enseñado no se repite al confirmarse; si no se confirma en 1 s, el animal
+  recupera la vida sin efectos.
 - Quien entra tarde no ve tiradas a medias: ignora `RunMore` de quien no conoce.
 - El daño se aplica en el momento (dos jugadores pueden compartir animal). El premio se paga
   cuando la peonza **se ve** llegar (`Due`, como ahora). Irse a mitad: se termina la tirada de
@@ -77,17 +87,30 @@ también hacia atrás y de lado, y quedaba raro. Ahora **la peonza sólo avanza*
 
 El estadio de Nyx no cambia: es un cuenco y ahí se gira en redondo.
 
-## 3. Embestida (lo que hace el jugador)
+## 3. Tú conduces
 
-- Remoto `Dash(x, z)` cliente → servidor: números finitos dentro del campo, 5/s y ráfaga 5. Se
-  ignora si no hay tirada, si no quedan cargas o si ya hay una pedida.
-- La peonza sale recta hacia el punto, a 2,2× de velocidad y hasta 60 studs. También hacia
-  delante: si se toca detrás o al lado, sale por el borde del cono (±45°). **Atraviesa**: a
-  cada animal que cruza le da un **golpazo** (daño ×2, sin gastar giro). La frenan los
-  animales Huge/Titan, los caparazones y el muro (contra el muro, ×3).
-- Cargas: 2 al salir; +1 cada 4 animales de combo; máximo 3.
-- **Con el automático puesto también se puede embestir.** Es la gracia: el automático juega
-  solo, pero quien toca la pantalla gana más.
+Pedido por quien lo probó: «quiero que sea más interactivo». Ya no se lanza y se mira: **se conduce
+un placaje**, siempre hacia delante.
+
+- **Volante.** Móvil: arrastrar el pulgar en cualquier parte del campo. Teclado: A/D o flechas. Ratón:
+  la peonza busca el lado del puntero mientras se mantiene pulsado. Mando: palanca izquierda.
+  El volante pide un rumbo dentro de los ±45°, y gira deprisa (unos 200°/s): se esquiva y se apunta.
+- Remoto `Steer(paso, volante)`: enteros, volante de −16 a 16, sólo al cambiar y 10/s como mucho.
+- **El imán ayuda, no conduce.** Con las manos puestas sólo curva los últimos studs hacia el animal que
+  ya ibas a rozar (más cuanto más imán). Sin tocar nada, conduce el piloto automático.
+- **El automático también se puede coger.** En cuanto se toca, manda la persona; tras 1,2 s sin tocar,
+  vuelve el piloto. Se ve quién conduce por un volante pequeño junto a la peonza.
+- **Embestida** (`Dash(x, z)`, botón, Espacio o A): recta, 2,2× de velocidad, hasta 60 studs, hacia
+  delante: si se apunta detrás o al lado, sale por el borde del cono. Atraviesa, y a cada animal que
+  cruza le da un golpazo (×2, sin gastar giro). La frenan los Huge/Titan, los caparazones y el muro
+  (contra el muro, ×3). Cargas: 2 al salir, +1 cada 4 de combo, máximo 3. Números finitos dentro del
+  campo, 5/s; se ignora sin tirada, sin cargas o con otra pedida.
+- **¡PLACAJE!** Embestir justo antes de tocar (0,25 s) pega ×3 y devuelve la carga. Es la habilidad que
+  se aprende, y la que hace ruido.
+- **Empujar con cabeza.** Como el animal va delante, girando se le lleva contra una valla, el muro u
+  otro animal (+25 % y carambola). No hay que machacar ningún botón: pulsar mucho no da nada.
+- **Que haya qué esquivar:** por zona y turno, 2 charcos de barro (frena a la mitad) y 1 rampa (salta 1 s
+  por encima de todo y aplasta al caer, 14 studs). Van con las recargas, en `Pickups.luau`.
 
 ## 4. Animales con carácter
 
@@ -111,7 +134,7 @@ cliente calculan lo mismo. Cada jugador tiene las suyas; el servidor apunta las 
   (4× la fuerza en 24 studs), `coins` (15 s de ingresos), `clones` (6 s: +1 golpe por golpe).
 - **2 champiñones por zona**, fijos: la lanzan hacia delante con fuerza, devuelven 0,5 de giro (máximo 6 por
   tirada) y el golpe siguiente hace ×1,5.
-- La peonza no se desvía hacia ellas por su cuenta. Se cogen embistiendo o de paso.
+- El piloto automático no las busca ni esquiva el barro. Quien conduce, sí: de ahí la ventaja.
 
 ## 6. Sucesos
 
@@ -128,16 +151,20 @@ Los números 1…10 no cambian. `Move` es también cada punto de una curva. Nuev
 | 17 | Boom | animal u 0 si es bomba | radio |
 | 18 | Roll (rueda un `heavy`) | animal | ángulo |
 | 19 | Charge (carga nueva) | cargas | 0 |
+| 20 | Tackle (¡placaje!) | animal | daño |
+| 21 | Mud (entra o sale del barro) | 0 | 1 / 0 |
+| 22 | Jump (salta la rampa; el aplastón sale como `Boom`) | 0 | segundos |
 
 El daño de explosiones y rodadas sale como `Zap` normales detrás del suceso.
 
 ## 7. Equilibrio
 
-Los bots de `tests/balance.luau` ganan dos perfiles: `auto` (automático, nunca embiste) y
-`activo` (embiste bien la mitad de las veces). Objetivos:
+Los bots de `tests/balance.luau` ganan dos perfiles: `auto` (piloto automático, nunca toca nada) y
+`activo` (conduce hacia el grupo mejor, coge lo que pilla de camino, embiste bien la mitad de
+las veces y falla como una persona). Objetivos:
 
 - `activo` conserva los tiempos de hoy: primer renacer alrededor de 25 min.
-- `auto` va entre 1,3 y 1,6 veces más lento. Nunca se queda atascado.
+- `auto` va entre 1,5 y 2 veces más lento. Nunca se queda atascado.
 - Una tirada normal dura entre 6 y 10 s. Máximo absoluto, 25 s.
 - El servidor calcula 8 tiradas a la vez en menos de 1 ms por paso (medirlo con lune).
 
