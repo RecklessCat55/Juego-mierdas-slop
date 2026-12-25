@@ -41,7 +41,7 @@ Template.data = {
 	gifts = { day = 0, secs = 0, claimed = 0 },
 	codes = {} :: { [string]: number },
 	quests = { active = {}, done = {} } :: { active: { any }, done: { [string]: number } },
-	settings = { music = true, sfx = true, low = false },
+	settings = { music = true, sfx = true, voice = true, low = false },
 	referredBy = 0,
 	invited = {} :: { [string]: boolean },
 	lastSeen = 0,

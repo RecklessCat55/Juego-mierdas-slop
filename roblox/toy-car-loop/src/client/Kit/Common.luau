@@ -456,11 +456,11 @@ end
 -- ───────────────────── Ajustes, códigos, invitar ──────────────────
 
 local function buildSettings(body: Frame)
-	for index, key in { "music", "sfx", "low" } do
-		local y = 0.04 + (index - 1) * 0.17
+	for index, key in { "music", "sfx", "voice", "low" } do
+		local y = 0.03 + (index - 1) * 0.135
 		Ui.text({
 			Text = Loc.t(key),
-			Size = UDim2.fromScale(0.5, 0.12),
+			Size = UDim2.fromScale(0.5, 0.11),
 			Position = UDim2.fromScale(0.05, y),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			maxText = 36,
@@ -469,7 +469,7 @@ local function buildSettings(body: Frame)
 		local button = Ui.button({
 			parent = body,
 			text = "",
-			size = UDim2.fromScale(0.24, 0.14),
+			size = UDim2.fromScale(0.24, 0.12),
 			position = UDim2.fromScale(0.7, y),
 			onClick = function()
 				local settings = Store.get("settings") or {}
@@ -596,6 +596,7 @@ function Common.start(given: Config)
 	Store.on("settings", function(settings: { [string]: boolean })
 		Sfx.setEnabled(settings.sfx == true)
 		Sfx.setMusic(settings.music == true)
+		Sfx.setAnnouncer(settings.voice ~= false)
 		Fx.setLow(settings.low == true)
 	end)
 	-- celebración de cualquier premio que entregue el servidor

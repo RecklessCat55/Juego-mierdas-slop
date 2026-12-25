@@ -2,6 +2,13 @@
 
 Grabaciones de dominio público (CC0 1.0), recortadas e igualadas. Los originales no se copian aquí.
 
+## Subirlo a mano (un minuto)
+
+1. En Studio, con el juego publicado: View, Asset Manager, importar `audio/efectos.ogg` (con la cuenta o el grupo dueño del juego).
+2. Cuando pase la moderación, clic derecho en el audio y Copy ID to clipboard.
+3. En Explorer, ReplicatedStorage, Properties, Attributes, añadir `EfectosId` (number) y pegar el número. Guardar y publicar.
+4. Probar: `/gm sonidos` debe decir «atlas propio» en cada efecto. Si regeneras el atlas, hay que subirlo otra vez.
+
 | efecto | archivo de origen | autor | licencia |
 |---|---|---|---|
 | click | kenney_interfacesounds/Audio/click_001.ogg | Kenney (kenney.nl) | CC0 1.0 |

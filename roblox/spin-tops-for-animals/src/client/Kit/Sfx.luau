@@ -1,8 +1,10 @@
 --!strict
 --[[
-	Sonidos con reserva: cada efecto usa el propio del juego (un tramo del atlas que sube
-	quien publica, ver SoundIds) y, si aún no está subido, uno que ya trae el cliente de
-	Roblox. Para que repetir no canse: variación de tono, variantes que no se repiten seguidas
+	Sonidos en tres escalones (docs/SONIDO.md): 1) el atlas propio del juego, con grabaciones
+	(SoundIds, o el atributo EfectosId de ReplicatedStorage); 2) la biblioteca de Roblox que
+	busca server/SoundFinder; 3) los archivos que trae el cliente. Nada se da por cargado: cada
+	archivo se comprueba y, si falla, sus efectos bajan un escalón con UN aviso. Para que repetir
+	no canse: variación de tono, variantes que no se repiten seguidas
 	y capas (varios archivos a la vez, con su retraso, tono y volumen).
 
 	Las voces se crean todas en `start` (unas pocas por archivo) y se reciclan: un golpe no
@@ -12,20 +14,22 @@
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
---- `volume` y `pitch` sólo afinan la reserva: lo del atlas ya viene mezclado y a tono.
---- `spread` es la variación al azar en los dos casos (0 para lo que tiene nota).
+--- `builtin`, `volume`, `pitch`, `variants` y `layers` son la reserva (escalón 3): el atlas y la
+--- biblioteca ya vienen mezclados. `spread` es la variación al azar (0 para lo que tiene nota).
 export type Def = {
 	builtin: string?,
-	--- con `region`, `id` es el atlas y sólo suena ese tramo (segundos del archivo)
-	id: number?,
-	region: NumberRange?,
 	volume: number?,
 	pitch: number?,
 	spread: number?,
+	--- volumen del atlas y de la biblioteca (1 por defecto): la mezcla entre efectos
+	mix: number?,
 	--- sólo en capas: segundos que tarda en entrar
 	delay: number?,
 	--- corta la reserva a los tantos segundos (para los archivos largos)
@@ -36,10 +40,14 @@ export type Def = {
 	group: string?,
 	--- segundos que la música baja al sonar (golpes grandes)
 	duck: number?,
-	--- suena una al azar, nunca la misma dos veces seguidas. En el atlas son `nombre_1`, `_2`…
+	--- suena una al azar, nunca la misma dos veces seguidas
 	variants: { Def }?,
-	--- suenan a la vez que `builtin` (o en su lugar); el atlas, ya mezclado, las ignora
+	--- suenan a la vez que `builtin` (o en su lugar)
 	layers: { Def }?,
+	--- cada vez seguida sube un tono (las monedas: clin, clín, clíiin)
+	rise: boolean?,
+	--- momento grande: además lo canta el presentador (`announce_<esto>` del atlas)
+	announce: string?,
 }
 --- clase de SoundEffect → sus propiedades
 export type Mixer = { [string]: { [string]: number } }
@@ -63,7 +71,13 @@ local Sfx = {}
 --- voces de cada archivo de la reserva, y las que comparten todos los tramos del atlas
 local VOICES = 10
 local ATLAS_VOICES = 16
-local ATLAS_VOLUME = 0.6
+local LIBRARY_VOICES = 2
+local ATLAS_VOLUME = 0.8
+--- la biblioteca y lo grabado pueden ser largos: a los tantos segundos se apagan
+local LIBRARY_LENGTH = 3
+--- el presentador, como mucho uno cada tantos segundos
+local ANNOUNCE_GAP = 8
+local TIERS = { [0] = "nada", "atlas propio", "biblioteca", "cliente" }
 --- las pistas propias vienen a -16 LUFS: más alta, taparía los efectos flojos (clics, golpes)
 local MUSIC_VOLUME = 0.25
 --- cuánto queda la música con un golpe grande o un menú abierto
@@ -77,7 +91,17 @@ local SCALE = { 0, 2, 4, 7, 9 }
 local defs: { [string]: Def } = {}
 local pools: { [string]: Pool } = {}
 local lastPlay: { [string]: number } = {}
-local lastVariant: { [Def]: number } = {}
+local lastVariant: { [any]: number } = {}
+--- lo comprobado: true si el archivo carga, false si no (nil: aún no se sabe)
+local status: { [string]: boolean } = {}
+local asked: { [string]: boolean } = {}
+local warned: { [string]: boolean } = {}
+local own: Atlas? = nil
+local atlasSource = ""
+local regions: { [string]: { NumberRange } } = {}
+local library: { [string]: { string } } = {}
+local rises: { [string]: { at: number, step: number } } = {}
+local announcer, lastAnnounce = true, -math.huge
 --- veces que se ha usado cada voz: para cortar o apagar sólo si sigue siendo el mismo uso
 local stamps: { [Sound]: number } = {}
 local channels: { [string]: Channel } = {}
@@ -106,25 +130,23 @@ local song: Song? = nil
 local musicOn = true
 local speed = 1
 
---- ¿suena el audio propio?
-local function isOwn(def: Def): boolean
-	return def.id ~= nil and def.id > 0
-end
-
-local function sourceOf(def: Def): string?
-	return if isOwn(def) then `rbxassetid://{def.id}` else def.builtin
+local function warnOnce(key: string, message: string)
+	if not warned[key] then
+		warned[key] = true
+		warn(`[sonido] {message}`)
+	end
 end
 
 --- Todas las voces de un archivo se crean de una vez y se quedan: crearlas en plena partida
 --- puede cortar la música, y así el archivo ya está cargado cuando hace falta.
-local function poolOf(soundId: string, atlas: boolean): Pool
+local function poolOf(soundId: string, atlas: boolean, voices: number?): Pool
 	local ready = pools[soundId]
 	if ready then
 		return ready
 	end
 	local pool: Pool = { sounds = {}, at = 0 }
 	pools[soundId] = pool
-	for i = 1, if atlas then ATLAS_VOICES else VOICES do
+	for i = 1, voices or (if atlas then ATLAS_VOICES else VOICES) do
 		local sound = Instance.new("Sound")
 		sound.Name = "Sfx"
 		sound.SoundId = soundId
@@ -133,10 +155,48 @@ local function poolOf(soundId: string, atlas: boolean): Pool
 		sound.Parent = SoundService
 		pool.sounds[i] = sound
 	end
-	task.spawn(function()
-		ContentProvider:PreloadAsync({ pool.sounds[1] })
-	end)
 	return pool
+end
+
+--- Comprueba de verdad que los archivos cargan (PreloadAsync y AssetFetchStatus). Los que no,
+--- quedan marcados y se avisa una vez.
+local function verify(ids: { string }, what: string, after: (() -> ())?)
+	local probes: { Sound } = {}
+	for _, id in ids do
+		if not asked[id] then
+			asked[id] = true
+			local probe = Instance.new("Sound")
+			probe.SoundId = id
+			table.insert(probes, probe)
+		end
+	end
+	if #probes == 0 then
+		return
+	end
+	task.spawn(function()
+		local heard: { [string]: any } = {}
+		local ok, problem = pcall(function()
+			(ContentProvider :: any):PreloadAsync(probes, function(id: string, fetch: any)
+				heard[id] = fetch
+			end)
+		end)
+		for _, probe in probes do
+			local id = probe.SoundId
+			local fetch = heard[id]
+			local good = if fetch ~= nil
+				then fetch == Enum.AssetFetchStatus.Success
+				else ok and probe.IsLoaded and probe.TimeLength > 0
+			status[id] = good
+			if not good then
+				local reason = if fetch ~= nil then tostring(fetch) elseif ok then "no llega a cargar" else problem
+				warnOnce(id, `{what} {id} no carga ({reason}): sus efectos bajan un escalón`)
+			end
+			probe:Destroy()
+		end
+		if after then
+			after()
+		end
+	end)
 end
 
 --- La siguiente voz libre; si suenan todas, la que lleva más tiempo.
@@ -167,29 +227,27 @@ local function fadeAfter(sound: Sound, stamp: number, seconds: number)
 	end)
 end
 
---- Un solo archivo (o tramo) por una voz reciclada.
-local function fire(def: Def, name: string, pitch: number, volume: number, channel: Channel?)
-	local soundId = sourceOf(def)
-	if not soundId then
-		return
-	end
-	local region = if isOwn(def) then def.region else nil
-	local sound = freeVoice(poolOf(soundId, region ~= nil))
-	local tone, level, group = pitch, volume, effects
+--- Un archivo (o tramo) por una voz reciclada.
+local function emit(
+	pool: Pool,
+	name: string,
+	region: NumberRange?,
+	tone: number,
+	level: number,
+	group: SoundGroup,
+	length: number?,
+	channel: Channel?
+)
+	local sound = freeVoice(pool)
 	if region then
 		sound.PlaybackRegion = region
 		-- Play vuelve a la última posición que puso un script: que sea la de este tramo
 		sound.TimePosition = region.Min
-		level *= ATLAS_VOLUME
-	else
-		tone *= def.pitch or 1
-		level *= def.volume or 0.5
-		group = (def.effect and mixGroups[def.effect]) or effects
 	end
 	sound.Name = name
 	sound.SoundGroup = group
-	sound.PlaybackSpeed = tone * (1 + (math.random() * 2 - 1) * (def.spread or 0.06))
-	sound.Volume = level
+	sound.PlaybackSpeed = tone
+	sound.Volume = math.min(level, 1)
 	sound:Play()
 	local stamp = (stamps[sound] or 0) + 1
 	stamps[sound] = stamp
@@ -197,13 +255,37 @@ local function fire(def: Def, name: string, pitch: number, volume: number, chann
 		table.insert(channel.sounds, sound)
 		table.insert(channel.stamps, stamp)
 	end
-	if def.length and not region then
-		fadeAfter(sound, stamp, def.length / pitch)
+	if length then
+		fadeAfter(sound, stamp, length)
 	end
 end
 
+local function jitter(def: Def): number
+	return 1 + (math.random() * 2 - 1) * (def.spread or 0.06)
+end
+
+--- Un archivo de la reserva. Si ni ése carga, el primero del cliente que sí: algo tiene que sonar.
+local function fire(def: Def, name: string, pitch: number, volume: number, channel: Channel?)
+	local soundId = def.builtin
+	if not soundId then
+		return
+	end
+	if status[soundId] == false then
+		for other, good in status do
+			if good and string.sub(other, 1, 9) == "rbxasset:" then
+				soundId = other
+				break
+			end
+		end
+	end
+	local group = (def.effect and mixGroups[def.effect]) or effects
+	local tone = pitch * (def.pitch or 1) * jitter(def)
+	local length = if def.length then def.length / pitch else nil
+	emit(poolOf(soundId, false), name, nil, tone, volume * (def.volume or 0.5), group, length, channel)
+end
+
 --- Una variante al azar entre las que no son la última.
-local function choose(def: Def, count: number): number
+local function choose(def: any, count: number): number
 	local last = lastVariant[def]
 	local pick = math.random(if last and count > 1 then count - 1 else count)
 	if last and count > 1 and pick >= last then
@@ -213,20 +295,15 @@ local function choose(def: Def, count: number): number
 	return pick
 end
 
---- Resuelve variantes y capas. Con `pitch` más grave las capas también van más despacio.
+--- La reserva: variantes y capas. Con `pitch` más grave las capas también van más despacio.
 local function perform(def: Def, name: string, pitch: number, volume: number, channel: Channel?)
 	local variants = def.variants
 	if variants and #variants > 0 then
-		local variant = variants[choose(def, #variants)]
-		if isOwn(def) and not isOwn(variant) then
-			fire(def, name, pitch, volume, channel)
-		else
-			perform(variant, name, pitch, volume, channel)
-		end
+		perform(variants[choose(def, #variants)], name, pitch, volume, channel)
 		return
 	end
 	fire(def, name, pitch, volume, channel)
-	if not def.layers or isOwn(def) then
+	if not def.layers then
 		return
 	end
 	local turn = if channel then channel.turn else 0
@@ -244,6 +321,45 @@ local function perform(def: Def, name: string, pitch: number, volume: number, ch
 	end
 end
 
+--- En qué escalón suena ahora un efecto (1 atlas, 2 biblioteca, 3 cliente, 0 nada) y los
+--- archivos de la biblioteca que sirven.
+local function tierOf(name: string): (number, { string })
+	if regions[name] and status[atlasSource] then
+		return 1, {}
+	end
+	local good: { string } = {}
+	local found = library[name]
+	if found then
+		for _, id in found do
+			if status[id] then
+				table.insert(good, id)
+			end
+		end
+	end
+	if #good > 0 then
+		return 2, good
+	end
+	local def = defs[name]
+	return if def and (def.builtin or def.variants or def.layers) then 3 else 0, good
+end
+
+local function speak(def: Def, name: string, pitch: number, volume: number, channel: Channel?)
+	local tier, ids = tierOf(name)
+	local level = volume * (def.mix or 1)
+	if tier == 1 then
+		local list = regions[name]
+		local region = list[choose(list, #list)]
+		local pool = poolOf(atlasSource, true)
+		emit(pool, name, region, pitch * jitter(def), level * ATLAS_VOLUME, effects, nil, channel)
+	elseif tier == 2 then
+		local id = ids[choose(library[name], #ids)]
+		local pool = poolOf(id, false, LIBRARY_VOICES)
+		emit(pool, name, nil, pitch * jitter(def), level * 0.5, effects, LIBRARY_LENGTH, channel)
+	elseif tier == 3 then
+		perform(def, name, pitch, volume, channel)
+	end
+end
+
 --- La definición, si ahora puede sonar: el mismo efecto no suena dos veces en el mismo instante.
 local function due(name: string): Def?
 	local def = defs[name]
@@ -258,23 +374,34 @@ local function due(name: string): Def?
 	return def
 end
 
---- `own` es el SoundIds del juego: pone a cada efecto (y a cada variante) su tramo del atlas,
---- por el nombre. `desks` son las mesas de efectos que usan los `effect` de la reserva.
-function Sfx.define(list: { [string]: Def }, own: Atlas?, desks: { [string]: Mixer }?)
-	local function claim(def: Def, name: string)
-		if own and own.regions[name] then
-			def.id = own.sfx
-			def.region = own.regions[name]
-		end
-	end
+--- `atlas` es el SoundIds del juego: cada efecto toma por nombre su tramo (o sus tramos
+--- `nombre_1`, `_2`…). `desks` son las mesas de efectos que usan los `effect` de la reserva.
+function Sfx.define(list: { [string]: Def }, atlas: Atlas?, desks: { [string]: Mixer }?)
+	own = atlas
 	for name, def in list do
-		claim(def, name)
-		if def.variants then
-			for index, variant in def.variants do
-				claim(variant, `{name}_{index}`)
+		defs[name] = def
+		if atlas then
+			local found: { NumberRange } = {}
+			table.insert(found, atlas.regions[name])
+			local i = 1
+			while atlas.regions[`{name}_{i}`] do
+				table.insert(found, atlas.regions[`{name}_{i}`])
+				i += 1
+			end
+			if #found > 0 then
+				regions[name] = found
 			end
 		end
-		defs[name] = def
+	end
+	-- dos nombres para la misma definición (`hit_flesh` es `hit`) comparten tramos
+	for name, def in list do
+		if not regions[name] then
+			for other, twin in list do
+				if twin == def and regions[other] then
+					regions[name] = regions[other]
+				end
+			end
+		end
 	end
 	if desks then
 		for name, mixer in desks do
@@ -317,7 +444,37 @@ function Sfx.play(name: string, pitch: number?, volume: number?)
 	if def.duck then
 		Sfx.duck(def.duck)
 	end
-	perform(def, name, pitch or 1, volume or 1, nil)
+	local tone = pitch or 1
+	if def.rise then
+		local now = os.clock()
+		local last = rises[name]
+		local step = if last and now - last.at < 0.8 then math.min(last.step + 1, 6) else 0
+		rises[name] = { at = now, step = step }
+		tone *= 2 ^ (step / 6)
+	end
+	speak(def, name, tone, volume or 1, nil)
+	if def.announce then
+		Sfx.announce(def.announce)
+	end
+end
+
+--- El presentador («combo», «multikill», «flawless», «highscore», «levelup», «powerup»): sólo
+--- momentos grandes, como mucho uno cada 8 s y con su propio ajuste. Sólo existe grabado.
+function Sfx.announce(what: string)
+	local name = `announce_{what}`
+	local def = defs[name]
+	if not announcer or not def or os.clock() - lastAnnounce < ANNOUNCE_GAP or tierOf(name) == 0 then
+		return
+	end
+	if due(name) then
+		lastAnnounce = os.clock()
+		Sfx.duck(1.5)
+		speak(def, name, 1, 1, nil)
+	end
+end
+
+function Sfx.setAnnouncer(value: boolean)
+	announcer = value
 end
 
 --- Como `play`, pero calla a la voz anterior de su grupo (también las capas que faltaban):
@@ -341,7 +498,7 @@ function Sfx.voice(name: string, pitch: number?, volume: number?)
 	if def.duck then
 		Sfx.duck(def.duck)
 	end
-	perform(def, name, pitch or 1, volume or 1, channel)
+	speak(def, name, pitch or 1, volume or 1, channel)
 end
 
 --- Tono del peldaño 0, 1, 2… de la escala: `Sfx.play("gate", Sfx.note(n))` encadena
@@ -531,22 +688,126 @@ function Sfx.musicSpeed(value: number)
 	end
 end
 
---- Crea las voces de todo lo que puede llegar a sonar.
-local function warm(def: Def)
-	local soundId = sourceOf(def)
-	if soundId then
-		poolOf(soundId, isOwn(def) and def.region ~= nil)
+--- Crea las voces de la reserva y apunta sus archivos.
+local function warm(def: Def, files: { [string]: boolean })
+	if def.builtin then
+		poolOf(def.builtin, false)
+		files[def.builtin] = true
 	end
 	if def.variants then
 		for _, variant in def.variants do
-			warm(variant)
+			warm(variant, files)
 		end
 	end
-	if def.layers and not isOwn(def) then
+	if def.layers then
 		for _, layer in def.layers do
-			warm(layer)
+			warm(layer, files)
 		end
 	end
+end
+
+--- El atlas: el del atributo EfectosId (subido a mano) antes que el de SoundIds.
+local function loadAtlas()
+	local typed = tonumber(ReplicatedStorage:GetAttribute("EfectosId") :: any)
+	local id = if typed and typed > 0 then typed else (own and own.sfx or 0)
+	if id <= 0 then
+		if RunService:IsStudio() then
+			warnOnce("sin atlas", "no hay atlas subido (SoundIds.sfx = 0 y sin atributo EfectosId)")
+		end
+		return
+	end
+	atlasSource = `rbxassetid://{id}`
+	local pool = poolOf(atlasSource, true)
+	verify({ atlasSource }, "el atlas", function()
+		local last = 0
+		for _, list in regions do
+			for _, region in list do
+				last = math.max(last, region.Max)
+			end
+		end
+		local length = pool.sounds[1].TimeLength
+		if status[`rbxassetid://{id}`] and length > 0 and length < last - 0.5 then
+			status[`rbxassetid://{id}`] = false
+			warnOnce(
+				"atlas viejo",
+				`el atlas {id} es de otra versión (dura {math.floor(length)} s): sube audio/efectos.ogg`
+			)
+		end
+	end)
+end
+
+--- Lo que ha encontrado server/SoundFinder: { efecto = { ids } } en JSON.
+local function loadLibrary()
+	local raw = ReplicatedStorage:GetAttribute("SonidosBiblioteca")
+	if type(raw) ~= "string" then
+		return
+	end
+	local ok, found = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not ok or type(found) ~= "table" then
+		return
+	end
+	local files: { string } = {}
+	for name, ids in found :: { [string]: { number } } do
+		local list: { string } = {}
+		for _, id in ids do
+			table.insert(list, `rbxassetid://{id}`)
+			table.insert(files, `rbxassetid://{id}`)
+		end
+		library[name] = list
+	end
+	-- con el atlas en marcha no hace falta comprobarlos ni crear sus voces
+	if not status[atlasSource] then
+		verify(files, "el sonido de biblioteca", function()
+			for _, id in files do
+				if status[id] then
+					poolOf(id, false, LIBRARY_VOICES)
+				end
+			end
+		end)
+	end
+end
+
+--- Lista de prueba (`/gm sonidos`): cada efecto, su escalón y un botón para oírlo.
+local function soundList()
+	local gui = (Players.LocalPlayer :: any):FindFirstChildOfClass("PlayerGui")
+	if not gui then
+		return
+	end
+	local old = gui:FindFirstChild("ListaSonidos")
+	if old then
+		old:Destroy()
+		return
+	end
+	local screen = Instance.new("ScreenGui")
+	screen.Name = "ListaSonidos"
+	screen.DisplayOrder = 100
+	screen.ResetOnSpawn = false
+	local frame = Instance.new("ScrollingFrame")
+	frame.Size = UDim2.fromScale(0.34, 0.8)
+	frame.Position = UDim2.fromScale(0.02, 0.1)
+	frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	frame.CanvasSize = UDim2.new()
+	frame.Parent = screen
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.Name
+	layout.Parent = frame
+	for name in defs do
+		local button = Instance.new("TextButton")
+		button.Name = name
+		button.Size = UDim2.new(1, -8, 0, 24)
+		button.TextSize = 14
+		button.Text = `▶ {name} · {TIERS[(tierOf(name))]}`
+		button.Parent = frame
+		button.Activated:Connect(function()
+			lastPlay[name] = nil
+			local def = defs[name]
+			button.Text = `▶ {name} · {TIERS[(tierOf(name))]}`
+			speak(def, name, 1, 1, nil)
+		end)
+	end
+	screen.Parent = gui
 end
 
 local function soundGroup(name: string, parent: Instance): SoundGroup
@@ -574,7 +835,10 @@ end
 
 --- Después de `define` y `playlist`: deja las mesas y las voces listas antes de la música.
 function Sfx.start()
-	effects = soundGroup("Effects", SoundService)
+	-- limitador suave: muchos golpes a la vez no saturan
+	effects = desk("Effects", {
+		CompressorSoundEffect = { Threshold = -8, Ratio = 8, Attack = 0.002, Release = 0.15, GainMakeup = 0 },
+	}, SoundService)
 	for name, mixer in mixers do
 		mixGroups[name] = desk(name, mixer, effects)
 	end
@@ -586,8 +850,22 @@ function Sfx.start()
 	local up = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
 	duckDown = TweenService:Create(musicGroup, down, { Volume = DUCK })
 	duckUp = TweenService:Create(musicGroup, up, { Volume = 1 })
+	local files: { [string]: boolean } = {}
 	for _, def in defs do
-		warm(def)
+		warm(def, files)
+	end
+	local list: { string } = {}
+	for file in files do
+		table.insert(list, file)
+	end
+	verify(list, "el archivo del cliente")
+	loadAtlas()
+	loadLibrary()
+	ReplicatedStorage:GetAttributeChangedSignal("EfectosId"):Connect(loadAtlas)
+	ReplicatedStorage:GetAttributeChangedSignal("SonidosBiblioteca"):Connect(loadLibrary)
+	local player = Players.LocalPlayer
+	if player then
+		player:GetAttributeChangedSignal("ListaSonidos"):Connect(soundList)
 	end
 	tune()
 end

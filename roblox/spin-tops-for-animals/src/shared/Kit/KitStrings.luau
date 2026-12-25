@@ -29,6 +29,7 @@ local strings: Loc.Table = {
 
 	music = { en = "Music", es = "Música", pt = "Música" },
 	sfx = { en = "Sounds", es = "Sonidos", pt = "Sons" },
+	voice = { en = "Announcer", es = "Presentador", pt = "Locutor" },
 	low = { en = "Fewer effects", es = "Menos efectos", pt = "Menos efeitos" },
 	on = { en = "ON", es = "SÍ", pt = "SIM" },
 	off = { en = "OFF", es = "NO", pt = "NÃO" },

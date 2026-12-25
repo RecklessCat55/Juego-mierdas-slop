@@ -17,12 +17,15 @@ import argparse
 import functools
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import zlib
+
+from typing import NamedTuple
 
 import numpy as np
 
@@ -325,14 +328,6 @@ def chispas(r: np.random.Generator, k: float, dur: float, n: int, sube: bool = T
     return mezcla(dur + 0.35, *capas)
 
 
-def voz(altura: np.ndarray, env: np.ndarray, vocal: tuple, r: np.random.Generator, aire: float = 0.12) -> np.ndarray:
-    """Voz de dibujos: una sierra por tres resonancias, con algo de aire."""
-    n = len(altura)
-    fuente = osc(altura * (1 + 0.006 * filtra(r.standard_normal(n), biquad("bajo", 30)) * 20), n, SIERRA)
-    fuente = (fuente + aire * 6 * r.standard_normal(n)) * env
-    return sum(g * filtra(fuente, biquad("banda", f, q)) for f, q, g in vocal)
-
-
 VOCAL_I = ((360, 5, 1.0), (2_350, 9, 0.55), (3_050, 9, 0.28))
 VOCAL_A = ((900, 5, 1.0), (1_500, 7, 0.7), (2_800, 9, 0.22))
 
@@ -354,32 +349,6 @@ def efecto(nivel: float, nombre: str | None = None):
 # --- comunes
 
 
-@efecto(-24)
-def click(k, r):
-    t = eje(0.085)
-    pop = osc(glis(t, (0, 430), (0.03, 800), (0.09, 860)), len(t), [1, 0.12]) * perc(t, 0.002, 0.065)
-    return mezcla(0.09, (0, pop, 1), (0, toque(r, 2_600, 1.2, 0.012), 0.35))
-
-
-@efecto(-21)
-def deny(k, r):
-    def nota(f, dur):
-        t = eje(dur)
-        return osc(f * glis(t, (0, 1.02), (dur, 0.94)), len(t), CAÑA) * arco(t, 0.008, 0.05)
-
-    return sala(mezcla(0.3, (0, nota(k * 0.75, 0.1), 1), (0.13, nota(k * 0.63, 0.16), 1)), 0.05, 0.4)
-
-
-@efecto(-23)
-def open(k, r):
-    aire = soplo(r, 0.2, [(0, 500), (0.16, 2_300)], 1.1, 0.06, 0.12)
-    return sala(
-        mezcla(0.34, (0, aire, 0.35), (0.0, marimba(k, 0.2, 0.6), 0.8, -0.2), (0.055, marimba(k * 1.5, 0.28, 0.6), 0.9, 0.2)),
-        0.08,
-        0.5,
-    )
-
-
 @efecto(-17)
 def reward(k, r):
     capas = [(i * 0.075, campanilla(k * semi(g), 0.45 if i < 3 else 0.95), 0.8 + 0.07 * i, -0.3 + 0.2 * i) for i, g in enumerate((0, 4, 7, 12))]
@@ -387,61 +356,11 @@ def reward(k, r):
     return sala(mezcla(1.25, *capas, (0.24, chispas(r, k * 4, 0.35, 5), 0.10)), 0.16, 0.9)
 
 
-@efecto(-20)
-def upgrade(k, r):
-    t = eje(0.1)
-    pop = osc(glis(t, (0, k * 0.5), (0.05, k)), len(t), [1, 0.15]) * perc(t, 0.002, 0.08)
-    return sala(
-        mezcla(0.4, (0, pop, 0.7), (0, marimba(k, 0.18), 0.6), (0.05, campanilla(k * 1.5, 0.3, 0.8), 0.8), (0.05, marimba(k * 1.5, 0.25), 0.5)),
-        0.06,
-        0.4,
-    )
-
-
-@efecto(-21)
-def cash(k, r):
-    capas = []
-    for i, (cuando, f) in enumerate(((0, 1_900), (0.055, 2_300), (0.105, 2_050), (0.17, 2_550))):
-        capas.append((cuando, moneda(f, r, 0.2), (1, 0.85, 0.7, 0.6)[i], (-0.3, 0.3, -0.1, 0.2)[i]))
-        capas.append((cuando, toque(r, 3_000, 1, 0.006), 0.2))
-    return sala(mezcla(0.42, *capas), 0.06, 0.4)
-
-
 @efecto(-17)
 def reveal(k, r):
     capas = [(i * 0.036, marimba(k * semi(g), 0.3), 0.75, -0.5 + 0.2 * i) for i, g in enumerate((0, 2, 4, 7, 9))]
     capas += [(0.2, campanilla(k * semi(g), 1.0, 0.8), a, p) for g, a, p in ((0, 0.6, -0.3), (4, 0.55, 0.3), (7, 0.6, -0.1), (12, 0.8, 0.1))]
     return sala(mezcla(1.4, *capas, (0, soplo(r, 0.26, [(0, 700), (0.24, 4_500)], 1.2, 0.2, 0.05), 0.22), (0.24, chispas(r, k * 4, 0.5, 7), 0.10)), 0.18, 1.0)
-
-
-@efecto(-14.5)
-def jackpot(k, r):
-    capas = []
-    for cuando, dur, grados in ((0, 0.1, (-5, 0, 4)), (0.125, 0.1, (-5, 0, 4)), (0.25, 0.1, (-3, 2, 5)), (0.375, 1.15, (-5, 0, 4, 7, 12))):
-        capas += [(cuando, metal(k * semi(g), dur + 0.05), 0.42, 0.15 * i - 0.3) for i, g in enumerate(grados)]
-        capas.append((cuando, bombo(170, 75, 0.22), 0.7))
-    for i, g in enumerate((0, 4, 7, 12, 16, 19, 24)):
-        capas.append((0.375 + i * 0.055, campanilla(k * 2 * semi(g) / (2 if i > 3 else 1), 0.7, 0.7), 0.34, -0.6 + 0.2 * i))
-    for i in range(16):
-        capas.append((0.55 + i * 0.07 + r.uniform(-0.02, 0.02), moneda(r.uniform(1_800, 2_900), r, 0.2), 0.20 * (1 - i / 22), r.uniform(-0.8, 0.8)))
-    platillo = filtra(r.standard_normal((round(1.2 * SR), 2)), biquad("alto", 4_500), biquad("bajo", 9_000)) * perc(eje(1.2), 0.004, 1.0)[:, None]
-    return sala(mezcla(2.2, *capas, (0.375, platillo, 0.10)), 0.14, 1.1)
-
-
-@efecto(-20)
-def equip(k, r):
-    return sala(
-        mezcla(
-            0.3,
-            (0, toque(r, 1_300, 2, 0.02), 0.8),
-            (0, bombo(260, 150, 0.09, 0.012), 0.7),
-            (0.06, toque(r, 2_400, 2.5, 0.016), 0.8),
-            (0.06, bombo(340, 210, 0.08, 0.01), 0.5),
-            (0.062, marimba(k * 1.5, 0.2, 0.5), 0.35),
-        ),
-        0.06,
-        0.4,
-    )
 
 
 @efecto(-16.5)
@@ -469,52 +388,7 @@ def weather(k, r):
     return sala(mezcla(2.0, (0, viento, 0.8, -0.5), (0.05, otro, 0.7, 0.5), (0, colchon, 0.09), (0.1, chispas(r, k * 2, 1.2, 12), 0.13)), 0.2, 1.2)
 
 
-@efecto(-16)
-def nyx(k, r):
-    capas = []
-    # «ji, ji, ji, ji, jaaa»: cada sílaba empieza con aire y cae un poco
-    for i, (cuando, dur, alto) in enumerate(((0, 0.1, 500), (0.15, 0.1, 470), (0.3, 0.1, 440), (0.45, 0.1, 415), (0.62, 0.5, 520))):
-        t = eje(dur)
-        final = i == 4
-        tono = glis(t, (0, alto * 0.9), (dur * 0.25, alto), (dur, alto * (0.66 if final else 0.84)))
-        if final:
-            tono = tono * (1 + 0.035 * np.sin(PI2 * 8.5 * t) * np.clip((t - 0.1) / 0.1, 0, 1))
-        habla = voz(tono, arco(t, 0.018, dur * 0.55), VOCAL_A if final else VOCAL_I, r)
-        jota = filtra(r.standard_normal(round(0.05 * SR)) * arco(eje(0.05), 0.02, 0.03), biquad("banda", 1_900, 1.5))
-        capas += [(cuando + 0.02, habla, 1, 0.12 * (-1) ** i), (cuando, jota, 0.5)]
-    for cuando, f in ((0.62, 110), (0.62, 116.5)):
-        t = eje(0.9)
-        capas.append((cuando, osc(f, len(t), SIERRA[:8]) * arco(t, 0.03, 0.8), 0.10))
-    return sala(mezcla(1.5, *capas), 0.13, 0.9)
-
-
-@efecto(-16)
-def rage(k, r):
-    t = eje(0.95)
-    tiembla = 1 + 0.7 * np.sin(PI2 * np.cumsum(curva(t, (0, 22), (0.95, 38))) / SR)
-    tono = glis(t, (0, 95), (0.45, 190), (0.95, 120))
-    gruñe = np.tanh(1.6 * osc(tono, len(t), SIERRA[:14]) * tiembla) * arco(t, 0.05, 0.4)
-    gruñe = movil(gruñe, glis(t, (0, 420), (0.5, 1_500), (0.95, 600)), 1.3) + 0.35 * filtra(gruñe, biquad("bajo", 500))
-    grito = voz(tono * 2.6, arco(t, 0.22, 0.4), VOCAL_A, r, 0.2)
-    return sala(mezcla(1.05, (0, bombo(210, 62, 0.4), 0.9), (0, toque(r, 900, 0.8, 0.05), 0.5), (0.02, gruñe, 0.8), (0.02, grito, 0.28)), 0.10, 0.7)
-
-
 # --- Spin Tops For Animals
-
-
-@efecto(-18)
-def launch(k, r):
-    capas = []
-    # la cremallera del lanzador: dientes cada vez más juntos
-    cuando, paso = 0.0, 0.024
-    while cuando < 0.11:
-        capas.append((cuando, toque(r, 1_300 + 9_000 * cuando, 2.2, 0.014), 1.5 + 3 * cuando, r.uniform(-0.2, 0.2)))
-        cuando += paso
-        paso *= 0.86
-    t = eje(0.6)
-    giro = osc(glis(t, (0, 150), (0.14, 420), (0.6, 330)), len(t), [1, 0.5, 0.3, 0.15, 0.08]) * (1 + 0.4 * np.sin(PI2 * 27 * t)) * arco(t, 0.05, 0.45)
-    capas += [(0.08, giro, 0.26), (0.05, soplo(r, 0.42, [(0, 700), (0.1, 2_700), (0.42, 800)], 1.3, 0.05, 0.32), 0.8), (0.1, bombo(230, 95, 0.18), 0.6)]
-    return sala(mezcla(0.72, *capas), 0.06, 0.5)
 
 
 @efecto(-23)
@@ -526,31 +400,6 @@ def charge(k, r):
     return mezcla(1.02, (0, carga, 1), (0, osc(tono * 1.5, len(t), [1, 0.2]) * pulso * arco(t, 0.3, 0.2), 0.3), (0, marimba(k * 0.5, 0.15), 0.6))
 
 
-@efecto(-14.5, "break")
-def romper(k, r):
-    capas = [(0, bombo(190, 48, 0.6, 0.05), 1.0), (0, toque(r, 1_600, 0.6, 0.05), 0.9)]
-    masa = filtra(r.standard_normal((round(1.1 * SR), 2)), biquad("alto", 120), biquad("bajo", 1_400)) * perc(eje(1.1), 0.004, 0.75)[:, None]
-    capas.append((0, masa, 0.55))
-    # cascotes: muchos golpes sueltos que se van espaciando
-    for i in range(34):
-        cuando = 0.05 + 1.05 * (i / 34) ** 1.35 + r.uniform(-0.01, 0.01)
-        f = r.uniform(260, 950)
-        cascote = modos(f, 0.1, [(1, 1, 0.07), (1.7, 0.6, 0.045), (2.8, 0.35, 0.03)], 0.0008)
-        capas.append((max(0, cuando), cascote, r.uniform(0.15, 0.5) * (1 - i / 45), r.uniform(-0.8, 0.8)))
-    return sala(mezcla(1.3, *capas), 0.12, 0.8)
-
-
-@efecto(-20)
-def zap(k, r):
-    t = eje(0.34)
-    salta = np.repeat(r.uniform(0.7, 1.45, 60), 280)[: len(t)]
-    rayo = osc(glis(t, (0, 1_150), (0.06, 420), (0.34, 170)) * salta, len(t), SIERRA[:12])
-    corta = np.repeat((r.uniform(0, 1, 90) > 0.3).astype(float), 190)[: len(t)]
-    corta = filtra(corta, biquad("bajo", 900))
-    chispa = filtra(rayo * corta, biquad("bajo", 3_600), biquad("alto", 220)) * perc(t, 0.0015, 0.36)
-    return sala(mezcla(0.38, (0, chispa, 0.7), (0, toque(r, 3_200, 0.8, 0.02), 0.5), (0, bombo(700, 160, 0.09, 0.02), 0.5)), 0.08, 0.4)
-
-
 @efecto(-17)
 def revive(k, r):
     t = eje(0.7)
@@ -558,22 +407,6 @@ def revive(k, r):
     giro *= arco(t, 0.03, 0.4)
     notas = [(0.1 + i * 0.085, campanilla(k * semi(g), 0.4 if i < 3 else 0.8), 0.6 + 0.08 * i, -0.3 + 0.2 * i) for i, g in enumerate((0, 7, 12, 16))]
     return sala(mezcla(1.15, (0, giro, 0.30), (0, soplo(r, 0.4, [(0, 400), (0.35, 2_600)], 1.3, 0.25, 0.14), 0.5), *notas), 0.14, 0.8)
-
-
-@efecto(-19)
-def fall(k, r):
-    t = eje(0.42)
-    silba = osc(glis(t, (0, k * 1.5), (0.42, k * 0.55)) * (1 + 0.02 * np.sin(PI2 * 7 * t)), len(t), [1, 0.12, 0.05]) * arco(t, 0.02, 0.18)
-    capas = [(0, silba, 0.7)]
-    # la peonza tumbada repiquetea cada vez más deprisa hasta pararse
-    cuando, paso = 0.36, 0.1
-    fuerte = 1.0
-    while paso > 0.012 and cuando < 0.95:
-        capas.append((cuando, modos(330, 0.1, [(1, 1, 0.07), (2.4, 0.6, 0.04), (4.3, 0.3, 0.02)], 0.001), 0.55 * fuerte, 0.15 * (-1) ** len(capas)))
-        cuando += paso
-        paso *= 0.84
-        fuerte *= 0.88
-    return sala(mezcla(1.0, *capas), 0.07, 0.5)
 
 
 @efecto(-22)
@@ -598,24 +431,6 @@ def mutate(k, r):
     return sala(mezcla(1.6, *capas, *final, (0, remolino, 0.11), (0.05, soplo(r, 0.75, [(0, 600), (0.65, 4_200)], 1.5, 0.55, 0.12), 0.25)), 0.2, 1.0)
 
 
-@efecto(-17)
-def thunder(k, r):
-    n = round(2.3 * SR)
-    t = eje(2.3)
-    trueno = np.zeros((n, 2))
-    for lado in (0, 1):
-        ruido = r.standard_normal(n)
-        grave = filtra(ruido, biquad("bajo", 190), biquad("alto", 45)) * 3.2
-        medio = filtra(ruido, biquad("banda", 420, 0.7)) * 0.9
-        oleadas = np.zeros(n)
-        for cuando, a, largo in ((0.0, 1, 0.5), (0.28, 0.75, 0.6), (0.62, 0.9, 0.7), (1.05, 0.5, 0.9)):
-            u = t - cuando - 0.03 * lado
-            oleadas += a * np.where(u > 0, np.clip(u / 0.05, 0, 1) * np.exp(-3.2 * np.maximum(u, 0) / largo), 0)
-        trueno[:, lado] = (grave + medio * np.exp(-t / 0.7)) * oleadas
-    estallido = toque(r, 700, 0.5, 0.12)
-    return sala(mezcla(2.35, (0, trueno, 0.6), (0, estallido, 0.8)), 0.16, 1.4)
-
-
 @efecto(-19)
 def read(k, r):
     def punteo(f, dur):
@@ -629,235 +444,10 @@ def read(k, r):
 # --- Spin Tops For Animals: golpes (cada uno con variantes: el juego nunca repite la anterior)
 
 
-def variantes(nombre: str, cuantas: int, nivel: float):
-    """Apunta `nombre_1`, `nombre_2`…: la función recibe además cuál es (desde 0)."""
-
-    def apunta(fn):
-        for v in range(cuantas):
-            EFECTOS[f"{nombre}_{v + 1}"] = (functools.partial(fn, v=v), nivel)
-        return fn
-
-    return apunta
-
-
 def seco(r: np.random.Generator, dur: float, bajo: float, alto: float, ataque: float = 0.001) -> np.ndarray:
     """Ráfaga de ruido entre dos frecuencias que se apaga sola."""
     t = eje(dur)
     return filtra(r.standard_normal(len(t)) * perc(t, ataque, dur * 0.85), biquad("alto", bajo), biquad("bajo", alto))
-
-
-def desliza(dur: float, puntos: list, armonicos: list | None = None, sube: float = 0.004, baja: float = 0.06, vibra: float = 0.0, ritmo: float = 8.0) -> np.ndarray:
-    """Silbato de émbolo: un tono que va de un sitio a otro."""
-    t = eje(dur)
-    f = glis(t, *puntos) * (1 + vibra * np.sin(PI2 * ritmo * t))
-    return osc(f, len(t), armonicos or [1, 0.12, 0.05]) * arco(t, sube, baja)
-
-
-@variantes("hit", 6, -19.5)
-def golpe(k, r, v):
-    nota = marimba(k, 0.17, 1.6)
-    if v == 0:  # cuero
-        t = eje(0.09)
-        cuero = osc(glis(t, (0, 420), (0.05, 200)), len(t), [1, 0.2]) * perc(t, 0.0012, 0.085)
-        return mezcla(0.2, (0, cuero, 0.8), (0, nota, 0.75), (0, toque(r, 2_200, 1.2, 0.012), 0.45))
-    if v == 1:  # taco de madera
-        taco = modos(k * 1.5, 0.1, [(1, 1, 0.07), (2.57, 0.55, 0.03), (4.1, 0.3, 0.018)], 0.0008)
-        return mezcla(0.14, (0, taco, 0.9), (0, toque(r, 3_400, 1.5, 0.008), 0.5), (0, bombo(300, 170, 0.06, 0.01), 0.45))
-    if v == 2:  # cachete
-        return mezcla(0.16, (0, seco(r, 0.07, 700, 3_800), 1.0), (0, bombo(330, 130, 0.1, 0.02), 0.8), (0.004, nota, 0.25))
-    if v == 3:  # porrazo gordo
-        return mezcla(0.22, (0, bombo(230, 78, 0.18, 0.025), 1.0), (0, toque(r, 1_700, 1.0, 0.014), 0.8), (0, marimba(k / 2, 0.16, 2.0), 0.55), (0, seco(r, 0.03, 1_500, 5_000), 0.5))
-    if v == 4:  # «plop»
-        t = eje(0.11)
-        plop = osc(glis(t, (0, 260), (0.07, 980), (0.11, 1_050)), len(t), [1, 0.1]) * perc(t, 0.002, 0.1)
-        return mezcla(0.16, (0, plop, 0.85), (0, toque(r, 2_800, 2.0, 0.008), 0.4), (0.03, marimba(k * 1.5, 0.11), 0.35))
-    # «zas»
-    aire = soplo(r, 0.09, [(0, 3_800), (0.09, 900)], 1.0, 0.004, 0.07)
-    t = eje(0.07)
-    cuero = osc(glis(t, (0, 560), (0.07, 240)), len(t), [1, 0.3, 0.1]) * perc(t, 0.001, 0.065)
-    return mezcla(0.2, (0, aire, 0.9), (0, cuero, 0.7), (0.012, campanilla(k * 2, 0.14, 0.5), 0.28))
-
-
-@variantes("hit_shell", 3, -19)
-def golpe_caparazon(k, r, v):
-    f = (640, 520, 790)[v]
-    hueco = modos(f, 0.14, [(1, 1, 0.085), (1.58, 0.75, 0.055), (2.43, 0.5, 0.035), (3.61, 0.3, 0.02)], 0.0007)
-    capas = [(0, hueco, 0.9), (0, toque(r, 3_600 - 400 * v, 1.6, 0.009), 0.55), (0, bombo(280, 160, 0.05, 0.008), 0.35)]
-    if v == 1:
-        capas.append((0.042, modos(f * 1.33, 0.07, [(1, 1, 0.045), (1.58, 0.6, 0.03)], 0.0007), 0.85))
-    if v == 2:  # más hueco: coco
-        capas.append((0, modos(f * 0.47, 0.12, [(1, 1, 0.08), (2.9, 0.4, 0.03)], 0.0007), 0.7))
-    return sala(mezcla(0.18, *capas), 0.05, 0.3)
-
-
-@variantes("hit_jelly", 3, -19)
-def golpe_gelatina(k, r, v):
-    dur = (0.24, 0.3, 0.2)[v]
-    t = eje(dur)
-    vaiven = np.exp(-t / 0.09) * np.sin(PI2 * (19, 13, 27)[v] * t)
-    f = glis(t, (0, (240, 180, 330)[v]), (0.04, (150, 120, 210)[v]), (dur, (190, 150, 260)[v])) * (1 + 0.28 * vaiven)
-    cuerpo = movil(osc(f, len(t), SIERRA[:12]), f * (3.2 + 1.4 * vaiven), 3.0) * perc(t, 0.002, dur)
-    chof = movil(r.standard_normal(len(eje(0.07))), glis(eje(0.07), (0, 2_400), (0.07, 500)), 2.5) * perc(eje(0.07), 0.001, 0.06)
-    return mezcla(dur + 0.02, (0, cuerpo, 1.6), (0, chof, 0.55), (0, toque(r, 1_900, 1.2, 0.008), 0.3))
-
-
-@variantes("hit_metal", 3, -20)
-def golpe_metal(k, r, v):
-    f = (520, 690, 430)[v]
-    razones = ((1, 2.76, 5.4, 6.9), (1, 1.49, 3.93, 5.1), (1, 2.13, 3.41, 6.27))[v]
-    chapa = modos(f, 0.34, [(razones[0], 1, 0.26), (razones[1], 0.7, 0.18), (razones[2], 0.4, 0.1), (razones[3], 0.22, 0.06)], 0.0006)
-    return sala(mezcla(0.34, (0, chapa, 0.85), (0, toque(r, 4_200 - 700 * v, 1.4, 0.007), 0.5), (0, bombo(240, 120, 0.06, 0.01), 0.4)), 0.07, 0.4)
-
-
-@variantes("crit", 3, -16.5)
-def critico(k, r, v):
-    chasquido = seco(r, 0.11, 700 + 300 * v, 5_200)
-    a, b = ((2, 3), (semi(16), semi(24)), (semi(19), semi(26)))[v]
-    capas = [(0, bombo((300, 250, 360)[v], (62, 55, 75)[v], 0.3, 0.035), 1.0), (0, chasquido, 0.3), (0, marimba(k, 0.25, 1.6), 0.55)]
-    capas += [(0.03, campanilla(k * a, 0.4), 0.42, 0.2), (0.03, campanilla(k * b, 0.3, 0.5), 0.24, -0.3)]
-    if v == 1:
-        capas.append((0.09, campanilla(k * 4, 0.28, 0.4), 0.2))
-    if v == 2:
-        capas.append((0, modos(1_250, 0.2, [(1, 1, 0.14), (2.76, 0.5, 0.07)]), 0.35))
-    return sala(mezcla(0.5, *capas), 0.10, 0.6)
-
-
-@variantes("knock", 3, -18)
-def noqueo(k, r, v):
-    """El porrazo del que cae, sin voz (la suya va aparte): golpe, muelle corto y estrellitas."""
-    t = eje(0.34)
-    vaiven = np.exp(-t / 0.1) * np.cos(PI2 * np.cumsum(curva(t, (0, 11), (0.34, 19))) / SR)
-    muelle = osc(glis(t, (0, (170, 240, 130)[v]), (0.34, (150, 200, 120)[v])) * (1 + 0.14 * vaiven), len(t), SIERRA[:16])
-    muelle = movil(muelle, (900, 1_300, 700)[v] * 2 ** (1.2 * vaiven), 3.5) * perc(t, 0.003, 0.32)
-    grados = ((9, 4, 7), (4, 9, 14), (12, 7, 2))[v]
-    estrellas = [(0.11 + i * 0.06, campanilla(k * 2 * semi(g), 0.18, 0.5), 0.2 - 0.03 * i, (-0.6, 0.6, -0.3)[i]) for i, g in enumerate(grados)]
-    return sala(mezcla(0.5, (0, muelle, 1.0), (0, bombo(250, 80, 0.16, 0.02), 0.9), (0, toque(r, 2_000, 0.9, 0.02), 0.5), *estrellas), 0.08, 0.5)
-
-
-@variantes("wall", 3, -19)
-def muro(k, r, v):
-    f = (235, 180, 300)[v]
-    piedra = modos(f, 0.24, [(1, 1, 0.16), ((1.73, 1.52, 1.91)[v], 0.7, 0.1), (2.9, 0.45, 0.06), (4.6, 0.25, 0.035)], 0.001)
-    polvo = filtra(r.standard_normal(round(0.16 * SR)) * perc(eje(0.16), 0.001, 0.11), biquad("banda", (900, 600, 1_500)[v], 0.6))
-    capas = [(0, piedra, 1), (0, polvo, 0.5), (0, toque(r, 1_900 + 500 * v, 1, 0.01), 0.45)]
-    if v == 2:
-        capas.append((0.05, modos(410, 0.08, [(1, 1, 0.05), (2.2, 0.5, 0.03)]), 0.3))
-    return sala(mezcla(0.28, *capas), 0.06, 0.4)
-
-
-@variantes("smash", 2, -14.5)
-def golpazo(k, r, v):
-    crujido = seco(r, 0.22, 500, 4_800)
-    capas = [(0, bombo((340, 280)[v], (48, 40)[v], 0.5, 0.045), 1.0), (0, crujido, 0.42), (0, toque(r, 2_500, 0.7, 0.03), 0.55)]
-    capas.append((0.012, modos((410, 300)[v], 0.45, [(1, 1, 0.3), (2.76, 0.6, 0.18), (5.4, 0.3, 0.1)]), 0.32))
-    capas.append((0.02, desliza(0.3, [(0, (900, 1_500)[v]), (0.3, 140)], [1, 0.3, 0.1], 0.003, 0.15), 0.18))
-    capas.append((0, seco(r, 0.06, 1_800, 6_000), 0.6))
-    if v == 1:  # cristales
-        capas += [(0.03 + 0.028 * i, toque(r, r.uniform(2_000, 4_000), 4.0, 0.03), 0.6, r.uniform(-0.6, 0.6)) for i in range(6)]
-    return sala(mezcla(0.62, *capas), 0.11, 0.7)
-
-
-@efecto(-17)
-def crack(k, r):
-    capas = [(0, toque(r, 2_800, 1.0, 0.02), 1.0), (0, modos(430, 0.2, [(1, 1, 0.11), (1.58, 0.8, 0.07), (2.43, 0.5, 0.04)], 0.0006), 0.7)]
-    for i in range(7):
-        capas.append((0.012 + 0.017 * i + r.uniform(0, 0.006), toque(r, r.uniform(1_500, 4_300), 3.0, 0.012), 0.7 - 0.06 * i, r.uniform(-0.6, 0.6)))
-    # los trozos al caer
-    for i in range(9):
-        f = r.uniform(900, 2_300)
-        capas.append((0.16 + 0.036 * i + r.uniform(-0.01, 0.01), modos(f, 0.07, [(1, 1, 0.045), (1.9, 0.5, 0.025)], 0.0006), 0.3 - 0.025 * i, r.uniform(-0.8, 0.8)))
-    return sala(mezcla(0.6, *capas), 0.07, 0.4)
-
-
-@variantes("miss", 2, -21)
-def fallo(k, r, v):
-    """La esquiva: aire y silbato de émbolo."""
-    if v == 0:
-        silbo = desliza(0.24, [(0, 620), (0.2, 1_900), (0.24, 1_850)])
-        aire = soplo(r, 0.22, [(0, 700), (0.2, 3_200)], 1.2, 0.05, 0.14)
-    else:
-        silbo = desliza(0.3, [(0, 1_500), (0.08, 2_100), (0.3, 520)], vibra=0.02, ritmo=16)
-        aire = soplo(r, 0.26, [(0, 3_000), (0.26, 600)], 1.2, 0.03, 0.2)
-    return sala(mezcla(0.34, (0, silbo, 0.55), (0, aire, 0.8)), 0.07, 0.4)
-
-
-@variantes("bumper", 2, -18)
-def champiñon(k, r, v):
-    t = eje(0.36)
-    vaiven = np.exp(-t / 0.12) * np.sin(PI2 * (15, 22)[v] * t)
-    f = glis(t, (0, (110, 150)[v]), (0.09, (330, 430)[v]), (0.36, (300, 400)[v])) * (1 + 0.12 * vaiven)
-    boing = osc(f, len(t), [1, 0.55, 0.3, 0.18, 0.1]) * perc(t, 0.003, 0.34)
-    pop = desliza(0.05, [(0, 400), (0.05, 1_400)], [1, 0.2], 0.002, 0.03)
-    return sala(mezcla(0.42, (0, boing, 0.8), (0, pop, 0.45), (0, toque(r, 2_600, 1.3, 0.008), 0.35), (0.05, campanilla(k * (2, 3)[v], 0.25, 0.5), 0.22)), 0.07, 0.4)
-
-
-@efecto(-19)
-def pickup_battery(k, r):
-    notas = [(i * 0.05, marimba(k * semi(g), 0.16, 1.4), 0.6 + 0.08 * i) for i, g in enumerate((0, 7, 12, 19))]
-    carga = desliza(0.34, [(0, k * 0.5), (0.3, k * 2)], [1, 0.4, 0.2, 0.1], 0.02, 0.1, 0.03, 34)
-    chispa = seco(r, 0.05, 2_000, 6_000) * np.sin(PI2 * 120 * eje(0.05))
-    return sala(mezcla(0.55, *notas, (0, carga, 0.35), (0.2, chispa, 0.5), (0.2, campanilla(k * 2, 0.35, 0.7), 0.5)), 0.10, 0.5)
-
-
-@efecto(-17)
-def pickup_giant(k, r):
-    t = eje(0.75)
-    sube = osc(glis(t, (0, 70), (0.55, 290), (0.75, 300)), len(t), SIERRA[:16]) * (1 + 0.35 * np.sin(PI2 * np.cumsum(curva(t, (0, 7), (0.75, 19))) / SR))
-    sube = movil(sube, glis(t, (0, 350), (0.55, 1_900), (0.75, 1_500)), 2.2) * arco(t, 0.02, 0.2)
-    final = [(0.48, metal(k * semi(g) / 2, 0.36), 0.3, p) for g, p in ((0, -0.3), (7, 0.3), (12, 0))]
-    return sala(mezcla(0.95, (0, sube, 1.0), (0.025, bombo(120, 60, 0.3), 0.6), (0.48, bombo(150, 55, 0.35), 0.8), *final), 0.11, 0.7)
-
-
-@efecto(-19)
-def pickup_bomb(k, r):
-    mecha = seco(r, 0.5, 2_400, 7_000, 0.01) * (0.5 + 0.5 * np.repeat(r.uniform(0, 1, 100), 240)[: len(eje(0.5))])
-    capas = [(0, modos(190, 0.14, [(1, 1, 0.1), (2.3, 0.6, 0.06), (3.8, 0.3, 0.03)]), 0.9), (0, toque(r, 2_000, 1.0, 0.012), 0.6), (0.04, mecha, 0.35)]
-    capas += [(0.12 + 0.1 * i, pitido(k * semi(3 * i), 0.055), 0.35 + 0.08 * i) for i in range(4)]
-    return sala(mezcla(0.6, *capas), 0.06, 0.4)
-
-
-@efecto(-19)
-def pickup_coins(k, r):
-    capas = [(i * 0.042, moneda(r.uniform(1_800, 2_900), r, 0.18), 0.9 - 0.05 * i, r.uniform(-0.6, 0.6)) for i in range(9)]
-    capas += [(0, marimba(k, 0.16), 0.5), (0.05, campanilla(k * 2, 0.4, 0.7), 0.5)]
-    return sala(mezcla(0.6, *capas), 0.08, 0.5)
-
-
-@efecto(-19)
-def pickup_clones(k, r):
-    """El mismo «pop» repetido y repartido: ya sois varios."""
-    pop = mezcla(0.11, (0, desliza(0.1, [(0, k * 0.6), (0.07, k * 1.5), (0.1, k * 1.5)], [1, 0.3, 0.1], 0.004, 0.04, 0.03, 40), 1))
-    capas = [(i * 0.09, pop * (1 - 0.14 * i), 0.9, (0, -0.8, 0.8, -0.5, 0.5)[i]) for i in range(5)]
-    return sala(mezcla(0.6, *capas, (0.36, campanilla(k * 3, 0.3, 0.5), 0.3)), 0.14, 0.7)
-
-
-@efecto(-21)
-def dash_ready(k, r):
-    return sala(
-        mezcla(0.34, (0, campanilla(k * semi(7), 0.14, 0.7), 0.7, -0.2), (0.065, campanilla(k * 2, 0.26, 0.7), 1.0, 0.2), (0, toque(r, 3_000, 2.0, 0.008), 0.3)),
-        0.07,
-        0.4,
-    )
-
-
-@variantes("dash", 2, -16.5)
-def embestida(k, r, v):
-    aire = soplo(r, 0.42, [(0, (500, 900)[v]), (0.12, (3_600, 4_400)[v]), (0.42, 700)], 1.4, 0.04, 0.3)
-    silbo = desliza(0.4, [(0, (180, 260)[v]), (0.16, (980, 1_300)[v]), (0.4, (640, 800)[v])], SIERRA[:6], 0.02, 0.24, 0.015, 24)
-    return sala(mezcla(0.5, (0, aire, 1.0), (0.01, silbo, 0.22), (0, bombo(240, 70, 0.22, 0.03), 0.7), (0, toque(r, 1_500, 0.8, 0.025), 0.5)), 0.07, 0.5)
-
-
-@variantes("boom", 2, -14.5)
-def explosion(k, r, v):
-    n = round(1.0 * SR)
-    masa = filtra(r.standard_normal((n, 2)), biquad("alto", 60), biquad("bajo", (1_100, 2_000)[v])) * perc(eje(1.0), 0.003, (0.7, 0.55)[v])[:, None]
-    capas = [(0, bombo((170, 240)[v], (36, 45)[v], (0.7, 0.55)[v], 0.06), 1.1), (0, masa, 0.6), (0, toque(r, 1_900, 0.6, 0.04), 0.8), (0, seco(r, 0.08, 1_200, 5_000), 0.7)]
-    # el «pum» de dibujos: un tubo que se hincha
-    capas.append((0, desliza(0.22, [(0, 320), (0.22, 60)], [1, 0.4, 0.2], 0.004, 0.1), 0.45))
-    for i in range(12):
-        f = r.uniform(300, 1_200)
-        capas.append((0.14 + 0.05 * i + r.uniform(-0.01, 0.01), modos(f, 0.08, [(1, 1, 0.055), (1.7, 0.5, 0.035)], 0.0008), 0.28 - 0.018 * i, r.uniform(-0.8, 0.8)))
-    return sala(mezcla(1.1, *capas), 0.12, 0.9)
 
 
 @efecto(-17)
@@ -892,56 +482,12 @@ def combo_end(k, r):
 # --- rondas (cartas y jefe) y momentos de zona
 
 
-@efecto(-21)
-def card_show(k, r):
-    capas = []
-    for i, g in enumerate((0, 4, 7)):
-        capas.append((i * 0.09, soplo(r, 0.08, [(0, 1_200), (0.08, 3_800)], 1.3, 0.02, 0.05), 0.8, -0.6 + 0.6 * i))
-        capas.append((i * 0.09 + 0.05, marimba(k * semi(g), 0.18), 0.7, -0.6 + 0.6 * i))
-        capas.append((i * 0.09 + 0.05, toque(r, 2_200, 1.5, 0.01), 0.4, -0.6 + 0.6 * i))
-    return sala(mezcla(0.5, *capas), 0.08, 0.4)
-
-
-@efecto(-19)
-def card_pick(k, r):
-    return sala(
-        mezcla(0.6, (0, seco(r, 0.05, 1_000, 5_000), 0.8), (0, bombo(260, 130, 0.1), 0.7), (0.03, campanilla(k, 0.3), 0.6, -0.2), (0.09, campanilla(k * semi(7), 0.45), 0.7, 0.2), (0.09, chispas(r, k * 4, 0.2, 4), 0.12)),
-        0.12,
-        0.6,
-    )
-
-
 @efecto(-17)
 def round_start(k, r):
     capas = [(c, bombo(200, 80, 0.2), 0.8) for c in (0, 0.13, 0.3)]
     capas += [(c, toque(r, 1_800, 0.8, 0.03), 0.5) for c in (0, 0.13, 0.3)]
     capas += [(c, metal(k * semi(g) / 2, d), 0.42, p) for c, d, g, p in ((0, 0.11, 0, -0.2), (0.13, 0.13, 4, 0.2), (0.3, 0.5, 7, -0.1), (0.3, 0.5, 12, 0.1))]
     return sala(mezcla(0.95, *capas), 0.12, 0.7)
-
-
-@efecto(-15)
-def boss_in(k, r):
-    """«DUM… DUMMM»: tambores grandes, metal grave y un rugido debajo."""
-    capas = []
-    for c, d, f in ((0, 0.34, k / 4), (0.45, 0.9, k / 4 * semi(-6))):
-        capas += [(c, bombo(160, 42, 0.6, 0.06), 1.0), (c, toque(r, 800, 0.6, 0.06), 0.7)]
-        capas += [(c, metal(f, d), 0.5), (c, metal(f * 2, d), 0.3, 0.3), (c, metal(f * semi(7), d), 0.22, -0.3)]
-    t = eje(0.9)
-    gruñe = osc(glis(t, (0, 70), (0.4, 110), (0.9, 62)), len(t), SIERRA[:20]) * (1 + 0.7 * np.sin(PI2 * 26 * t))
-    gruñe = movil(np.tanh(1.5 * gruñe), glis(t, (0, 400), (0.4, 1_100), (0.9, 500)), 1.5) * arco(t, 0.06, 0.4)
-    return sala(mezcla(1.55, *capas, (0.5, gruñe, 0.45)), 0.13, 1.0)
-
-
-@variantes("boss_hit", 3, -17)
-def golpe_jefe(k, r, v):
-    capas = [(0, bombo((210, 170, 260)[v], (50, 42, 60)[v], 0.3, 0.035), 1.0), (0, toque(r, (1_300, 2_100, 900)[v], 0.8, 0.03), 0.65)]
-    capas.append((0, modos((150, 205, 118)[v], 0.3, [(1, 1, 0.2), (1.73, 0.7, 0.12), (2.9, 0.4, 0.08), (4.6, 0.3, 0.05)]), 0.6))
-    capas.append((0, seco(r, 0.05, (1_200, 2_000, 700)[v], (4_500, 6_000, 3_000)[v]), 0.7))
-    if v == 1:  # suena a corona
-        capas.append((0.02, modos(930, 0.25, [(1, 1, 0.18), (2.76, 0.5, 0.1)]), 0.4))
-    if v == 2:
-        capas.append((0.06, bombo(330, 110, 0.14, 0.03), 0.7))
-    return sala(mezcla(0.38, *capas), 0.08, 0.5)
 
 
 @efecto(-14.5)
@@ -952,512 +498,10 @@ def boss_weak(k, r):
     return sala(mezcla(0.75, *capas), 0.13, 0.7)
 
 
-@efecto(-14.5)
-def boss_down(k, r):
-    """Se viene abajo en tres tiempos: silbido, batacazo y fanfarria."""
-    capas = [(0, desliza(0.55, [(0, 1_600), (0.55, 220)], vibra=0.03, ritmo=11), 0.4)]
-    capas += [(0.55, bombo(150, 33, 0.8, 0.07), 1.2), (0.55, seco(r, 0.5, 80, 1_600), 0.6), (0.55, toque(r, 1_700, 0.6, 0.05), 0.8)]
-    for c, d, g in ((0.9, 0.1, 0), (1.02, 0.1, 4), (1.14, 0.1, 7), (1.28, 0.8, 12)):
-        capas.append((c, metal(k * semi(g), d + 0.05), 0.42))
-        capas.append((c, metal(k * semi(g) / 2, d + 0.05), 0.3, 0.2))
-    capas.append((1.28, chispas(r, k * 4, 0.6, 9), 0.13))
-    return sala(mezcla(2.3, *capas), 0.13, 1.0)
-
-
-@efecto(-18)
-def boss_escape(k, r):
-    capas = [(0, soplo(r, 0.45, [(0, 3_200), (0.45, 500)], 1.3, 0.02, 0.35), 0.9)]
-    for c, d, g in ((0.1, 0.24, -5), (0.38, 0.24, -6), (0.66, 0.7, -7)):
-        t = eje(d)
-        nota = osc(k / 2 * semi(g) * (1 + 0.02 * np.sin(PI2 * 6 * t) * (d > 0.5)), len(t), SIERRA[:14])
-        capas.append((c, movil(nota, glis(t, (0, 300), (d * 0.35, 1_300), (d, 380)), 2.0, "bajo") * arco(t, 0.015, 0.12), 0.55))
-    return sala(mezcla(1.45, *capas), 0.10, 0.7)
-
-
-@efecto(-17)
-def chest_open(k, r):
-    t = eje(0.3)
-    cruje = osc(glis(t, (0, 90), (0.3, 240)), len(t), SIERRA[:30]) * (1 + 0.9 * np.sin(PI2 * np.cumsum(curva(t, (0, 24), (0.3, 52))) / SR))
-    cruje = movil(cruje, glis(t, (0, 800), (0.3, 2_200)), 3.0) * arco(t, 0.008, 0.08)
-    brillo = [(0.3 + 0.05 * i, campanilla(k * semi(g), 0.8 - 0.05 * i, 0.8), 0.45, -0.5 + 0.25 * i) for i, g in enumerate((0, 4, 7, 12, 16))]
-    return sala(mezcla(1.35, (0, cruje, 0.55), (0, toque(r, 1_400, 1.0, 0.02), 0.7), (0.3, bombo(220, 100, 0.2), 0.8), *brillo, (0.45, chispas(r, k * 4, 0.45, 8), 0.12)), 0.14, 0.9)
-
-
-@efecto(-16)
-def stampede(k, r):
-    capas = []
-    for i in range(46):
-        cuando = 2.0 * (i / 46) + r.uniform(-0.012, 0.012)
-        cerca = 0.35 + 0.65 * math.sin(math.pi * min(1, i / 52 + 0.1))
-        capas.append((max(0, cuando), bombo(r.uniform(150, 260), 70, 0.09, 0.012), 0.65 * cerca, r.uniform(-0.8, 0.8)))
-        capas.append((max(0, cuando + 0.02), toque(r, r.uniform(700, 2_200), 1.0, 0.016), 0.45 * cerca, r.uniform(-0.8, 0.8)))
-    capas += [(c, desliza(0.3, [(0, 320), (0.08, 620), (0.3, 480)], SIERRA[:12], 0.02, 0.12, 0.04, 28), 0.2, p) for c, p in ((0.15, -0.5), (0.95, 0.5))]
-    return sala(mezcla(2.2, *capas), 0.09, 0.7)
-
-
-@efecto(-18)
-def runaway(k, r):
-    """Patitas a toda prisa que se alejan y un silbido hacia arriba."""
-    capas = [(0.055 * i, modos((900, 1_150)[i % 2], 0.05, [(1, 1, 0.03), (2.6, 0.4, 0.015)], 0.0006), 0.75 * (1 - i / 22), -0.8 + 0.1 * i) for i in range(16)]
-    capas.append((0.18, desliza(0.62, [(0, 500), (0.62, 2_200)], vibra=0.04, ritmo=13, baja=0.2), 0.3, 0.3))
-    capas += [(0, toque(r, 2_400, 1.2, 0.012), 0.6), (0, bombo(260, 120, 0.1), 0.6)]
-    return sala(mezcla(0.95, *capas), 0.08, 0.5)
-
-
 # --- voces de los animales: `voice_<familia>` al recibir y `faint_<familia>` al caer, dos de cada
 
 
-def garganta(
-    r: np.random.Generator,
-    dur: float,
-    tono: list,
-    formantes: list,
-    sube: float = 0.012,
-    baja: float = 0.06,
-    aire: float = 0.08,
-    ronca: tuple = (0.0, 40.0),
-    vibra: tuple = (0.0, 6.0),
-    rasga: float = 0.0,
-) -> np.ndarray:
-    """Voz de dibujos con las vocales en movimiento: (puntos de Hz, q, ganancia) por resonancia."""
-    t = eje(dur)
-    n = len(t)
-    temblor = filtra(r.standard_normal(n), biquad("bajo", 30)) * 20
-    f = glis(t, *tono) * (1 + 0.007 * temblor) * (1 + vibra[0] * np.sin(PI2 * vibra[1] * t) * np.clip(t / (dur * 0.3), 0, 1))
-    y = osc(f, n, SIERRA)
-    y = (y + aire * 6 * r.standard_normal(n)) * (1 + ronca[0] * np.sin(PI2 * ronca[1] * t))
-    if rasga:
-        y = np.tanh(rasga * y)
-    y = y * arco(t, sube, baja)
-    return sum(g * movil(y, glis(t, *puntos), q) for puntos, q, g in formantes)
-
-
-def burbuja(f0: float, f1: float, dur: float) -> np.ndarray:
-    t = eje(dur)
-    return osc(glis(t, (0, f0), (dur, f1)), len(t), [1, 0.14]) * perc(t, 0.006, dur * 0.95)
-
-
-def pio(f0: float, f1: float, dur: float, fin: float | None = None) -> np.ndarray:
-    puntos = [(0, f0), (dur * 0.7, f1), (dur, fin or f1 * 0.92)]
-    return desliza(dur, puntos, [1, 0.18, 0.04], 0.006, dur * 0.4)
-
-
-@variantes("voice_pio", 2, -20)
-def quejido_pio(k, r, v):
-    if v == 0:
-        return sala(mezcla(0.2, (0, pio(2_100, 3_300, 0.07), 1), (0.09, pio(2_400, 3_700, 0.07), 0.9)), 0.06, 0.3)
-    return sala(mezcla(0.22, (0, desliza(0.17, [(0, 2_300), (0.05, 3_500), (0.17, 1_900)], [1, 0.25, 0.06], 0.005, 0.07, 0.05, 30), 1)), 0.06, 0.3)
-
-
-@variantes("faint_pio", 2, -18.5)
-def caida_pio(k, r, v):
-    if v == 0:  # «pío, pío, piiiiiuuu»
-        capas = [(0, pio(2_300, 3_500, 0.08), 0.9), (0.12, pio(2_100, 3_200, 0.08), 0.85)]
-        capas.append((0.26, desliza(0.5, [(0, 3_000), (0.5, 780)], [1, 0.2, 0.05], 0.01, 0.14, 0.06, 14), 0.9))
-        capas.append((0.77, bombo(320, 150, 0.1), 0.45))
-    else:  # tres pío cada vez más flojitos y un «pi» diminuto
-        capas = [(0.17 * i, desliza(0.14, [(0, 3_200 - 600 * i), (0.14, 2_000 - 450 * i)], [1, 0.3, 0.1], 0.005, 0.07, 0.07, 26), 1 - 0.18 * i, -0.3 + 0.3 * i) for i in range(3)]
-        capas.append((0.66, pio(2_800, 3_900, 0.05), 0.4))
-    return sala(mezcla(0.9, *capas), 0.10, 0.6)
-
-
-def cuac(r: np.random.Generator, dur: float, alto: float) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        [(0, alto), (dur, alto * 0.72)],
-        [([(0, 650), (dur * 0.3, 1_250), (dur, 750)], 6, 1.0), ([(0, 1_700), (dur * 0.4, 2_600), (dur, 1_900)], 9, 0.8)],
-        0.008,
-        dur * 0.35,
-        0.04,
-        (0.35, 74),
-    )
-
-
-@variantes("voice_graznido", 2, -19)
-def quejido_graznido(k, r, v):
-    if v == 0:
-        return sala(mezcla(0.24, (0, cuac(r, 0.2, 390), 1)), 0.06, 0.3)
-    return sala(mezcla(0.26, (0, cuac(r, 0.09, 330), 0.9), (0.11, cuac(r, 0.13, 460), 1)), 0.06, 0.3)
-
-
-@variantes("faint_graznido", 2, -17.5)
-def caida_graznido(k, r, v):
-    if v == 0:  # «cua, cua, cua, cuaaaac»
-        capas = [(0.13 * i, cuac(r, 0.11, 430 - 45 * i), 0.9, (-0.2, 0.2, -0.1)[i]) for i in range(3)]
-        capas.append((0.4, cuac(r, 0.5, 300), 1.0))
-    else:  # graznido estrangulado y plumas
-        capas = [(0, garganta(r, 0.62, [(0, 300), (0.12, 560), (0.62, 170)], [([(0, 900), (0.62, 600)], 5, 1.0), ([(0, 2_500), (0.62, 1_500)], 8, 0.7)], 0.008, 0.2, 0.08, (0.6, 34), (0.08, 9)), 1)]
-        capas.append((0.55, soplo(r, 0.3, [(0, 2_600), (0.3, 900)], 0.9, 0.02, 0.24), 0.5))
-    return sala(mezcla(0.95, *capas), 0.09, 0.5)
-
-
-def chilli(r: np.random.Generator, dur: float, puntos: list, fm: float = 34.0) -> np.ndarray:
-    """El pitido de un muñeco de goma."""
-    y = desliza(dur, puntos, [1, 0.55, 0.3, 0.12], 0.008, dur * 0.35, 0.035, fm)
-    return y + 0.06 * filtra(r.standard_normal(len(y)), biquad("banda", 2_600, 1.5)) * arco(eje(dur), 0.008, dur * 0.4)
-
-
-@variantes("voice_chillido", 2, -20)
-def quejido_chillido(k, r, v):
-    if v == 0:
-        return sala(mezcla(0.18, (0, chilli(r, 0.14, [(0, 900), (0.08, 1_900), (0.14, 1_650)]), 1)), 0.05, 0.3)
-    return sala(mezcla(0.2, (0, chilli(r, 0.06, [(0, 1_800), (0.06, 1_300)]), 0.9), (0.075, chilli(r, 0.1, [(0, 1_200), (0.1, 2_300)]), 1)), 0.05, 0.3)
-
-
-@variantes("faint_chillido", 2, -18.5)
-def caida_chillido(k, r, v):
-    if v == 0:  # el muñeco que se desinfla
-        t = eje(0.7)
-        aleteo = 0.65 + 0.35 * np.sin(PI2 * np.cumsum(curva(t, (0, 22), (0.7, 7))) / SR)
-        y = chilli(r, 0.7, [(0, 1_100), (0.08, 2_100), (0.7, 420)], 18) * aleteo
-        capas = [(0, y, 1), (0.69, toque(r, 600, 1.5, 0.03), 0.4)]
-    else:  # «iik, iik… iiiiu»
-        capas = [(0, chilli(r, 0.09, [(0, 1_400), (0.09, 2_200)]), 0.9), (0.12, chilli(r, 0.09, [(0, 1_600), (0.09, 2_400)]), 0.9)]
-        capas.append((0.27, chilli(r, 0.5, [(0, 2_300), (0.14, 1_300), (0.22, 1_600), (0.5, 600)], 11), 1))
-    return sala(mezcla(0.82, *capas), 0.09, 0.5)
-
-
-def miau(r: np.random.Generator, dur: float, alto: float, ronca: float = 0.0) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        [(0, alto * 0.8), (dur * 0.3, alto * 1.18), (dur, alto * 0.78)],
-        [([(0, 350), (dur * 0.35, 1_000), (dur, 450)], 6, 1.0), ([(0, 2_500), (dur * 0.4, 1_700), (dur, 850)], 9, 0.75), ([(0, 3_200), (dur, 2_600)], 9, 0.2)],
-        0.02,
-        dur * 0.35,
-        0.05,
-        (ronca, 28),
-        (0.02, 7),
-    )
-
-
-@variantes("voice_maullido", 2, -19)
-def quejido_maullido(k, r, v):
-    if v == 0:  # «¡miau!»
-        return sala(mezcla(0.34, (0, miau(r, 0.3, 620), 1)), 0.07, 0.4)
-    y = garganta(r, 0.24, [(0, 420), (0.24, 820)], [([(0, 500), (0.24, 800)], 5, 1.0), ([(0, 1_500), (0.24, 2_200)], 9, 0.6)], 0.012, 0.07, 0.05, (0.8, 27))
-    return sala(mezcla(0.28, (0, y, 1)), 0.07, 0.4)
-
-
-@variantes("faint_maullido", 2, -17.5)
-def caida_maullido(k, r, v):
-    if v == 0:  # «miaaaaauuuu»
-        y = garganta(r, 0.95, [(0, 520), (0.14, 760), (0.95, 250)], [([(0, 400), (0.2, 1_050), (0.95, 380)], 6, 1.0), ([(0, 2_500), (0.3, 1_600), (0.95, 700)], 9, 0.7)], 0.02, 0.35, 0.05, (0.0, 1), (0.06, 8))
-        capas = [(0, y, 1)]
-    else:  # bufido y maullido ofendido
-        capas = [(0, seco(r, 0.22, 2_000, 6_500, 0.008), 0.9), (0.16, miau(r, 0.26, 700, 0.5), 0.9), (0.48, miau(r, 0.34, 470), 1.0)]
-    return sala(mezcla(1.0, *capas), 0.10, 0.6)
-
-
-def guau(r: np.random.Generator, dur: float, alto: float) -> np.ndarray:
-    y = garganta(
-        r,
-        dur,
-        [(0, alto * 0.62), (dur * 0.22, alto), (dur, alto * 0.55)],
-        [([(0, 450), (dur * 0.3, 1_000), (dur, 480)], 5, 1.0), ([(0, 1_100), (dur * 0.3, 1_600), (dur, 850)], 7, 0.75), ([(0, 2_600), (dur, 2_300)], 8, 0.25)],
-        0.005,
-        dur * 0.45,
-        0.16,
-        (0.35, 96),
-        rasga=1.4,
-    )
-    return mezcla(dur, (0, y, 1), (0, toque(r, 1_300, 0.9, 0.012), 0.12))
-
-
-@variantes("voice_ladrido", 2, -19)
-def quejido_ladrido(k, r, v):
-    if v == 0:
-        return sala(mezcla(0.2, (0, guau(r, 0.16, 400), 1)), 0.06, 0.3)
-    return sala(mezcla(0.27, (0, guau(r, 0.09, 520), 0.85), (0.12, guau(r, 0.12, 470), 1)), 0.06, 0.3)
-
-
-@variantes("faint_ladrido", 2, -17.5)
-def caida_ladrido(k, r, v):
-    if v == 0:  # «cai, cai, cai»
-        capas = []
-        for i, alto in enumerate((820, 700, 580)):
-            y = garganta(r, 0.17, [(0, alto), (0.05, alto * 1.35), (0.17, alto * 0.8)], [([(0, 900), (0.17, 420)], 5, 1.0), ([(0, 1_400), (0.17, 2_500)], 8, 0.7)], 0.008, 0.07, 0.05)
-            capas.append((0.21 * i, y, 1 - 0.15 * i, (-0.2, 0.2, 0)[i]))
-    else:  # aullido que se apaga
-        y = garganta(r, 0.95, [(0, 360), (0.22, 640), (0.5, 600), (0.95, 260)], [([(0, 500), (0.3, 750), (0.95, 350)], 6, 1.0), ([(0, 1_100), (0.95, 750)], 8, 0.5)], 0.025, 0.35, 0.06, (0.0, 1), (0.035, 6))
-        capas = [(0, guau(r, 0.11, 430), 1.5), (0.11, y, 0.9)]
-    return sala(mezcla(1.08, *capas), 0.11, 0.7)
-
-
-def muu(r: np.random.Generator, dur: float, alto: float, baja: float = 0.12) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        [(0, alto * 0.78), (dur * 0.3, alto * 1.12), (dur, alto * 0.72)],
-        [([(0, 260), (dur * 0.45, 620), (dur, 330)], 5, 1.0), ([(0, 650), (dur * 0.45, 1_050), (dur, 700)], 6, 0.75), ([(0, 2_200), (dur, 2_000)], 7, 0.22)],
-        0.028,
-        baja,
-        0.04,
-        (0.18, 24),
-        (0.02, 5),
-    )
-
-
-@variantes("voice_mugido", 2, -19)
-def quejido_mugido(k, r, v):
-    if v == 0:  # «¡muh!»
-        return sala(mezcla(0.4, (0, muu(r, 0.34, 150), 1), (0, toque(r, 900, 0.9, 0.02), 0.08)), 0.07, 0.4)
-    return sala(mezcla(0.42, (0, muu(r, 0.11, 185, 0.04), 0.85), (0.13, muu(r, 0.24, 215, 0.09), 1)), 0.07, 0.4)
-
-
-@variantes("faint_mugido", 2, -17)
-def caida_mugido(k, r, v):
-    if v == 0:  # «muuuuuuu» y batacazo
-        y = garganta(r, 1.15, [(0, 130), (0.2, 200), (1.15, 72)], [([(0, 280), (0.4, 650), (1.15, 280)], 5, 1.0), ([(0, 700), (0.4, 1_100), (1.15, 600)], 6, 0.75), ([(0, 2_300), (1.15, 1_700)], 7, 0.2)], 0.03, 0.3, 0.05, (0.2, 22), (0.07, 6.5))
-        capas = [(0, y, 1), (1.08, bombo(150, 50, 0.35), 0.65), (1.08, toque(r, 800, 0.7, 0.05), 0.35)]
-    else:  # «mu, mu, muuu»
-        capas = [(0, muu(r, 0.16, 210, 0.06), 0.9), (0.2, muu(r, 0.16, 180, 0.06), 0.9), (0.42, muu(r, 0.6, 140, 0.3), 1)]
-    return sala(mezcla(1.25, *capas), 0.09, 0.6)
-
-
-def cerdo(r: np.random.Generator, dur: float, alto: float, fin: float = 1.25) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        [(0, alto), (dur * 0.45, alto * 0.82), (dur, alto * fin)],
-        [([(0, 620), (dur * 0.5, 850), (dur, 420)], 4, 1.0), ([(0, 1_300), (dur * 0.55, 1_500), (dur, 2_700)], 8, 0.8)],
-        0.006,
-        dur * 0.25,
-        0.22,
-        (0.85, 47),
-        rasga=1.2,
-    )
-
-
-@variantes("voice_oink", 2, -19)
-def quejido_oink(k, r, v):
-    if v == 0:  # «¡oink!»
-        return sala(mezcla(0.24, (0, cerdo(r, 0.2, 185, 1.6), 1)), 0.05, 0.3)
-    return sala(mezcla(0.27, (0, cerdo(r, 0.09, 150, 0.9), 0.9), (0.12, cerdo(r, 0.12, 230, 1.45), 1)), 0.05, 0.3)
-
-
-@variantes("faint_oink", 2, -17.5)
-def caida_oink(k, r, v):
-    if v == 0:  # chillido de cochinillo y gruñido
-        y = garganta(r, 0.55, [(0, 420), (0.14, 1_250), (0.55, 520)], [([(0, 800), (0.55, 600)], 4, 1.0), ([(0, 2_300), (0.2, 2_900), (0.55, 2_000)], 8, 0.8)], 0.012, 0.16, 0.12, (0.35, 38), (0.04, 12))
-        capas = [(0, y, 1), (0.62, cerdo(r, 0.22, 120, 0.8), 0.85)]
-    else:  # «oink, oink, oiiiink»
-        capas = [(0, cerdo(r, 0.13, 250), 0.9), (0.17, cerdo(r, 0.13, 210), 0.9), (0.35, cerdo(r, 0.46, 170, 0.6), 1)]
-    return sala(mezcla(0.95, *capas), 0.08, 0.5)
-
-
-def bee(r: np.random.Generator, dur: float, tono: list, vibra: float, ritmo: float, temblor: float = 0.55) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        tono,
-        [([(0, 700), (dur, 620)], 5, 1.0), ([(0, 1_900), (dur, 1_600)], 9, 0.75), ([(0, 2_900), (dur, 2_600)], 9, 0.25)],
-        0.012,
-        dur * 0.3,
-        0.07,
-        (temblor, ritmo),
-        (vibra, ritmo),
-    )
-
-
-@variantes("voice_relincho", 2, -19)
-def quejido_relincho(k, r, v):
-    if v == 0:  # «¡beee!»
-        return sala(mezcla(0.38, (0, bee(r, 0.34, [(0, 420), (0.34, 370)], 0.035, 11, 0.7), 1)), 0.07, 0.4)
-    return sala(mezcla(0.34, (0, bee(r, 0.3, [(0, 620), (0.06, 1_000), (0.3, 640)], 0.1, 15, 0.25), 1)), 0.07, 0.4)
-
-
-@variantes("faint_relincho", 2, -17.5)
-def caida_relincho(k, r, v):
-    if v == 0:  # relincho largo y resoplido
-        y = bee(r, 0.8, [(0, 700), (0.1, 1_150), (0.8, 260)], 0.12, 12, 0.3)
-        t = eje(0.3)
-        resopla = filtra(r.standard_normal(len(t)), biquad("banda", 700, 0.9)) * (0.5 + 0.5 * np.sign(np.sin(PI2 * 27 * t))) * arco(t, 0.02, 0.2)
-        capas = [(0, y, 1), (0.78, resopla, 0.55)]
-    else:  # «beeeeeee» cayendo, con gallo al final
-        capas = [(0, bee(r, 0.82, [(0, 480), (0.82, 230)], 0.05, 8.5, 0.8), 1), (0.84, bee(r, 0.12, [(0, 700), (0.12, 900)], 0.05, 14), 0.45)]
-    return sala(mezcla(1.12, *capas), 0.09, 0.6)
-
-
-def ruge(r: np.random.Generator, dur: float, tono: list, abre: float, ritmo: float = 29.0) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        tono,
-        [([(0, 350), (dur * 0.45, abre), (dur, 420)], 2.5, 1.0), ([(0, 1_000), (dur * 0.45, abre * 1.9), (dur, 1_100)], 5, 0.55)],
-        0.025,
-        dur * 0.4,
-        0.2,
-        (0.7, ritmo),
-        rasga=1.8,
-    )
-
-
-@variantes("voice_rugido", 2, -18.5)
-def quejido_rugido(k, r, v):
-    if v == 0:  # «¡grr!»
-        return sala(mezcla(0.34, (0, ruge(r, 0.3, [(0, 125), (0.3, 95)], 700, 34), 1), (0, toque(r, 900, 0.8, 0.03), 0.1)), 0.07, 0.4)
-    return sala(mezcla(0.42, (0, ruge(r, 0.38, [(0, 110), (0.14, 220), (0.38, 150)], 1_000, 24), 1)), 0.07, 0.4)
-
-
-@variantes("faint_rugido", 2, -17)
-def caida_rugido(k, r, v):
-    if v == 0:  # mucho rugido… que acaba en un gatito
-        capas = [(0, ruge(r, 0.6, [(0, 130), (0.18, 230), (0.6, 80)], 1_100), 1), (0.66, miau(r, 0.3, 950), 0.45)]
-    else:  # rugido que se desinfla y cae
-        capas = [(0, ruge(r, 0.75, [(0, 200), (0.75, 55)], 900, 21), 1), (0.6, soplo(r, 0.42, [(0, 1_700), (0.42, 380)], 2.0, 0.04, 0.3), 0.5), (0.95, bombo(140, 48, 0.3), 0.6)]
-    return sala(mezcla(1.2, *capas), 0.10, 0.6)
-
-
-def croa(r: np.random.Generator, dur: float, f0: float, f1: float, ritmo: float = 43.0) -> np.ndarray:
-    """Tren de pulsos por dos resonancias: la garganta de la rana."""
-    t = eje(dur)
-    pulsos = np.maximum(0, np.sin(PI2 * ritmo * t)) ** 3
-    y = osc(glis(t, (0, f0), (dur, f1)), len(t), SIERRA[:30]) * pulsos * arco(t, 0.006, dur * 0.25)
-    return movil(y, glis(t, (0, f0 * 3.4), (dur, f1 * 3.4)), 4.0) + 0.6 * movil(y, glis(t, (0, f0 * 8), (dur, f1 * 9)), 6.0)
-
-
-@variantes("voice_croar", 2, -19)
-def quejido_croar(k, r, v):
-    if v == 0:  # «rib-bit»
-        return sala(mezcla(0.3, (0, croa(r, 0.1, 190, 170), 1), (0.13, croa(r, 0.12, 220, 360, 55), 1)), 0.06, 0.3)
-    return sala(mezcla(0.3, (0, croa(r, 0.26, 260, 150, 31), 1)), 0.06, 0.3)
-
-
-@variantes("faint_croar", 2, -17.5)
-def caida_croar(k, r, v):
-    if v == 0:  # tres «croac» cada vez más lentos y un «glup»
-        capas = [(0, croa(r, 0.16, 250, 200, 40), 1), (0.22, croa(r, 0.2, 200, 160, 30), 0.95), (0.49, croa(r, 0.3, 160, 90, 19), 0.95), (0.85, burbuja(180, 620, 0.12), 0.7)]
-    else:  # «croooac» largo y «chof»
-        capas = [(0, croa(r, 0.62, 170, 330, 26), 0.9), (0.58, croa(r, 0.26, 330, 100, 38), 1), (0.86, seco(r, 0.14, 250, 2_200, 0.003), 0.6)]
-    return sala(mezcla(1.05, *capas), 0.08, 0.5)
-
-
-def barrito(r: np.random.Generator, dur: float, tono: list) -> np.ndarray:
-    return garganta(
-        r,
-        dur,
-        tono,
-        [([(0, 800), (dur * 0.3, 1_300), (dur, 900)], 3, 1.0), ([(0, 2_000), (dur * 0.3, 2_900), (dur, 2_300)], 6, 0.6)],
-        0.014,
-        dur * 0.3,
-        0.1,
-        (0.45, 36),
-        (0.03, 11),
-        2.2,
-    )
-
-
-@variantes("voice_trompeta", 2, -19)
-def quejido_trompeta(k, r, v):
-    if v == 0:  # «¡praaa!»
-        return sala(mezcla(0.42, (0, barrito(r, 0.36, [(0, 300), (0.09, 640), (0.36, 540)]), 1)), 0.08, 0.5)
-    return sala(mezcla(0.42, (0, barrito(r, 0.1, [(0, 420), (0.1, 520)]), 0.85), (0.12, barrito(r, 0.26, [(0, 380), (0.26, 800)]), 1)), 0.08, 0.5)
-
-
-def wah(f: float, dur: float, vibra: float = 0.0) -> np.ndarray:
-    """Trombón con sordina: «uaaa»."""
-    t = eje(dur)
-    y = osc(f * (1 + vibra * np.sin(PI2 * 6 * t) * np.clip(t / 0.15, 0, 1)), len(t), SIERRA[:18])
-    return movil(y, glis(t, (0, 320), (dur * 0.3, 1_400), (dur, 420)), 2.4, "bajo") * arco(t, 0.014, min(0.1, dur * 0.3))
-
-
-@variantes("faint_trompeta", 2, -17)
-def caida_trompeta(k, r, v):
-    if v == 0:  # «wah, wah, waaaah», el trombón triste
-        capas = [(0, wah(233, 0.26), 1), (0.29, wah(220, 0.26), 1), (0.58, wah(208, 0.7, 0.035), 1)]
-    else:  # barrito que se viene abajo
-        capas = [(0, barrito(r, 0.95, [(0, 420), (0.16, 880), (0.95, 170)]), 1), (0.9, bombo(130, 45, 0.35), 0.65)]
-    return sala(mezcla(1.35, *capas), 0.11, 0.7)
-
-
 CUADRADA = [1, 0, 0.33, 0, 0.2, 0, 0.14, 0, 0.11]
-
-
-def bip(f: float, dur: float) -> np.ndarray:
-    t = eje(dur)
-    return osc(f, len(t), CUADRADA) * arco(t, 0.003, 0.012)
-
-
-def tosco(x: np.ndarray, paso: int) -> np.ndarray:
-    """Baja la resolución: suena a aparato."""
-    return np.repeat(x[::paso], paso)[: len(x)]
-
-
-@variantes("voice_robot", 2, -20)
-def quejido_robot(k, r, v):
-    if v == 0:  # «bi-bop»
-        capas = [(0, bip(k * 2, 0.06), 1), (0.07, bip(k, 0.06), 1), (0.14, bip(k * semi(7), 0.08), 1)]
-    else:  # «bzzt-bip»
-        t = eje(0.11)
-        zumbido = tosco(osc(95, len(t), SIERRA[:30]) * (0.6 + 0.4 * np.sign(np.sin(PI2 * 47 * t))), 6) * arco(t, 0.004, 0.02)
-        capas = [(0, zumbido, 1), (0.13, bip(k * semi(16), 0.07), 0.8)]
-    return sala(mezcla(0.26, *capas), 0.05, 0.3)
-
-
-@variantes("faint_robot", 2, -18.5)
-def caida_robot(k, r, v):
-    if v == 0:  # se apaga a escalones y suelta un «clonc»
-        t = eje(0.8)
-        f = 900 * 2 ** (np.round(np.log2(glis(t, (0, 900), (0.8, 55)) / 900) * 6) / 6)
-        y = tosco(osc(f, len(t), CUADRADA), 4) * arco(t, 0.006, 0.12)
-        capas = [(0, y, 0.8), (0.82, modos(240, 0.25, [(1, 1, 0.17), (2.76, 0.6, 0.1), (5.4, 0.3, 0.05)]), 0.8)]
-    else:  # pitidos de error, chisporroteo y silencio
-        capas = [(0.13 * i, bip(k * semi((12, 6, 0)[i]), 0.1), 0.9) for i in range(3)]
-        chis = seco(r, 0.35, 1_200, 6_000, 0.005) * np.repeat((r.uniform(0, 1, 90) > 0.55).astype(float), 200)[: len(eje(0.35))]
-        capas += [(0.4, chis, 0.5), (0.42, desliza(0.45, [(0, 700), (0.45, 70)], CUADRADA, 0.005, 0.15), 0.5)]
-    return sala(mezcla(1.08, *capas), 0.07, 0.5)
-
-
-@variantes("voice_burbuja", 2, -19)
-def quejido_burbuja(k, r, v):
-    if v == 0:  # «blub-blub»
-        return sala(mezcla(0.24, (0, burbuja(280, 720, 0.09), 1), (0.1, burbuja(380, 980, 0.11), 0.9)), 0.07, 0.3)
-    return sala(mezcla(0.26, (0, burbuja(170, 560, 0.18), 1), (0.15, burbuja(900, 1_800, 0.05), 0.4)), 0.07, 0.3)
-
-
-@variantes("faint_burbuja", 2, -17.5)
-def caida_burbuja(k, r, v):
-    if v == 0:  # se hunde a borbotones
-        capas, cuando = [], 0.0
-        for i in range(10):
-            base = 620 * semi(-2.2 * i)
-            capas.append((cuando, burbuja(base, base * 2.6, 0.08 + 0.008 * i), 0.9 - 0.035 * i, 0.5 * math.sin(i * 2.1)))
-            cuando += 0.05 + 0.007 * i
-        capas.append((cuando + 0.03, seco(r, 0.12, 300, 2_600, 0.003), 0.5))
-    else:  # gárgara y «pop»
-        t = eje(0.7)
-        f = glis(t, (0, 520), (0.7, 160)) * (1 + 0.3 * np.sin(PI2 * np.cumsum(curva(t, (0, 21), (0.7, 11))) / SR))
-        capas = [(0, osc(f, len(t), [1, 0.3, 0.1]) * arco(t, 0.008, 0.15), 0.85), (0.74, burbuja(300, 1_600, 0.07), 1.0), (0.74, toque(r, 2_400, 1.5, 0.01), 0.4)]
-    return sala(mezcla(1.05, *capas), 0.10, 0.5)
-
-
-def fantasma(r: np.random.Generator, dur: float, puntos: list, vibra: float = 0.04, sube: float = 0.04) -> np.ndarray:
-    t = eje(dur)
-    f = glis(t, *puntos) * (1 + vibra * np.sin(PI2 * 6.2 * t))
-    y = osc(f, len(t), [1, 0.08, 0.12]) + 0.6 * osc(f * 1.012, len(t), [1, 0.05]) + 0.15 * osc(f * 2.01, len(t), [1])
-    y += 0.5 * movil(r.standard_normal(len(t)), f * 2.0, 12.0)
-    return y * arco(t, sube, dur * 0.4)
-
-
-@variantes("voice_espectro", 2, -20)
-def quejido_espectro(k, r, v):
-    if v == 0:  # «¿uuh?»
-        return sala(mezcla(0.34, (0, fantasma(r, 0.34, [(0, 430), (0.34, 780)]), 1)), 0.22, 0.9)
-    return sala(mezcla(0.34, (0, fantasma(r, 0.14, [(0, 660), (0.14, 560)], 0.02, 0.02), 1), (0.17, fantasma(r, 0.17, [(0, 520), (0.17, 420)], 0.02, 0.02), 0.95)), 0.22, 0.9)
-
-
-@variantes("faint_espectro", 2, -18)
-def caida_espectro(k, r, v):
-    if v == 0:  # «uuuuuuu» que sube al cielo
-        y = fantasma(r, 0.95, [(0, 380), (0.3, 620), (0.95, 1_100)], 0.06)
-        capas = [(0, y, 1), (0.5, chispas(r, k * 2, 0.4, 5), 0.06)]
-    else:  # se deshace en espiral
-        t = eje(0.95)
-        y = fantasma(r, 0.95, [(0, 900), (0.95, 210)], 0.11) * (0.6 + 0.4 * np.sin(PI2 * np.cumsum(curva(t, (0, 5), (0.95, 17))) / SR))
-        capas = [(0, y, 1)]
-    return sala(mezcla(1.0, *capas), 0.28, 1.3)
 
 
 # --- Toy Car Loop
@@ -1496,15 +540,6 @@ def motor(t: np.ndarray, vueltas: np.ndarray, r: np.random.Generator) -> np.ndar
 
 
 @efecto(-18)
-def turbo(k, r):
-    t = eje(1.0)
-    vueltas = glis(t, (0, 85), (0.12, 130), (0.18, 110), (0.65, 290), (1.0, 300))
-    coche = movil(motor(t, vueltas, r), glis(t, (0, 600), (0.7, 2_400), (1.0, 1_800)), 0.8, "bajo") * arco(t, 0.02, 0.35)
-    silbido = osc(glis(t, (0, k), (0.7, k * 2.5), (1, k * 2.5)), len(t), [1, 0.1]) * arco(t, 0.5, 0.4)
-    return sala(mezcla(1.05, (0, coche, 0.6), (0.05, silbido, 0.10), (0.05, soplo(r, 0.9, [(0, 500), (0.6, 2_800), (0.9, 1_200)], 1.2, 0.4, 0.4), 0.7)), 0.07, 0.6)
-
-
-@efecto(-18)
 def burn(k, r):
     t = eje(0.62)
     chirria = 0
@@ -1516,26 +551,6 @@ def burn(k, r):
     return sala(mezcla(1.1, (0, chirria, 0.4), (0, toque(r, 800, 0.8, 0.05), 0.5), (0.36, vapor, 0.16), (0.42, bombo(260, 110, 0.2, 0.06), 0.5)), 0.08, 0.6)
 
 
-@efecto(-17)
-def buy(k, r):
-    return sala(
-        mezcla(
-            1.05,
-            (0, toque(r, 1_100, 1.2, 0.03), 0.7),
-            (0, bombo(220, 120, 0.12, 0.02), 0.6),
-            (0.07, campanilla(k * 4, 0.7, 0.5), 0.42, 0.2),
-            (0.07, campanilla(k * 2 * semi(4), 0.6, 0.6), 0.5, -0.2),
-            (0.07, campanilla(k * 2, 0.7), 0.7),
-            (0.12, moneda(2_000, r, 0.2), 0.35, -0.5),
-            (0.18, moneda(2_500, r, 0.2), 0.3, 0.5),
-            (0.25, moneda(2_250, r, 0.2), 0.22, 0.1),
-            (0.07, marimba(k, 0.4), 0.7),
-        ),
-        0.13,
-        0.7,
-    )
-
-
 @efecto(-18)
 def horn(k, r):
     def pita(dur):
@@ -1545,58 +560,6 @@ def horn(k, r):
         return filtra(np.tanh(0.8 * y), biquad("campana", 1_250, 1.2, 8), biquad("bajo", 3_200), biquad("alto", 280)) * arco(t, 0.008, 0.04)
 
     return sala(mezcla(0.42, (0, pita(0.1), 1), (0.15, pita(0.19), 1)), 0.05, 0.4)
-
-
-@efecto(-20)
-def place(k, r):
-    return sala(
-        mezcla(
-            0.34,
-            (0, bombo(320, 130, 0.14, 0.02), 1),
-            (0, toque(r, 1_500, 1.5, 0.018), 0.7),
-            (0.045, toque(r, 2_600, 2, 0.012), 0.4),
-            (0.04, marimba(k * 1.5, 0.28), 0.6),
-        ),
-        0.07,
-        0.4,
-    )
-
-
-@efecto(-21)
-def swap(k, r):
-    return sala(
-        mezcla(
-            0.42,
-            (0, soplo(r, 0.2, [(0, 600), (0.2, 2_200)], 1.6, 0.06, 0.1), 0.8, -0.6),
-            (0.09, soplo(r, 0.2, [(0, 2_200), (0.2, 600)], 1.6, 0.06, 0.1), 0.8, 0.6),
-            (0.02, marimba(k, 0.2), 0.7, -0.5),
-            (0.11, marimba(k * 1.5, 0.28), 0.8, 0.5),
-            (0.11, toque(r, 1_900, 1.6, 0.012), 0.3),
-        ),
-        0.07,
-        0.4,
-    )
-
-
-@efecto(-17)
-def boost(k, r):
-    notas = [(0.02 + i * 0.045, campanilla(k * semi(g), 0.3, 0.8), 0.5 + 0.05 * i, -0.4 + 0.2 * i) for i, g in enumerate((0, 4, 7, 12, 16))]
-    t = eje(0.6)
-    empuje = osc(glis(t, (0, 130), (0.3, 520), (0.6, 400)), len(t), SIERRA[:10]) * arco(t, 0.02, 0.4)
-    return sala(
-        mezcla(0.8, *notas, (0, filtra(empuje, biquad("bajo", 1_600)), 0.28), (0, soplo(r, 0.65, [(0, 600), (0.2, 3_200), (0.65, 900)], 1.1, 0.08, 0.5), 0.9)),
-        0.09,
-        0.6,
-    )
-
-
-@efecto(-18)
-def oil(k, r):
-    t = eje(0.75)
-    baile = 1 + 0.16 * np.sin(PI2 * np.cumsum(curva(t, (0, 8), (0.75, 5))) / SR) * np.clip(t / 0.08, 0, 1)
-    resbala = osc(glis(t, (0, k * 1.6), (0.75, k * 0.6)) * baile, len(t), [1, 0.18, 0.08]) * arco(t, 0.015, 0.35)
-    pringue = movil(r.standard_normal(len(t)), 700 * baile**3 * glis(t, (0, 1.3), (0.75, 0.6)), 4) * arco(t, 0.02, 0.4)
-    return sala(mezcla(0.8, (0, resbala, 0.8), (0, pringue, 0.35), (0, bombo(300, 140, 0.08, 0.02), 0.5)), 0.07, 0.5)
 
 
 def pitido(f: float, dur: float) -> np.ndarray:
@@ -1619,18 +582,6 @@ def go(k, r):
     )
 
 
-@efecto(-15)
-def finish(k, r):
-    capas = []
-    for cuando, dur, grados in ((0, 0.13, (0, 4, 7)), (0.2, 0.08, (0, 4, 7)), (0.3, 0.08, (0, 4, 7)), (0.4, 0.17, (5, 9, 12)), (0.6, 0.95, (4, 7, 12, 16))):
-        capas += [(cuando, metal(k * semi(g), dur + 0.05), 0.42, 0.25 * i - 0.35) for i, g in enumerate(grados)]
-    for i in range(12):
-        capas.append((i * 0.05, filtra(r.standard_normal(round(0.09 * SR)) * perc(eje(0.09), 0.001, 0.08), biquad("banda", 1_800, 0.6)), 0.10 + 0.012 * i))
-    platillo = filtra(r.standard_normal((round(1.1 * SR), 2)), biquad("alto", 4_500), biquad("bajo", 9_000)) * perc(eje(1.1), 0.004, 0.9)[:, None]
-    capas += [(0.6, bombo(180, 65, 0.4), 0.9), (0.6, platillo, 0.10), (0.66, chispas(r, k * 4, 0.6, 9), 0.12)]
-    return sala(mezcla(1.75, *capas), 0.13, 1.0)
-
-
 @efecto(-18)
 def ride(k, r):
     t = eje(0.42)
@@ -1651,14 +602,248 @@ def ride(k, r):
     )
 
 
+# ------------------------------------------------------------------ grabaciones CC0
+# Los efectos se montan con grabaciones de dominio público (docs/SONIDO.md §3). Los originales no
+# entran en el repositorio: se leen de CC0 y sólo sale el atlas, con audio/CREDITOS.md. Lo que no
+# tiene receta (campanas, melodías) se sigue sintetizando y se prepara igual.
+
+CC0 = pathlib.Path(os.environ.get("CC0", "/home/user/roblox/cc0/CC0-Public-Domain-Sounds"))
+
+
+class C(NamedTuple):
+    """Una capa: de qué archivos sale y cómo se coloca en la mezcla."""
+
+    patron: str  # uno o varios globos separados por «|»
+    gana: float = 0.0  # dB respecto a la capa principal
+    t: float = 0.0
+    tono: float = 0.0  # semitonos (cambia también la duración, como en el motor)
+    corta: float = 1.6
+    alto: float = 0.0  # pasaaltos en Hz
+    dura: tuple = (0.02, 3.5)  # duración admisible del original ya recortado
+    primera: bool = False  # de un archivo con varias tomas, sólo la primera (si no, se descarta)
+    juntas: bool = False  # varias tomas seguidas son parte del sonido (monedas, melodías)
+    salto: int = 0
+
+
+@functools.cache
+def lee(ruta: pathlib.Path) -> np.ndarray:
+    orden = [ffmpeg(), "-v", "error", "-i", str(ruta), "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"]
+    return np.frombuffer(subprocess.run(orden, stdout=subprocess.PIPE, check=True).stdout, "<f4").astype(float)
+
+
+def envolvente(x: np.ndarray, ventana: float = 0.003) -> np.ndarray:
+    n = max(1, round(ventana * SR))
+    return np.sqrt(np.maximum(np.convolve(x**2, np.ones(n) / n, "same"), 0))
+
+
+def tomas(x: np.ndarray) -> list[tuple[int, int]]:
+    """Trozos con sonido separados por 150 ms de silencio (sólo los que se oyen de verdad)."""
+    env = envolvente(x, 0.01)
+    donde = np.flatnonzero(env > env.max() * 10 ** (-30 / 20))
+    cortes = np.flatnonzero(np.diff(donde) > 0.15 * SR)
+    trozos = zip(np.r_[donde[0], donde[cortes + 1]], np.r_[donde[cortes], donde[-1]])
+    return [(int(a), int(b)) for a, b in trozos if env[a : b + 1].max() > env.max() * 10 ** (-18 / 20)]
+
+
+@functools.cache
+def candidatos(patron: str, dura: tuple, primera: bool, juntas: bool) -> list[tuple[pathlib.Path, np.ndarray]]:
+    salen = []
+    for ruta in sorted({r for p in patron.split("|") for r in CC0.glob(p)}):
+        x = lee(ruta)
+        if len(x) < 64 or np.abs(x).max() < 0.01:
+            continue
+        hay = tomas(x)
+        if len(hay) > 1 and not (primera or juntas):
+            continue
+        a, b = (hay[0][0], hay[-1][1]) if juntas else hay[0]
+        x = x[max(0, a - 96) : b + round(0.12 * SR)]
+        if dura[0] <= len(x) / SR <= dura[1]:
+            salen.append((ruta, x))
+    if not salen:
+        raise SystemExit(f"ninguna grabación vale para «{patron}» en {CC0}")
+    return salen
+
+
+def funde(x: np.ndarray, segundos: float) -> np.ndarray:
+    n = min(round(segundos * SR), len(x) // 3)
+    x = x.copy()
+    if n:
+        x[-n:] *= 0.5 + 0.5 * np.cos(np.linspace(0, np.pi, n))
+    return x
+
+
+def afina(x: np.ndarray, semitonos: float) -> np.ndarray:
+    if not semitonos:
+        return x
+    razon = 2 ** (semitonos / 12)
+    if razon > 1:  # lo que pasaría de Nyquist volvería como ruido
+        x = filtra(x, biquad("bajo", min(20_000, SR / 2 / razon * 0.9)), vuelta=False)
+    return np.interp(np.arange(0, len(x) - 1, razon), np.arange(len(x)), x)
+
+
+def agudos(x: np.ndarray) -> float:
+    """Parte de la energía por encima de 300 Hz: lo que se oye en el altavoz de un móvil."""
+    p = np.abs(np.fft.rfft(x, max(len(x), 4096))) ** 2
+    f = np.fft.rfftfreq(max(len(x), 4096), 1 / SR)
+    return float(p[f > 300].sum() / max(p.sum(), 1e-20))
+
+
+def pico_real(x: np.ndarray) -> float:
+    """Pico entre muestras (dBTP), sobremuestreando por cuatro."""
+    n = len(x)
+    e = np.zeros(n * 2 + 1, complex)
+    s = np.fft.rfft(x, n)
+    e[: len(s)] = s
+    return db(max(np.abs(np.fft.irfft(e, n * 4)).max() * 4, np.abs(x).max()))
+
+
+def prepara(x: np.ndarray, golpea: bool) -> np.ndarray:
+    """Sin silencio delante, cola hasta −40 dB con fundido corto, pico a −4 dBTP o −18 LUFS."""
+    x = filtra(np.r_[x, np.zeros(SR // 20)], biquad("alto", 60), vuelta=False)
+    if agudos(x) < 0.25:  # casi todo grave: armónicos hasta que se oiga en un móvil
+        tope = np.abs(x).max()
+        brillo = filtra(np.tanh(4 * x / tope), biquad("alto", 500), biquad("alto", 500), biquad("bajo", 6_000)) * tope
+        for cuanto in (0.25, 0.5, 1, 2, 4, 8):
+            y = x + brillo * cuanto
+            if agudos(y) >= 0.25:
+                break
+        x = y
+    env = envolvente(x)
+    a = int(np.argmax(env > env.max() * 10 ** ((-14 if golpea else -26) / 20)))
+    b = int(np.flatnonzero(env > env.max() * 10 ** (-40 / 20))[-1])
+    x = funde(x[max(0, a - 96) : b + 1], 0.03)
+    x[:48] *= np.linspace(0, 1, min(48, len(x)))
+    if len(x) < 0.4 * SR:  # corto: se iguala por pico
+        ganancia = 10 ** ((-4 - pico_real(x)) / 20)
+    else:
+        ganancia = min(10 ** ((-18 - fuerza(np.column_stack((x, x)))) / 20), 10 ** ((-4 - pico_real(x)) / 20))
+    return x * ganancia
+
+
+def graba(capas: list[C], v: int) -> tuple[np.ndarray, list[pathlib.Path]]:
+    partes, usados = [], []
+    for c in capas:
+        hay = candidatos(c.patron, c.dura, c.primera, c.juntas)
+        ruta, x = hay[(c.salto + v) % len(hay)]
+        tono = c.tono + (0, -1, 1, -2, 2, 0.5)[v % 6] * (0.6 if len(hay) > 1 else 1.5)
+        x = funde(afina(x, tono)[: round(c.corta * SR)], 0.04)
+        if c.alto:
+            x = filtra(x, biquad("alto", c.alto), vuelta=False)
+        partes.append((round(c.t * SR), x / max(np.abs(x).max(), 1e-9) * 10 ** (c.gana / 20)))
+        usados.append(ruta)
+    y = np.zeros(max(i + len(x) for i, x in partes))
+    for i, x in partes:
+        y[i : i + len(x)] += x
+    if agudos(y) < 0.2:  # casi todo grave: un chasquido para que se oiga en el móvil
+        hay = candidatos("75-cc0-breaking-falling-hit-sfx/**/bfh1_hit*", (0.02, 2), True, False)
+        ruta, x = hay[v % len(hay)]
+        x = funde(filtra(x[: round(0.08 * SR)], biquad("alto", 1_500), vuelta=False), 0.03)
+        y[: len(x)] += x / np.abs(x).max() * np.abs(y).max() * 0.5
+        usados.append(ruta)
+    return y, usados
+
+
+I, B = "kenney_impactsounds/**/", "75-cc0-breaking-falling-hit-sfx/**/bfh1_"
+S1, S2 = "80-CC0-creature-SFX/**/", "80-CC0-creature-sfx-2/**/"
+UI, CAS = "kenney_interfacesounds/**/", "kenney_casinoaudio/**/"
+DIG, UNO = "kenney_digitalaudio/**/", "100-CC0-SFX/**/"
+DOS, AIRE = "100-cc0-sfx-2/**/sfx100v2_", "Micro Pack - Organic Wooshes/**/"
+SILB, BANG = "bb - Slide Whistle (Aug 2021)/**/*", "25-CC0-bang-sfx/**/"
+JIN, ROL = "kenney_musicjingles/**/jingles_", "kenney_rpgaudio/**/"
+AGUA, BARRO = "40-cc0-water-splash-slime-sfx/**/", "25-CC0-mud-sfx/**/mud*"
+PRES, VOZ = "kenney_voiceoverfighter/**/", "kenney_voiceoverpack/Male/"
+
+#: cuántas variantes y de qué capas sale cada efecto
+GRABACIONES: dict[str, tuple[int, list[C]]] = {
+    "hit": (6, [C(I + "impactPunch_medium*"), C(I + "impactSoft_medium*", -7), C(B + "hit*", -9, alto=1_500, corta=0.09)]),
+    "hit_shell": (3, [C(I + "impactPlate_light*"), C(I + "impactPlate_medium*", -6), C(B + "hit*", -12, alto=2_000, corta=0.07, salto=4)]),
+    "hit_jelly": (3, [C(AGUA + "slime*", corta=0.3, primera=True), C(UNO + "plop*", -5, primera=True)]),
+    "hit_metal": (3, [C(I + "impactMetal_medium*"), C(I + "impactMetal_light*", -8)]),
+    "crit": (3, [C(I + "impactPunch_heavy*"), C(I + "impactBell_heavy*", -9, corta=0.5), C(B + "hit*", -7, alto=1_500, corta=0.1, salto=7)]),
+    "knock": (3, [C(I + "impactPunch_heavy*", salto=2), C(I + "impactSoft_heavy*", -3), C(I + "impactWood_medium*", -10)]),
+    "wall": (3, [C(I + "impactPlank_medium*"), C(I + "impactMining*", -6)]),
+    "smash": (3, [C(B + "rock_breaking*", corta=0.8, primera=True), C(B + "wood_breaking*", -5, corta=0.6, primera=True)]),
+    "break": (1, [C(B + "wood_breaking*", corta=0.9, primera=True, salto=2), C(I + "impactPlank_medium*", -4)]),
+    "crack": (1, [C(B + "wood_hit*", primera=True), C(B + "rock_hit*", -5, primera=True)]),
+    "miss": (3, [C(AIRE + "*Swish*", corta=0.3, primera=True)]),
+    "bumper": (3, [C(UNO + "spring*", corta=0.45, primera=True), C(I + "impactSoft_medium*", -8, salto=3)]),
+    "dash": (3, [C(DOS + "air*", corta=0.45, primera=True), C(AIRE + "*Twirl *", -4, corta=0.4, primera=True), C(UNO + "spring*", -9, corta=0.25, primera=True, salto=4)]),
+    "boom": (3, [C(BANG + "bang*", corta=1.3, primera=True), C(UNO + "explosion*", -4, corta=1.4, juntas=True), C(BANG + "cannon*", -7, corta=1.0, primera=True)]),
+    "boss_hit": (3, [C(I + "impactPunch_heavy*", salto=1), C(S1 + "grunt*", -5, tono=-4, corta=0.35, primera=True), C(I + "impactMetal_heavy*", -10)]),
+    "boss_in": (1, [C(S1 + "roar*", tono=-5, corta=1.6, primera=True), C(I + "impactBell_heavy*", -6)]),
+    "boss_down": (1, [C(UNO + "explosion*", corta=1.6, juntas=True), C(S2 + "die*", -4, tono=-4, primera=True, t=0.1)]),
+    "boss_escape": (1, [C(AIRE + "*Whistle*", primera=True), C(SILB + "Fast Rise*", -8, t=0.1, primera=True)]),
+    "nyx": (1, [C(S2 + "monster*", tono=-6, corta=1.5, primera=True), C(UNO + "gong*", -6, corta=1.5, primera=True)]),
+    "rage": (1, [C(S2 + "roar*", tono=-3, corta=1.2, primera=True), C(BANG + "cannon*", -5, corta=0.9, primera=True)]),
+    "runaway": (1, [C(SILB + "Fast Rise*", primera=True, salto=1)]),
+    "fall": (1, [C(SILB + "Wobble Fall*", corta=1.1, primera=True)]),
+    "thunder": (1, [C(DOS + "thunder*", corta=2.6, juntas=True, dura=(0.3, 30))]),
+    "stampede": (1, [C(S2 + "stomp*", juntas=True, dura=(0.2, 6)), *(C(I + "impactSoft_heavy*", -3, t=0.13 * k, salto=k) for k in range(1, 7))]),
+    "chest_open": (1, [C(UNO + "wooded_box_open*", primera=True), C(CAS + "chipsHandle*", -4, t=0.12, juntas=True)]),
+    "card_show": (1, [C(CAS + "cardSlide*", juntas=True), C(CAS + "cardFan*", -4, t=0.08, juntas=True)]),
+    "card_pick": (1, [C(CAS + "cardPlace*", juntas=True), C(UI + "confirmation*", -5, t=0.05, juntas=True)]),
+    "click": (1, [C(UI + "click_*", dura=(0.02, 0.3))]),
+    "deny": (1, [C(UI + "error_*", juntas=True, dura=(0.08, 0.6))]),
+    "open": (1, [C(UI + "open_*", juntas=True, dura=(0.05, 0.6))]),
+    "upgrade": (1, [C(DIG + "powerUp*", juntas=True, dura=(0.2, 1.0)), C("kenney_rpgaudio/**/handleCoins*", -6, juntas=True)]),
+    "buy": (1, [C(UI + "confirmation*", juntas=True, salto=1), C(CAS + "chipLay*", -3)]),
+    "cash": (3, [C(CAS + "chipLay*", juntas=True), C(CAS + "chipsCollide*", -6, juntas=True)]),
+    "jackpot": (1, [C(JIN + "STEEL*", juntas=True, dura=(0.6, 2.2), salto=1), C(CAS + "chipsHandle*", -4, juntas=True), C(CAS + "chipsStack*", -6, t=0.35, juntas=True)]),
+    "equip": (1, [C(ROL + "metalLatch*", juntas=True), C(ROL + "beltHandle*", -6, juntas=True, corta=0.3)]),
+    "launch": (1, [C(AIRE + "*Swish*", corta=0.5, primera=True, salto=3), C(UNO + "spring*", -5, corta=0.5, primera=True, salto=2)]),
+    "zap": (1, [C(DIG + "zap*", juntas=True, corta=0.6)]),
+    "dash_ready": (1, [C(UI + "maximize_*", juntas=True), C(UI + "pluck_*", -4, juntas=True)]),
+    "pickup_battery": (1, [C(DIG + "powerUp*", juntas=True, dura=(0.15, 0.8), salto=2)]),
+    "pickup_giant": (1, [C(SILB + "Quick Rise*", primera=True), C(DIG + "powerUp*", -6, juntas=True, dura=(0.2, 1.0), salto=4)]),
+    "pickup_bomb": (1, [C(DOS + "metal_hit*", primera=True), C(DIG + "lowThreeTone*", -5, juntas=True)]),
+    "pickup_coins": (1, [C("kenney_rpgaudio/**/handleCoins*", juntas=True), C(CAS + "chipsStack*", -5, juntas=True)]),
+    "pickup_clones": (1, [C("bb - Bottle Plops (Apr 2021)/**/*Airy*", primera=True), C("bb - Bottle Plops (Apr 2021)/**/*Airy*", -3, t=0.09, tono=4, primera=True, salto=1)]),
+    # --- coches
+    "place": (1, [C(I + "impactWood_light*"), C(I + "impactSoft_medium*", -4)]),
+    "swap": (1, [C(UI + "switch_*", juntas=True, dura=(0.05, 0.5)), C(UI + "toggle_*", -4, juntas=True)]),
+    "boost": (1, [C(DIG + "phaserUp*", juntas=True, dura=(0.2, 1.0)), C(DOS + "air*", -4, corta=0.6, primera=True)]),
+    "turbo": (1, [C(DOS + "air*", corta=0.9, primera=True, salto=1), C(AIRE + "*Twirl*", -3, corta=0.8, primera=True)]),
+    "oil": (1, [C(BARRO, corta=0.7, primera=True), C(AGUA + "splash*", -6, corta=0.5, primera=True)]),
+    "finish": (1, [C(JIN + "NES*", juntas=True, dura=(0.6, 1.8)), C(CAS + "chipsStack*", -10, juntas=True)]),
+    # --- presentador (sólo en los momentos grandes)
+    "announce_combo": (1, [C(PRES + "combo.ogg", juntas=True)]),
+    "announce_multikill": (1, [C(PRES + "multi_kill.ogg", juntas=True)]),
+    "announce_flawless": (1, [C(PRES + "flawless_victory.ogg", juntas=True)]),
+    "announce_highscore": (1, [C(VOZ + "new_highscore.ogg", juntas=True)]),
+    "announce_levelup": (1, [C(VOZ + "level_up.ogg", juntas=True)]),
+    "announce_powerup": (1, [C(VOZ + "power_up.ogg", juntas=True)]),
+}
+
+#: la voz de cada familia de bichos: de dónde sale, afinación y largo
+VOCES = {
+    "pio": (S1 + "cute*", 5, 0.35),
+    "graznido": (S1 + "misc*", 2, 0.45),
+    "chillido": (S1 + "scream*|" + S1 + "hurt*", 6, 0.45),
+    "maullido": ("Micro Pack - Cat Meows/**/*Food Time*", 0, 0.6),
+    "ladrido": (S1 + "barking*|" + S2 + "attack*", 0, 0.4),
+    "mugido": (S2 + "monster*", -6, 0.8),
+    "oink": (S1 + "grunt*", 2, 0.35),
+    "relincho": (S1 + "hurt*", 3, 0.6),
+    "rugido": (S1 + "roar*|" + S2 + "roar*", -2, 0.9),
+    "croar": (S1 + "burp*|" + S2 + "grunt*", -3, 0.45),
+    "trompeta": (S1 + "howl*|" + S1 + "roar*|" + S1 + "troll*", 6, 0.8),
+    "robot": ("warfork-cc0/**/players/bobot/pain*", 0, 0.5),
+    "burbuja": (S1 + "burble*|" + AGUA + "bubble*", 0, 0.5),
+    "espectro": (S2 + "alien*|" + S1 + "weird*", -3, 0.9),
+}
+for _f, (_de, _tono, _largo) in VOCES.items():
+    GRABACIONES[f"voice_{_f}"] = (3, [C(_de, tono=_tono, corta=_largo, primera=True)])
+    # la caída: otra toma de la misma voz y un silbato de émbolo que baja
+    GRABACIONES[f"faint_{_f}"] = (3, [C(_de, tono=_tono - 2, corta=_largo, primera=True, salto=3), C(SILB + "Fast Drop*", -9, t=0.08, corta=0.45, primera=True)])
+
+#: lo que entra de golpe: el recorte del arranque es más severo
+GOLPES = {"hit", "hit_shell", "hit_jelly", "hit_metal", "crit", "knock", "wall", "smash", "break", "crack", "bumper", "boss_hit", "boom", "click", "place"}
+#: avisos del presentador en cada juego
+PRESENTADOR = [f"announce_{n}" for n in "combo multikill flawless highscore levelup powerup".split()]
+
 COMUNES = "click deny open reward upgrade cash reveal jackpot equip perfect weather nyx rage"
 #: las de shared/Voices: cada una con su `voice_` y su `faint_`
-FAMILIAS = "pio graznido chillido maullido ladrido mugido oink relincho rugido croar trompeta robot burbuja espectro".split()
-
-
-def tandas(**cuantas: int) -> list[str]:
-    return [f"{nombre}_{v + 1}" for nombre, n in cuantas.items() for v in range(n)]
-
+FAMILIAS = list(VOCES)
 
 PROYECTOS = {
     "spin-tops-for-animals": {
@@ -1666,54 +851,93 @@ PROYECTOS = {
         "musica": "musica_campo",
         "efectos": (
             f"{COMUNES} launch charge zap revive fall target mutate thunder read break crack".split()
-            + tandas(hit=6, hit_shell=3, hit_jelly=3, hit_metal=3, crit=3, knock=3, wall=3, smash=2, miss=2, bumper=2, dash=2, boom=2)
+            + "hit hit_shell hit_jelly hit_metal crit knock wall smash miss bumper dash boom".split()
             + "pickup_battery pickup_giant pickup_bomb pickup_coins pickup_clones dash_ready roll combo_up combo_end".split()
-            + "card_show card_pick round_start boss_in boss_weak boss_down boss_escape chest_open stampede runaway".split()
-            + tandas(boss_hit=3)
-            + tandas(**{f"{clase}_{familia}": 2 for familia in FAMILIAS for clase in ("voice", "faint")})
+            + "card_show card_pick round_start boss_in boss_hit boss_weak boss_down boss_escape chest_open stampede runaway".split()
+            + [f"{clase}_{familia}" for familia in FAMILIAS for clase in ("voice", "faint")]
+            + PRESENTADOR
         ),
     },
     "toy-car-loop": {
         "tonica": midi(67),
         "musica": "musica_pista",
-        "efectos": f"{COMUNES} gate lap turbo burn buy horn place swap boost oil count go finish ride".split(),
+        "efectos": f"{COMUNES} gate lap turbo burn buy horn place swap boost oil count go finish ride".split() + PRESENTADOR,
     },
 }
 
-#: los que entran como una ola, no de golpe
-LENTOS = {"weather", "mutate"}
-TECHO = 10 ** (-2 / 20)
+
 HUECO = 0.15
 #: arranque un pelo antes del ataque: el motor puede entrar una mezcla tarde
 MARGEN = 0.004
 
 
-def acaba(x: np.ndarray, nivel: float) -> np.ndarray:
-    """Quita continua y colas inaudibles, funde el final y lo deja en su sonoridad."""
-    x = filtra(np.vstack((x, np.zeros((SR // 10, 2)))), biquad("alto", 38))
-    fuerte = np.flatnonzero(np.abs(x).max(axis=1) > np.abs(x).max() * 10 ** (-46 / 20))
-    x = x[: fuerte[-1] + 1]
-    n = min(round(0.045 * SR), len(x) // 3)
-    x[-n:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, n)))[:, None]
-    x[:24] *= np.linspace(0, 1, 24)[:, None]
-    ganancia = 10 ** ((nivel - fuerza(x)) / 20)
-    return x * min(ganancia, TECHO / np.abs(x).max())
+#: sintetizados que también se repiten mucho: la puerta suena a cada paso (misma nota)
+VARIADOS = {"gate": 3}
+
+
+def variantes_de(nombre: str) -> list[tuple[str, int]]:
+    n = GRABACIONES[nombre][0] if nombre in GRABACIONES else VARIADOS.get(nombre, 1)
+    return [(nombre, 0)] if n == 1 else [(f"{nombre}_{v + 1}", v) for v in range(n)]
+
+
+#: de qué archivos ha salido cada efecto del último atlas de cada juego (para CREDITOS.md)
+ORIGEN: dict[str, dict[str, list[pathlib.Path]]] = {}
 
 
 def atlas(proyecto: str) -> tuple[np.ndarray, dict[str, list[float]]]:
-    """Todos los efectos seguidos, separados por un silencio, y el tramo de cada uno."""
+    """Todos los efectos seguidos (en mono), separados por un silencio, y el tramo de cada uno."""
     datos = PROYECTOS[proyecto]
     regiones, trozos, pos = {}, [], 0.1
-    for nombre in datos["efectos"]:
-        fn, nivel = EFECTOS[nombre]
-        x = acaba(fn(datos["tonica"], azar(nombre)), nivel)
-        trozos.append((pos, x))
-        fin = pos + len(x) / SR
-        regiones[nombre] = [round(pos - MARGEN, 3), round(fin + MARGEN, 3)]
-        # el siguiente empieza en un múltiplo de 0,05 s: se lee mejor
-        pos = math.ceil((fin + HUECO + 2 * MARGEN) * 20) / 20
-    # medio segundo de cola: hay motores que se comen el final del archivo
-    return mezcla(pos + 0.35, *((donde, x, 1) for donde, x in trozos)), regiones
+    origen = ORIGEN.setdefault(proyecto, {})
+    origen.clear()
+    for base in datos["efectos"]:
+        for nombre, v in variantes_de(base):
+            if base in GRABACIONES:
+                crudo, origen[nombre] = graba(GRABACIONES[base][1], v)
+            else:
+                k = datos["tonica"]
+                crudo = EFECTOS[base][0](k, azar(nombre)).mean(axis=1)
+                if v:  # una octava de campanilla o un golpecito encima, sin cambiar la nota
+                    extra = campanilla(k * 2, 0.2) * 0.12 if v == 1 else toque(azar(nombre), 2_600, 2, 0.012) * 0.5
+                    crudo[: len(extra)] += extra if extra.ndim == 1 else extra.mean(axis=1)
+                origen[nombre] = []
+            x = prepara(crudo, base in GOLPES)
+            trozos.append((pos, x))
+            fin = pos + len(x) / SR
+            regiones[nombre] = [round(pos - MARGEN, 3), round(fin + MARGEN, 3)]
+            # el siguiente empieza en un múltiplo de 0,05 s: se lee mejor
+            pos = math.ceil((fin + HUECO + 2 * MARGEN) * 20) / 20
+    y = np.zeros(round((pos + 0.35) * SR))  # cola: hay motores que se comen el final del archivo
+    for donde, x in trozos:
+        y[round(donde * SR) : round(donde * SR) + len(x)] += x
+    return y, regiones
+
+
+def autor(carpeta: str) -> str:
+    if carpeta.startswith("kenney"):
+        return "Kenney (kenney.nl)"
+    if carpeta.startswith(("bb - ", "Micro Pack")):
+        return "Ben Burnes (abstraction)"
+    return "Team Forbidden (Warfork)" if carpeta.startswith("warfork") else "rubberduck"
+
+
+def creditos(carpeta: pathlib.Path, origen: dict) -> None:
+    filas = []
+    for nombre, rutas in origen.items():
+        if not rutas:
+            filas.append(f"| {nombre} | sintetizado (herramientas/sonido.py) | propio | — |")
+        for ruta in rutas:
+            rel = ruta.relative_to(CC0).as_posix()
+            filas.append(f"| {nombre} | {rel} | {autor(rel)} | CC0 1.0 |")
+    cabeza = "# Créditos de efectos.ogg\n\nGrabaciones de dominio público (CC0 1.0), recortadas e igualadas. Los originales no se copian aquí.\n\n"
+    cabeza += (
+        "## Subirlo a mano (un minuto)\n\n"
+        "1. En Studio, con el juego publicado: View, Asset Manager, importar `audio/efectos.ogg` (con la cuenta o el grupo dueño del juego).\n"
+        "2. Cuando pase la moderación, clic derecho en el audio y Copy ID to clipboard.\n"
+        "3. En Explorer, ReplicatedStorage, Properties, Attributes, añadir `EfectosId` (number) y pegar el número. Guardar y publicar.\n"
+        "4. Probar: `/gm sonidos` debe decir «atlas propio» en cada efecto. Si regeneras el atlas, hay que subirlo otra vez.\n\n"
+    )
+    (carpeta / "CREDITOS.md").write_text(cabeza + "| efecto | archivo de origen | autor | licencia |\n|---|---|---|---|\n" + "\n".join(filas) + "\n", encoding="utf-8")
 
 
 # ------------------------------------------------------------------ música: herramientas
@@ -2499,15 +1723,16 @@ def ffmpeg() -> str:
 
 def codifica(x: np.ndarray) -> bytes:
     """OGG Vorbis: conserva la longitud exacta (un MP3 mete silencio y el bucle da un tirón)."""
-    orden = [ffmpeg(), "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1"]
+    orden = [ffmpeg(), "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", str(x.ndim), "-i", "-", "-map_metadata", "-1"]
     orden += ["-c:a", "libvorbis", "-q:a", "7", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-f", "ogg", "-"]
     return subprocess.run(orden, input=x.astype("<f4").tobytes(), stdout=subprocess.PIPE, check=True).stdout
 
 
-def descodifica(ogg: bytes) -> np.ndarray:
-    orden = [ffmpeg(), "-v", "error", "-i", "-", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-"]
+def descodifica(ogg: bytes, canales: int = 2) -> np.ndarray:
+    orden = [ffmpeg(), "-v", "error", "-i", "-", "-f", "f32le", "-ar", str(SR), "-ac", str(canales), "-"]
     crudo = subprocess.run(orden, input=ogg, stdout=subprocess.PIPE, check=True).stdout
-    return np.frombuffer(crudo, "<f4").reshape(-1, 2).astype(float)
+    x = np.frombuffer(crudo, "<f4").astype(float)
+    return x.reshape(-1, 2) if canales == 2 else x
 
 
 FICHA = """--!strict
@@ -2546,29 +1771,30 @@ def ficha(proyecto: str, regiones: dict, cambiados: set[str]) -> None:
 
 
 def revisa_efectos(x: np.ndarray, regiones: dict) -> tuple[list[str], list[str]]:
-    lineas = [f"{'efecto':17}{'inicio':>8}{'dura':>8}{'pico':>7}{'RMS':>7}{'LUFS':>7}{'cont.':>8}{'centro':>8}{'ataque':>8}{'cola':>6}"]
+    """Medidas de cada efecto (docs/SONIDO.md §5). `x` es el atlas ya descodificado, en mono."""
+    lineas = [f"{'efecto':20}{'inicio':>8}{'dura':>8}{'entra':>7}{'ataque':>8}{'dBTP':>7}{'LUFS':>7}{'>300Hz':>8}{'centro':>8}{'cola':>6}"]
     males = []
     silencio = np.ones(len(x), bool)
     for nombre, (a, b) in regiones.items():
         i, j = round(a * SR), round(b * SR)
         silencio[i:j] = False
         y = x[i:j]
-        n = round(0.003 * SR)
-        env = np.sqrt(np.convolve((y**2).sum(axis=1), np.ones(n) / n, "same"))
-        pico, continua, centro = db(np.abs(y).max()), float(np.abs(y.mean(axis=0)).max()), centroide(y)
-        ataque = float(np.argmax(env > 0.25 * env.max())) / SR * 1000
-        cola = db(np.abs(y[-n:]).max()) - pico
+        env = envolvente(y)
+        entra = max(0.0, np.argmax(env > env.max() * 10 ** (-30 / 20)) / SR - MARGEN) * 1000
+        ataque = max(0.0, np.argmax(env > env.max() * 0.25) / SR - MARGEN) * 1000
+        pico, alto = pico_real(y), agudos(y) * 100
+        cola = db(np.abs(y[-round((MARGEN + 0.003) * SR) :]).max()) - pico
         lineas.append(
-            f"{nombre:17}{a:8.3f}{(b - a) * 1000:6.0f}ms{pico:7.1f}{db(math.sqrt(float((y**2).mean()))):7.1f}{fuerza(y):7.1f}"
-            f"{continua:8.4f}{centro:6.0f}Hz{ataque:6.0f}ms{cola:6.0f}"
+            f"{nombre:20}{a:8.3f}{(b - a - 2 * MARGEN) * 1000:6.0f}ms{entra:5.0f}ms{ataque:6.0f}ms{pico:7.1f}"
+            f"{fuerza(np.column_stack((y, y))):7.1f}{alto:7.0f}%{centroide(np.column_stack((y, y))):6.0f}Hz{cola:6.0f}"
         )
+        base = re.sub(r"_\d$", "", nombre)
         for mal, que in (
             (not np.isfinite(y).all(), "tiene valores no numéricos"),
-            (pico > -1, f"satura ({pico:.1f} dBFS)"),
-            (continua > 0.003, f"lleva continua ({continua:.4f})"),
-            (centro > 4_500, f"suena chillón ({centro:.0f} Hz)"),
-            (ataque > (260 if nombre in LENTOS else 45), f"tarda en sonar ({ataque:.0f} ms)"),
-            (cola > -30, f"acaba cortado ({cola:.0f} dB)"),
+            (pico > -2.9, f"pasa de −3 dBTP ({pico:.1f})"),
+            (base in GOLPES and entra > 10, f"entra tarde ({entra:.0f} ms)"),
+            (alto < 20, f"casi todo por debajo de 300 Hz ({alto:.0f} % por encima)"),
+            (cola > -20, f"acaba cortado ({cola:.0f} dB)"),
         ):
             if mal:
                 males.append(f"{nombre} {que}")
@@ -2657,7 +1883,8 @@ def hoja_efectos(x: np.ndarray, regiones: dict, ruta: pathlib.Path) -> None:
     for i, (nombre, (a, b)) in enumerate(regiones.items()):
         px, py = i % columnas * w, i // columnas * h
         y = x[round(a * SR) : round(b * SR)]
-        hoja.paste(dibuja(y / np.abs(y).max(), w - 6, h - 20), (px + 3, py + 17))
+        y = np.column_stack((y, y)) / np.abs(y).max()
+        hoja.paste(dibuja(y, w - 6, h - 20), (px + 3, py + 17))
         pinta.text((px + 5, py + 3), f"{nombre}  {(b - a) * 1000:.0f} ms", fill=(255, 235, 150))
     hoja.save(ruta)
 
@@ -2683,8 +1910,11 @@ def main() -> int:
     for proyecto in args.proyectos or PROYECTOS:
         carpeta = ROOT / proyecto / "audio"
         carpeta.mkdir(exist_ok=True)
-        x, regiones = atlas(proyecto)
-        audios = {"efectos": x}
+        audios = {}
+        if CC0.is_dir():
+            audios["efectos"], regiones = atlas(proyecto)
+        else:  # sin las grabaciones no se pisa el atlas bueno
+            print(f"no está {CC0}: efectos.ogg se queda como está (variable CC0)")
         if not args.efectos:
             musica, choques = globals()[PROYECTOS[proyecto]["musica"]]()
             nyx, choques_nyx = musica_nyx()
@@ -2701,7 +1931,7 @@ def main() -> int:
             if not ruta.exists() or ruta.read_bytes() != ogg:
                 cambiados.add(nombre)
                 ruta.write_bytes(ogg)
-            oido = descodifica(ogg)
+            oido = descodifica(ogg, señal.ndim)
             if nombre == "efectos":
                 lineas, mal = revisa_efectos(oido, regiones)
             else:
@@ -2716,6 +1946,9 @@ def main() -> int:
                     hoja_efectos(oido, regiones, args.hojas / f"{proyecto}-efectos.png")
                 else:
                     dibuja(oido, 1_800, 560).save(args.hojas / f"{proyecto}-{nombre}.png")
+        if "efectos" not in audios:
+            continue
+        creditos(carpeta, ORIGEN.get(proyecto, {}))
         texto = ",\n".join(f'  "{nombre}": [{a:g}, {b:g}]' for nombre, (a, b) in regiones.items())
         (carpeta / "efectos.json").write_text("{\n" + texto + "\n}\n", encoding="utf-8")
         ficha(proyecto, regiones, cambiados)

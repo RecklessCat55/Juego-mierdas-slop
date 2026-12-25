@@ -92,5 +92,25 @@
 		},
 		"iconos": "marketing/tienda"
 	},
-	"ids": {}
+	"ids": {
+		"universo": 10794669476,
+		"lugar": 92047407272623,
+		"audio": {
+			"sfx": {
+				"id": 119002443345747,
+				"huella": "d2a2f4488aba2bb1",
+				"estado": "Reviewing"
+			},
+			"music": {
+				"id": 134684446581445,
+				"huella": "7d65f3e7ae0d7ac5",
+				"estado": "Reviewing"
+			},
+			"nyx": {
+				"id": 85721292113500,
+				"huella": "d07f070a179c24e2",
+				"estado": "Reviewing"
+			}
+		}
+	}
 }

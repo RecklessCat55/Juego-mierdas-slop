@@ -16,10 +16,11 @@ type Song = {
 	effect: string?,
 }
 
--- Monstercat en Roblox (acuerdo de 2020). Números vistos en listados web, SIN comprobar en Studio.
+-- Monstercat en Roblox (acuerdo de 2020). Aprobadas por la moderación de Roblox; sin oír en Studio.
 local CRAB_RAVE: Song =
 	{ id = 5410086218, title = "Crab Rave", author = "Noisestorm", label = "Monstercat", volume = 0.13 }
-local EPIC: Song = { id = 5410085694, title = "EPIC", author = "Tokyo Machine", label = "Monstercat", volume = 0.14 }
+local NEON: Song =
+	{ id = 5410080857, title = "Neon", author = "F.O.O.L & Midranger", label = "Monstercat", volume = 0.14 }
 -- creator-docs, tutorials/use-case-tutorials/audio/add-2D-audio.md («upbeat audio track»)
 local DOCS = 1841461968
 
@@ -30,7 +31,7 @@ local field: { Song } = {
 }
 -- Nyx y jefes: si cae en la de ejemplo, más rápida y más oscura
 local nyx: { Song } = {
-	EPIC,
+	NEON,
 	{
 		id = DOCS,
 		title = "Upbeat (ejemplo, acelerada)",

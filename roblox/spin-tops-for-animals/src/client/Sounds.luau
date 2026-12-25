@@ -426,4 +426,44 @@ animal(
 	mix(c(SWIM, 0.6, 0.3, 0, 0.7, "fantasma"), row(BLIP, 0.3, 0.13, { 1.8, 1.4, 1.1, 0.85, 0.65 }, "fantasma"))
 )
 
+--- el presentador: sólo existe grabado (atlas propio)
+for _, what in { "combo", "multikill", "flawless", "highscore", "levelup", "powerup" } do
+	list[`announce_{what}`] = {}
+end
+
+--- lo que va por debajo en la mezcla del atlas y de la biblioteca (los demás, a 1)
+for name, volume in
+	{
+		click = 0.45,
+		open = 0.6,
+		deny = 0.6,
+		cash = 0.55,
+		miss = 0.5,
+		roll = 0.5,
+		weather = 0.4,
+		read = 0.6,
+		target = 0.6,
+		charge = 0.5,
+		zap = 0.6,
+		equip = 0.7,
+		crack = 0.6,
+		dash_ready = 0.6,
+		combo_up = 0.7,
+		bumper = 0.8,
+	} :: { [string]: number }
+do
+	list[name].mix = volume
+end
+
+list.cash.rise = true
+list.jackpot.announce = "highscore"
+list["break"].announce = "levelup"
+list.boss_down.announce = "flawless"
+list.stampede.announce = "multikill"
+for name, def in list do
+	if string.match(name, "^voice_") or string.match(name, "^faint_") then
+		def.mix = 0.8
+	end
+end
+
 return { list = list, desks = DESKS }

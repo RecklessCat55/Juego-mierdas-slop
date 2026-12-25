@@ -28,69 +28,11 @@ Loc.add(KitStrings)
 Loc.add(Strings)
 Loc.setLocale(Player.LocaleId)
 
--- Sonidos: propios si ya están subidos (SoundIds) y, si no, los que trae Roblox, afinados con
--- `volume` y `pitch`. Lo que tiene nota va sin `spread`, para que no desafine con la música.
-local S = "rbxasset://sounds/"
+-- Sonidos (Sounds) y canciones (Shared/Music): propios si ya están subidos y, si no, reserva
+local Sounds = require(script.Sounds)
 local Music = require(Shared.Music)
+Sfx.define(Sounds.list, SoundIds)
 Sfx.playlist(Music.sites, Music.desks)
-Sfx.define({
-	click = { builtin = S .. "volume_slider.ogg", volume = 0.4, pitch = 1.6, spread = 0 },
-	deny = { builtin = S .. "ouch.ogg", volume = 0.25, pitch = 0.7 },
-	open = { builtin = S .. "action_jump.mp3", volume = 0.3, pitch = 1.5, spread = 0 },
-	reward = { builtin = S .. "action_get_up.mp3", volume = 0.7, pitch = 1.4, spread = 0 },
-	upgrade = { builtin = S .. "action_jump.mp3", volume = 0.5, pitch = 1.2, spread = 0 },
-	cash = {
-		variants = {
-			{ builtin = S .. "volume_slider.ogg", volume = 0.3, pitch = 2 },
-			{ builtin = S .. "volume_slider.ogg", volume = 0.3, pitch = 2.4 },
-			{
-				builtin = S .. "volume_slider.ogg",
-				volume = 0.25,
-				pitch = 1.8,
-				layers = { { builtin = S .. "volume_slider.ogg", volume = 0.2, pitch = 2.7, delay = 0.05 } },
-			},
-		},
-	},
-	reveal = { builtin = S .. "action_get_up.mp3", volume = 0.6, pitch = 1.3, spread = 0 },
-	jackpot = { builtin = S .. "impact_water.mp3", volume = 0.6, spread = 0 },
-	equip = { builtin = S .. "action_jump_land.mp3", volume = 0.5, pitch = 1.3 },
-	perfect = { builtin = S .. "action_get_up.mp3", volume = 0.7, pitch = 1.7, spread = 0 },
-	weather = { builtin = S .. "action_swim.mp3", volume = 0.3, pitch = 0.8 },
-	nyx = { builtin = S .. "impact_explosion_03.mp3", volume = 0.6, pitch = 0.6, spread = 0 },
-	rage = { builtin = S .. "impact_explosion_03.mp3", volume = 0.7, pitch = 0.7 },
-	gate = {
-		variants = {
-			{ builtin = S .. "volume_slider.ogg", volume = 0.3, pitch = 1.3, spread = 0 },
-			{
-				builtin = S .. "volume_slider.ogg",
-				volume = 0.3,
-				pitch = 1.3,
-				spread = 0,
-				layers = { { builtin = S .. "volume_slider.ogg", volume = 0.12, pitch = 2.6, spread = 0 } },
-			},
-			{
-				builtin = S .. "volume_slider.ogg",
-				volume = 0.3,
-				pitch = 1.3,
-				spread = 0,
-				layers = { { builtin = S .. "action_jump_land.mp3", volume = 0.12, pitch = 2.2, spread = 0.06 } },
-			},
-		},
-	},
-	lap = { builtin = S .. "action_get_up.mp3", volume = 0.25, pitch = 2, spread = 0 },
-	turbo = { builtin = S .. "action_falling.ogg", volume = 0.3, pitch = 1.8, spread = 0.03 },
-	burn = { builtin = S .. "impact_explosion_03.mp3", volume = 0.4, pitch = 1.3 },
-	buy = { builtin = S .. "action_get_up.mp3", volume = 0.6, pitch = 1.1, spread = 0 },
-	horn = { builtin = S .. "oof.ogg", volume = 0.35, pitch = 1.8, spread = 0.02 },
-	place = { builtin = S .. "action_jump_land.mp3", volume = 0.6, pitch = 1.1 },
-	swap = { builtin = S .. "action_jump.mp3", volume = 0.45, pitch = 1.8, spread = 0 },
-	boost = { builtin = S .. "action_jump.mp3", volume = 0.6, pitch = 0.8, spread = 0 },
-	oil = { builtin = S .. "impact_water.mp3", volume = 0.4, pitch = 0.7 },
-	count = { builtin = S .. "volume_slider.ogg", volume = 0.6, pitch = 1, spread = 0 },
-	go = { builtin = S .. "volume_slider.ogg", volume = 0.8, pitch = 2, spread = 0 },
-	finish = { builtin = S .. "action_get_up.mp3", volume = 0.8, pitch = 0.9, spread = 0 },
-	ride = { builtin = S .. "action_swim.mp3", volume = 0.4, pitch = 1.4 },
-}, SoundIds)
 
 Net.setup(Remotes)
 Sfx.start()

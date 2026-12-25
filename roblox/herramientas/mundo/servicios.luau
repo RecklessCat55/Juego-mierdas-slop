@@ -695,6 +695,23 @@ end
 function M.UserInputService.IsKeyDown(self, tecla)
 	return self.__m.teclas[tecla.Name] == true
 end
+function M.UserInputService.GetFocusedTextBox(_self)
+	return nil
+end
+function M.UserInputService.GetGamepadState(_self, _mando)
+	return {}
+end
+M.ContextActionService = M.ContextActionService or {}
+-- las acciones se apuntan para poder dispararlas desde una partida
+function M.ContextActionService.BindActionAtPriority(self, nombre, fn, _boton, _prioridad, ...)
+	self.__m.acciones = self.__m.acciones or {}
+	self.__m.acciones[nombre] = { fn = fn, teclas = { ... } }
+end
+function M.ContextActionService.UnbindAction(self, nombre)
+	if self.__m.acciones then
+		self.__m.acciones[nombre] = nil
+	end
+end
 function M.UserInputService.GetMouseLocation(self)
 	return self.__m.raton or roblox.Vector2.zero
 end
