@@ -22,7 +22,7 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 | 1 | Repaso de luz, cámara y menús; botón «TODO»; base y 9 coches de muestra | en marcha |
 | **1b** | **El subidón**: Fiebre, el circuito que suena, valor a la vista (`docs/DOPAMINA.md`) | diseñada; espera al kit de las peonzas |
 | 2 | Los otros 27 coches y los arreglos de la auditoría | esperando la muestra |
-| **2b** | **Fusionar coches**: 12 características, mezclas de mezclas y 12 recetas secretas (`docs/FUSION.md`) | diseñada; los modelos ya se hacen preparados |
+| **2b** | **Fusionar coches** por familias (6 × 6), mezclas de mezclas y una receta especial por familia (`docs/FUSION.md`) | diseñada; los modelos ya se hacen preparados |
 | 3 | Carreras conducidas con el coche que elijas, y clima que cambia el agarre | diseñada |
 | 4 | Más circuitos de carreras | por diseñar |
 
@@ -32,6 +32,8 @@ juego a la vez, y cada fase termina con una versión que se puede probar.
 
 ## Reglas para gastar poco
 
+- **Desde el 25-12: un solo programador a la vez entre los dos juegos.** Más lento, a propósito.
+- Una foto por entrega y una sola revisión. Sin rondas de retoque salvo que algo esté roto o aburra.
 - El encargo lleva el diseño hecho y los ficheros exactos: quien programa no explora ni decide.
 - Ficheros con un solo dueño. Nadie empieza algo que dependa de un trabajo a medias.
 - Pruebas del trozo tocado mientras se trabaja; la batería completa, una vez al cerrar la fase.
