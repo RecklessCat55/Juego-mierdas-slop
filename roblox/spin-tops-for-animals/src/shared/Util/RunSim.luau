@@ -174,10 +174,15 @@ local function apply(state: State, class: number, key: number)
 	-- las monedas las paga quien llama (Runs)
 end
 
---- Recoge lo que haya en el tramo hasta (x1, z1), sólo hasta la fracción `upto`.
-local function collect(state: State, x1: number, z1: number, time: number, upto: number)
-	local x0, z0, t0 = state.x, state.z, state.t
-	local turn = Pickups.turnAt(state.input.now + t0)
+type Met = { animal: Types.Animal?, bumper: Types.Bumper?, pickup: Types.Pickup?, f: number }
+
+local function byFraction(a: Met, b: Met): boolean
+	return a.f < b.f
+end
+
+--- Las recargas que pilla el tramo hasta (x1, z1), añadidas a `met`.
+local function pickupsIn(state: State, x1: number, z1: number, met: { Met })
+	local turn = Pickups.turnAt(state.input.now + state.t)
 	local list = Pickups.at(state.zone, turn)
 	if (state.mods.coins or 0) > 0 then
 		table.insert(list, Pickups.extra(state.zone, turn))
@@ -186,20 +191,37 @@ local function collect(state: State, x1: number, z1: number, time: number, upto:
 	for _, pickup in list do
 		if not state.taken[pickup.key] then
 			local f: number? = 0
-			if (pickup.x - x0) ^ 2 + (pickup.z - z0) ^ 2 > reach * reach then
-				local _, _, hit = Contact.sweep(x0, z0, x1, z1, pickup.x, pickup.z, reach)
+			if (pickup.x - state.x) ^ 2 + (pickup.z - state.z) ^ 2 > reach * reach then
+				local _, _, hit = Contact.sweep(state.x, state.z, x1, z1, pickup.x, pickup.z, reach)
 				f = hit
 			end
-			if f and f <= upto then
-				state.taken[pickup.key] = true
-				if state.input.world.take(pickup.key) then
-					state.x, state.z, state.t = x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, t0 + time * f
-					apply(state, pickup.class, pickup.key)
-					state.x, state.z, state.t = x0, z0, t0
-				end
+			if f then
+				table.insert(met, { pickup = pickup, f = f :: number })
 			end
 		end
 	end
+end
+
+local function grab(state: State, pickup: Types.Pickup)
+	state.taken[pickup.key] = true
+	if state.input.world.take(pickup.key) then
+		apply(state, pickup.class, pickup.key)
+	end
+end
+
+--- Recoge, por orden, lo que haya en el tramo hasta la fracción `upto`.
+local function collect(state: State, x1: number, z1: number, time: number, upto: number)
+	local x0, z0, t0 = state.x, state.z, state.t
+	local met: { Met } = {}
+	pickupsIn(state, x1, z1, met)
+	table.sort(met, byFraction)
+	for _, entry in met do
+		if entry.f <= upto then
+			state.x, state.z, state.t = x0 + (x1 - x0) * entry.f, z0 + (z1 - z0) * entry.f, t0 + time * entry.f
+			grab(state, entry.pickup :: Types.Pickup)
+		end
+	end
+	state.x, state.z, state.t = x0, z0, t0
 end
 
 ----- choques -----
@@ -526,7 +548,6 @@ local function lunge(state: State, dash: RunState.Lunge)
 	local x1, z1 = ahead(state, length)
 	local x0, z0, t0 = state.x, state.z, state.t
 	local time = lengthOf(x1 - x0, z1 - z0) / speed
-	type Met = { animal: Types.Animal?, bumper: Types.Bumper?, f: number }
 	local met: { Met } = {}
 	for _, animal in world.inZone(state.zone) do
 		if not dash.passed[animal.id] then
@@ -545,14 +566,15 @@ local function lunge(state: State, dash: RunState.Lunge)
 			end
 		end
 	end
-	table.sort(met, function(a: Met, b: Met)
-		return a.f < b.f
-	end)
+	pickupsIn(state, x1, z1, met)
+	table.sort(met, byFraction)
 	local upto: number = 1
 	for _, entry in met do
 		state.x, state.z, state.t = x0 + (x1 - x0) * entry.f, z0 + (z1 - z0) * entry.f, t0 + time * entry.f
 		local animal = entry.animal
-		if entry.bumper then
+		if entry.pickup then
+			grab(state, entry.pickup)
+		elseif entry.bumper then
 			-- pasa por encima
 			dash.jumped[entry.bumper.id] = true
 			emit(state, KIND.Bumper, entry.bumper.id, 0)
@@ -580,8 +602,6 @@ local function lunge(state: State, dash: RunState.Lunge)
 			end
 		end
 	end
-	state.x, state.z, state.t = x0, z0, t0
-	collect(state, x1, z1, time, upto)
 	state.x, state.z, state.t = x0 + (x1 - x0) * upto, z0 + (z1 - z0) * upto, t0 + time * upto
 	dash.travelled += length
 	RunBlows.settle(state)
@@ -778,8 +798,8 @@ function RunSim.drain(state: State): { Types.RunEvent }
 	return fresh
 end
 
---- Dónde estaba (o está) la peonza en el instante `t`, según sus sucesos.
-function RunSim.at(state: State, t: number): (number, number)
+--- El último suceso anterior a `t` y la posición interpolada en ese instante.
+local function locate(state: State, t: number): (number, number, number)
 	local events = state.events
 	local index = #events
 	while index > 1 and events[index].t > t do
@@ -791,7 +811,13 @@ function RunSim.at(state: State, t: number): (number, number)
 		bx, bz, bt = b.x, b.z, b.t
 	end
 	local k = if bt > a.t then math.clamp((t - a.t) / (bt - a.t), 0, 1) else 1
-	return a.x + (bx - a.x) * k, a.z + (bz - a.z) * k
+	return a.x + (bx - a.x) * k, a.z + (bz - a.z) * k, index
+end
+
+--- Dónde estaba (o está) la peonza en el instante `t`, según sus sucesos.
+function RunSim.at(state: State, t: number): (number, number)
+	local x, z = locate(state, t)
+	return x, z
 end
 
 --- Corrige la peonza propia con un punto confirmado por el servidor. Devuelve el
@@ -801,15 +827,13 @@ function RunSim.correct(state: State, t: number, x: number, z: number): number
 	if t > state.t then
 		return 0
 	end
-	local mx, mz = RunSim.at(state, t)
+	local mx, mz, index = locate(state, t)
 	local ex, ez = x - mx, z - mz
 	local err = lengthOf(ex, ez)
 	if err >= Config.Drive.tolerance then
-		for _, event in state.events do
-			if event.t >= t then
-				event.x += ex
-				event.z += ez
-			end
+		for later = index, #state.events do
+			state.events[later].x += ex
+			state.events[later].z += ez
 		end
 		state.x += ex
 		state.z += ez

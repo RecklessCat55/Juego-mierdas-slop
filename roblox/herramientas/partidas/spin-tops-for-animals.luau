@@ -172,7 +172,7 @@ return function(t)
 		for _, linea in { "zone 4", "give cow/3/1", "give bear/2/1", "give fox/1/1", "give chick/1/1", "top saw" } do
 			t.orden(p, a, linea)
 		end
-		t.orden(p, a, "cash 2000000")
+		t.orden(p, a, "cash 8000000")
 		p:corre(2)
 		local gemas = t.datos(p, a).gems
 		local menu = boton(p, a, "rebirth")
@@ -326,6 +326,126 @@ return function(t)
 		t.igual(datos.wall, p:modulo(p.servidores[1], "Shared.Util.Economy").wallHp(1), "muro tras renacer")
 	end)
 
+	--- Lanza con una peonza fuerte; la función devuelta cuenta cuántos de los animales
+	--- que había al lanzar (cualquiera de las veces) ya no están.
+	local function tirada(p, c, antes)
+		local Herd = p:modulo(p.servidores[1], "Systems.Herd")
+		antes = antes or {}
+		for id in Herd.animals do
+			antes[id] = true
+		end
+		t.orden(p, c, "launch 0.87")
+		return antes, function()
+			local n = 0
+			for id in antes do
+				if not Herd.animals[id] then
+					n += 1
+				end
+			end
+			return n
+		end
+	end
+
+	for _, corte in { "relanza", "se va", "renace", "muere" } do
+		t.caso(`a mitad de tirada ({corte}) no se pierde ni se duplica nada`, function()
+			local p = t.nueva({ creador = 1001 })
+			local a = p:entra({ nombre = "Ana", id = 1001 })
+			p:corre(4)
+			t.orden(p, a, "top phoenix")
+			t.orden(p, a, "cash 1e12")
+			p:corre(1)
+			local antes, tumbados = tirada(p, a)
+			if corte == "relanza" then
+				p:corre(25)
+				tirada(p, a, antes)
+				p:corre(30)
+			elseif corte == "se va" then
+				p:corre(1.5)
+				p:sale(a)
+				p:corre(2)
+				a = p:entra({ nombre = "Ana", id = 1001 })
+				p:corre(6)
+			elseif corte == "renace" then
+				t.orden(p, a, "zone 4")
+				p:corre(1.5)
+				local Net = p:modulo(a, "Shared.Kit.Net")
+				p:como(a, function()
+					Net.fire("Rebirth")
+				end)
+				p:corre(25)
+			else
+				p:corre(1.5)
+				a.jugador.Character.Humanoid.Health = 0
+				p:corre(30)
+			end
+			local datos = t.datos(p, a)
+			t.vale(tumbados() > 0, "la tirada no tumba nada")
+			t.igual(datos.stats.knocks, tumbados(), "premios cobrados frente a animales vencidos")
+		end)
+	end
+
+	t.caso("a quien mira le llega cada vencido, aunque quien lanza se vaya", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(4)
+		local Net = p:modulo(b, "Shared.Kit.Net")
+		local Timeline = p:modulo(b, "Shared.Util.Timeline")
+		local KIND = p:modulo(b, "Shared.Util.RunSim").KIND
+		local vistos, envios = {}, 0
+		p:como(b, function()
+			Net.on("RunMore", function(lote)
+				envios += 1
+				for _, fila in lote do
+					for _, suceso in Timeline.decode(fila[2]) do
+						if suceso.kind == KIND.Knock then
+							vistos[suceso.id] = true
+						end
+					end
+				end
+			end)
+		end)
+		t.orden(p, a, "top phoenix")
+		p:corre(1)
+		local antes, tumbados = tirada(p, a)
+		p:corre(3)
+		p:sale(a)
+		p:corre(1)
+		t.vale(tumbados() > 0, "la tirada no tumba nada")
+		local Herd = p:modulo(p.servidores[1], "Systems.Herd")
+		for id in antes do
+			t.vale(Herd.animals[id] ~= nil or vistos[id], `el vencido {id} no se ha difundido`)
+		end
+		t.vale(envios <= 45, "más de 10 envíos por segundo")
+	end)
+
+	t.caso("se conduce y se embiste; los pasos imposibles se ignoran", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Net = p:modulo(a, "Shared.Kit.Net")
+		local lados = {}
+		for _, volante in { -16, 16 } do
+			t.orden(p, a, "launch 0.87")
+			p:como(a, function()
+				Net.fire("Steer", 12, volante)
+				Net.fire("Steer", 1900, -volante)
+				Net.fire("Steer", 12, 99)
+				Net.fire("Steer", 0 / 0, 1)
+			end)
+			p:corre(1.5)
+			t.orden(p, a, "dash")
+			p:corre(0.2)
+			t.orden(p, a, "charges 3")
+			t.orden(p, a, "pickup bomb")
+			p:corre(30)
+			table.insert(lados, volante)
+		end
+		local stats = t.datos(p, a).stats
+		t.vale((stats.smashes or 0) + (stats.tackles or 0) > 0, "la embestida no golpea")
+		t.vale((stats.pickups or 0) >= 1, "la recarga forzada no se cuenta")
+	end)
+
 	t.caso("el texto de un premio por minutos dice lo que se cobra", function()
 		local p = t.nueva({ creador = 1001 })
 		local a = p:entra({ nombre = "Leo", id = 1001 })
@@ -435,7 +555,8 @@ return function(t)
 		t.orden(p, a, "top phoenix")
 		p:corre(1)
 		t.orden(p, a, "launch 0.87")
-		p:corre(0.3)
+		-- el servidor va por detrás: a los 3 s ya ha calculado algún vencido
+		p:corre(3)
 		local tumbados = 0
 		for id in antes do
 			if not Herd.animals[id] then

@@ -149,7 +149,8 @@ end
 
 --- Un animal vencido: al corral si mejora lo que hay; si no, se vende.
 --- Devuelve (se queda, dinero ganado, especie nueva).
-function Progress.addPet(player: Player, pet: Types.Pet, combo: number): (boolean, number, boolean)
+--- `mult` multiplica el dinero que paga esta caída.
+function Progress.addPet(player: Player, pet: Types.Pet, combo: number, mult: number?): (boolean, number, boolean)
 	local data = profileOf(player)
 	if not data then
 		return false, 0, false
@@ -163,7 +164,7 @@ function Progress.addPet(player: Player, pet: Types.Pet, combo: number): (boolea
 	if sold then
 		cash += Economy.sellValue(Economy.petIncome(sold) * boost)
 	end
-	cash = math.floor(cash)
+	cash = math.floor(cash * (mult or 1))
 	Wallet.add(player, "cash", cash, "Animals")
 	if stays then
 		Pub.set(player, "pets", data.pets)

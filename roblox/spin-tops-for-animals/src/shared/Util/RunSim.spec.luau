@@ -175,7 +175,7 @@ return function()
 				end
 				if not airborne[event] then
 					for zone = 1, Config.World.zones do
-						for _, other in mirror.inZone(zone) or {} do
+						for _, other in mirror.inZone(zone) do
 							local x, z = Herding.at(other.seed, other.zone, given.now + event.t)
 							local reach = r + Contact.animalRadius(other.species, other.size)
 							local overlap = reach - math.sqrt((x - event.x) ^ 2 + (z - event.z) ^ 2)
@@ -213,7 +213,7 @@ return function()
 			for index = 1, 200 do
 				orders[index] = { tick = rng:int(0, 400), wheel = if rng:chance(0.2) then nil else rng:range(-1, 1) }
 			end
-			table.sort(orders, function(a, b)
+			table.sort(orders, function(a: { tick: number }, b: { tick: number })
 				return a.tick < b.tick
 			end)
 			-- uno los recibe todos al principio; el otro, cada uno en su paso y a otro ritmo
@@ -261,7 +261,7 @@ return function()
 					after = math.max(after, (RunSim.correct(client, event.t, event.x, event.z)))
 				end
 			end
-			expect(worst < 40).to.equal(true)
+			expect(worst < 25).to.equal(true)
 			expect(after < Config.Drive.tolerance).to.equal(true)
 		end
 	end)

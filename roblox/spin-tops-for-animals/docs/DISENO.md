@@ -109,16 +109,22 @@ mejores animales. Hay 60 niveles.
 
 ### El ritmo, medido con robots
 
-Cuatro robots durante 150 minutos, dos torpes y dos hábiles, sin Nyx, misiones, regalos ni gemas:
+Cuatro robots durante 150 minutos, sin Nyx, misiones, regalos ni gemas. Dos **activos** (conducen
+hacia donde miraría el piloto, cogen las recargas que pillan de camino, embisten bien la mitad de las
+veces y lanzan perfecto la mitad) y dos **automáticos** (no tocan nada):
 
-| | |
-| --- | --- |
-| Zona 4 | 6:46–10:02 |
-| Zona 5 | 12:19–16:34 |
-| Primer renacer | 21:53–29:39 |
-| Renaceres en 150 min | 7–9, y llegan a la última zona |
-| Entre una compra y la siguiente, primera hora | Lo normal, 5–6 s los primeros 5 minutos y 12–18 s después |
-| La espera más larga, primera hora | 4:17–7:38, ahorrando para una peonza nueva o para renacer |
+| | activo | auto |
+| --- | --- | --- |
+| Zona 4 | 5:48–6:04 | 8:54–9:07 |
+| Zona 5 | 9:06–9:56 | 15:31–15:35 |
+| Primer renacer | 24:14–26:37 | 40:42–41:44 |
+| Renaceres en 150 min | 8 | 7 |
+| Tirada media (máxima) | 6,7–6,9 s (15,8 s) | 7,1 s (15,7 s) |
+| La espera más larga entre compras, 1.ª hora | 2:34–3:26 | 4:22–4:56 |
+
+Sin renacer nunca (`lune run tests/balance 240 Rebirth.cost=1e18`), un activo llega a la zona 12 hacia
+el minuto 121–123 y ninguna mejora de Imán, Giro o Corral se agota antes del minuto 106: siempre quedan
+al menos tres vivas hasta la última zona.
 
 Se repite con `lune run tests/balance 150`. Sirve para comparar cambios, no para adivinar lo que hará
 la gente: los robots ni se aburren ni se distraen.

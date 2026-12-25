@@ -41,6 +41,13 @@ Runs.boons = function(_player: Player, stats: Types.RunStats): (Types.RunStats, 
 	return stats, nil
 end
 
+--- Ganchos (docs/DOPAMINA.md): TODO el dinero que paga una caída se multiplica por
+--- `cashMultiplier`, y `observe` ve todos los sucesos aplicados de cada tirada.
+Runs.cashMultiplier = function(_player: Player): number
+	return 1
+end
+Runs.observe = function(_player: Player, _events: { Types.RunEvent }) end
+
 --- Pago pendiente de una tirada en curso
 type Due = { t: number, pay: () -> () }
 type Live = {
@@ -64,7 +71,7 @@ local seeds = Rng.new(os.time() * 31 + math.random(1, 1e6))
 local function catch(player: Player, animal: Types.Animal, combo: number)
 	local species = Species.list[animal.species]
 	local pet: Types.Pet = { s = species.id, z = animal.size, m = animal.mutation }
-	local kept, cash, isNew = Progress.addPet(player, pet, combo)
+	local kept, cash, isNew = Progress.addPet(player, pet, combo, Runs.cashMultiplier(player))
 	Stats.add(player, "knocks", 1)
 	if animal.size > 1 then
 		Stats.add(player, "bigs", 1)
@@ -103,6 +110,7 @@ local function digest(run: Live, events: { Types.RunEvent })
 	local player = run.player
 	local state = run.state
 	local KIND = RunSim.KIND
+	Runs.observe(player, events)
 	for _, event in events do
 		if event.kind == KIND.Knock then
 			local animal = run.fallen[event.id]
@@ -283,6 +291,7 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	local run: Live = { player = player, state = state, clock = clock, dues = {}, fallen = fallen, closed = false }
 	live[player] = run
 	local events = RunSim.drain(state)
+	digest(run, events)
 
 	Stats.add(player, "launches", 1)
 	if perfect then

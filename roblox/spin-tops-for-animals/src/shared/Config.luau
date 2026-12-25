@@ -45,7 +45,7 @@ Config.Run = {
 	rookieMagnet = 46,
 	--- lanzamientos necesarios para desbloquear el lanzamiento automático (gratis)
 	autoAfter = 12,
-	autoPower = 0.7,
+	autoPower = 0.1,
 	--- el servidor calcula este margen por delante de lo que se ve, cada `tick` s
 	--- el servidor calcula con este retraso, para que quepa el volante de quien juega
 	lag = 0.25,
@@ -161,11 +161,13 @@ Config.Pickups = {
 
 --- coste = cost · (1 + nivel)^costPower · costGrowth^nivel: los primeros niveles son
 --- casi gratis y después cada zona pide un esfuerzo parecido
+--- `knee`/`late`: a partir de ese nivel cada uno cuesta `late` veces más (además de
+--- costGrowth), para que ninguna mejora se agote antes de la última zona.
 Config.Upgrades = {
 	power = { base = 6, growth = 1.1, cost = 14, costPower = 1.2, costGrowth = 1.18, max = 400 },
 	spin = { base = 8, step = 1, cost = 60, costPower = 1.5, costGrowth = 1.3, max = 52 },
-	magnet = { base = 15, step = 2, cost = 45, costPower = 1.5, costGrowth = 1.45, max = 24 },
-	pen = { base = 8, step = 1, cost = 400, costPower = 1, costGrowth = 2.6, max = 12 },
+	magnet = { base = 15, step = 2, cost = 45, costPower = 1.5, costGrowth = 1.45, max = 24, knee = 14, late = 1.9 },
+	pen = { base = 8, step = 1, cost = 400, costPower = 1, costGrowth = 2.6, max = 12, knee = 6, late = 2.6 },
 }
 
 Config.Animals = {
@@ -194,7 +196,7 @@ Config.Rebirth = {
 	firstZone = 4,
 	cashStep = 0.5,
 	powerStep = 0.3,
-	cost = 2e6,
+	cost = 8e6,
 	costPerZone = 5,
 	--- animales que conservas
 	keep = 3,

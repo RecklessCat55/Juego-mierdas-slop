@@ -13,7 +13,8 @@ local Economy = {}
 
 function Economy.upgradeCost(kind: string, level: number): number
 	local def = (Config.Upgrades :: any)[kind]
-	return math.floor(def.cost * (1 + level) ^ def.costPower * def.costGrowth ^ level)
+	local late = if def.knee and level > def.knee then def.late ^ (level - def.knee) else 1
+	return math.floor(def.cost * (1 + level) ^ def.costPower * def.costGrowth ^ level * late)
 end
 
 function Economy.upgradeMax(kind: string): number

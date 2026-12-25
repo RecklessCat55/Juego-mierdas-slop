@@ -185,7 +185,8 @@ function Herding.push(seed: number, zone: number, value: number, at: number)
 		fx, fz = offsetOf(last, at)
 		-- si aún no ha empezado a volver, el empujón se suma entero al anterior
 		bx, bz = fx, fz
-		if at - last.at < Herding.HOLD then
+		-- un apartón instantáneo parte de donde se le ve ahora
+		if not instant and at - last.at < Herding.HOLD then
 			bx, bz = last.tx, last.tz
 		end
 	end

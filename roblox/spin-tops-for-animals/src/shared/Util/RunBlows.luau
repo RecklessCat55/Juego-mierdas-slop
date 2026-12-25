@@ -158,7 +158,7 @@ end
 function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scale: number, carom: boolean): boolean
 	local stats, mods, rng = state.input.stats, state.mods, state.input.rng
 	local trait = Traits.of(animal.species)
-	if trait == "dodge" and not state.dodged[animal.id] then
+	if trait == "dodge" and not carom and not state.dodged[animal.id] then
 		state.dodged[animal.id] = true
 		RunState.emit(state, KIND.Miss, animal.id, 0)
 		return false
