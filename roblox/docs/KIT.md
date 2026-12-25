@@ -72,10 +72,15 @@ c:tocaMundo(Vector3)  c:baja(x, y)  c:sube()  c:ve(punto)   -- c.guiJugador c.ju
 p:modulo(c, "Controllers.Launcher")          -- módulo vivo del cliente ("Shared.Kit.Loc", "Kit.Store"…)
 p:modulo(p.servidores[1], "Systems.Runs")    -- o del servidor
 p:como(mundo, function() … end)              -- ejecuta código dentro de ese mundo
+p:cierra(servidor, conGente)                 -- cierra el servidor; `true` = sin echar antes a nadie
 fs.writeFile("x.json", Volcado.foto(c, { camara = CFrame, fov = 70, sinInterfaz = true }))
 -- p.fallos p.avisos p.textos p.trafico p.nube(.fallos = prob) p.servidores p.clientes
+-- p.nube.fallan.UserOwnsGamePassAsync = 3   (fallan las 3 próximas llamadas a ese método)
 ```
 
+- Como en Roblox, un recibo sin confirmar sólo se repite al volver a entrar o con otra compra
+  (`Servicios.recibo(servidor, userId, productId)` crea uno; `Servicios.ajuste(p.nube, clave,
+  valor)` cambia la configuración en caliente; `Servicios` = `herramientas/mundo/servicios`).
 - `DISPOSITIVOS`: `escritorio`, `movil`, `movilPequeno`, `tableta`.
 - Órdenes de prueba (sólo creador o Studio), por el mismo camino que el juego real:
   `p:como(p.servidores[1], function() Cheats.run(c.jugadorServidor, "cash 1e6") end)` con
@@ -108,13 +113,14 @@ exacto de luces y materiales. Antes de publicar hay que probar en Studio.
 - **KitRemotes** (S2C State, Reward, Toast; C2S Ready, BuyPass, BuyProduct, WatchAd, ClaimQuest, ClaimDaily, ClaimGift, Redeem, InviteOpened, SetSetting, Tip, Cheat) y **KitStrings**.
 
 ### server
-- **Data** `onLoad(orden, fn(player, data, esNuevo))`, `onLeave(fn)`, `get(player)`, `profile`, `players()` (con perfil cargado), `message(userId, {kind=…})`, `onMessage`. Perfil = tabla viva; ProfileStore guarda y bloquea la sesión.
+- **Data** `onLoad(orden, fn(player, data, esNuevo))`, `onLeave(fn)` (al irse, al cerrarse el servidor o si otro toma la sesión; siempre antes de guardar), `get(player)`, `profile`, `players()` (con perfil cargado), `message(userId, {kind=…})`, `onMessage`. Perfil = tabla viva; ProfileStore guarda y bloquea la sesión.
 - **Pub** estado público de cada jugador: `set(player, clave, valor)`, `get`, `onReady(fn(player))` (fotos completas para quien llega). Agrupa a 10 Hz.
 - **Wallet** `balance add(player, "cash"|"gems", n, origen, sku?) canAfford spend(…): boolean set`
 - **Stats** `get add(player, nombre, n) max` (las misiones miran aquí) · **Analytics** `step event(player, nombre, n?) funnel flow`
 - **Boosts** `define(id, {stat, mult}) provide(stat, fn(player) -> mult) onChange(fn) multiplier(player, stat) give(player, id, segs) giveServer(id, segs)`
-- **Rewards** `Reward = {kind, n?, id?, min?}` (cash = minutos de ingresos con mínimo, gems, boost, y los que registre el juego) · `register(kind, fn) setIncome(fn) grant(player, reward, origen, callado?)`
-- **Market** `owns(player, pase) PassGranted Bought simulate(player, clave)` · **LiveConfig** `get number`
+- **Rewards** `Reward = {kind, n?, id?, min?}` (cash = minutos de ingresos con mínimo, gems, boost, y los que registre el juego) · `register(kind, fn) setIncome(fn) publish(player) grant(player, reward, origen, callado?)`. La clave pública `base` es el ingreso por segundo sin pases ni potenciadores, con el que se pagan (y se deben describir) los premios por minutos; `publish` la pone al momento y, sin llamarlo, se refresca cada segundo
+- **Market** `owns(player, pase) PassGranted Bought simulate(player, clave)`. Un pase comprado se entrega cuando `UserOwnsGamePassAsync` lo confirma (la señal del cliente no basta); quien tiene el pase `vip` lleva el atributo `Vip = true` en su `Player` (replicado) · **LiveConfig** `get number onChange(fn)` (al llegar valores nuevos; `Boosts` ya avisa por `onChange`)
+- En una misión, `when(data, missing) -> boolean` dice si ahora se pueden hacer `missing` más: si no, ni sale ni se queda entre las activas (se revisa al entrar y al cobrar otra)
 - **Quests/Daily/Codes/Social/Boards/Settings/Tips/Cheats** `.start(…)`; **Cheats** `register(nombre, fn(player, args) -> texto?)`
 
 ### client

@@ -191,7 +191,7 @@ uno en cada zona donde haya alguien. Con el cielo despejado sólo hay un 2 % de 
 | --- | --- |
 | Cuándo | A los :05, :15, :25, :35, :45 y :55 de cada hora, en todos los servidores |
 | Dura | 80 segundos; 30 antes sale el aviso |
-| Vida | 12 + 50 por cada persona que pelea |
+| Vida | 12 + 50 por cada persona que pelea a la vez (salir y volver a entrar no la sube) |
 | Cómo se le gana | **Cambiando de intensidad.** Cada 11 s lee la que más usa el servidor (suave, media o fuerte) y se blinda: contra esa entra el 35 % del daño; contra las otras, el 180 % |
 | Si te caes | Tienes 4 s para que otra peonza te toque y te levante con medio giro. Si no, vuelves a lanzar |
 | Al 50 % de vida | Se enfurece y persigue más deprisa |
@@ -210,7 +210,7 @@ lleva dos meses.
 | x2 Dinero · x2 Fuerza | 249 · 299 | Para siempre |
 | Giro Rápido | 149 | Las tiradas van un 60 % más rápido |
 | +6 Huecos de Corral | 129 | Para siempre |
-| VIP | 199 | +20 % de dinero |
+| VIP | 199 | +20 % de dinero y el nombre dorado |
 | Fiesta en el Server | 99 | Dinero x2 **para todo el servidor**, 15 min |
 | x2 Fuerza 15 min | 39 | |
 | Propina · Hucha · Cofre | 25 · 89 · 249 | 30, 150 o 600 minutos de tus ingresos |

@@ -6,49 +6,39 @@
 			"",
 			"🌀 Stop the needle in the green for a PERFECT launch and chain combos",
 			"🐶 Find 54 animals in 12 zones, from the Meadow to The Void",
-			"🌈 Watch the sky: the weather can turn animals Golden, Frozen, Candy, Rainbow or Shadow",
+			"🌈 Watch the sky: the weather can turn animals Golden, Frozen, Shocked, Candy, Rainbow or Shadow",
 			"🧱 Break the walls to open new zones, and unlock tops with new tricks",
 			"👑 Every 10 minutes Nyx and her giant top take over the stadium. Beat her together with the whole server!",
 			"🔁 Rebirth and start over, but stronger",
 			"",
-			"Up to 8 players per server, and playing with friends earns extra cash. Play on computer, phone and tablet, in English, Spanish and Portuguese. The shop is optional and nothing in it is random.",
-			"",
-			"Made by RecklessCat55"
+			"Up to 8 players per server, and playing with friends earns extra cash. Play on computer, phone and tablet, in English, Spanish and Portuguese. The shop is optional and nothing in it is random."
 		],
 		"es-es": [
 			"¡Lanza peonzas a un campo lleno de animales, maréalos y llévatelos a casa! Cada animal mareado de tu corral te da dinero, incluso cuando no estás.",
 			"",
 			"🌀 Para la aguja en lo verde para clavar un lanzamiento PERFECTO y encadena combos",
 			"🐶 Descubre 54 animales en 12 zonas, de la Pradera a El Vacío",
-			"🌈 Mira el cielo: según el tiempo, los animales salen de Oro, de Hielo, de Caramelo, Arcoíris o de Sombra",
+			"🌈 Mira el cielo: según el tiempo, los animales salen de Oro, de Hielo, de Rayos, de Caramelo, Arcoíris o de Sombra",
 			"🧱 Rompe los muros para abrir zonas y consigue peonzas con trucos nuevos",
 			"👑 Cada 10 minutos, Nyx y su peonza gigante toman el estadio. ¡Vencedla entre todo el servidor!",
 			"🔁 Renace y empieza otra vez, pero más fuerte",
 			"",
-			"Hasta 8 jugadores por servidor, y con amigos ganas más dinero. En ordenador, móvil y tableta, en español, inglés y portugués. La tienda es opcional y no vende nada al azar.",
-			"",
-			"Creado por RecklessCat55"
+			"Hasta 8 jugadores por servidor, y con amigos ganas más dinero. En ordenador, móvil y tableta, en español, inglés y portugués. La tienda es opcional y no vende nada al azar."
 		],
 		"pt-br": [
 			"Lance piões em um campo cheio de animais, deixe todos tontos e leve para casa! Cada animal tonto do seu curral rende dinheiro, até quando você não está.",
 			"",
 			"🌀 Pare a agulha no verde para um lançamento PERFEITO e encadeie combos",
 			"🐶 Descubra 54 animais em 12 zonas, da Campina até O Vazio",
-			"🌈 Olhe o céu: conforme o tempo, os animais ficam de Ouro, de Gelo, de Doce, Arco-íris ou das Sombras",
+			"🌈 Olhe o céu: conforme o tempo, os animais ficam de Ouro, de Gelo, de Raios, de Doce, Arco-íris ou das Sombras",
 			"🧱 Quebre os muros para abrir zonas e consiga piões com truques novos",
 			"👑 A cada 10 minutos, a Nyx e seu pião gigante tomam o estádio. Vença com o servidor inteiro!",
 			"🔁 Renasça e comece de novo, mas mais forte",
 			"",
-			"Até 8 jogadores por servidor, e com amigos você ganha mais dinheiro. No computador, celular e tablet, em português, inglês e espanhol. A loja é opcional e não vende nada aleatório.",
-			"",
-			"Criado por RecklessCat55"
+			"Até 8 jogadores por servidor, e com amigos você ganha mais dinheiro. No computador, celular e tablet, em português, inglês e espanhol. A loja é opcional e não vende nada aleatório."
 		]
 	},
 	"parrafo_es": "🇪🇸 También en español: lanza peonzas, marea animales y llena tu corral. Hasta 8 jugadores por servidor.",
-	"nombre_traducido": {
-		"es-es": "Spin Tops For Animals 🌀🐶",
-		"pt-br": "Spin Tops For Animals 🌀🐶"
-	},
 	"jugadores_maximos": 8,
 	"dispositivos": {
 		"ordenador": true,
@@ -66,15 +56,19 @@
 	"miniaturas": [
 		{
 			"fichero": "marketing/miniatura-1.png",
-			"texto": "A spinning top knocking dizzy animals around the field"
+			"texto": "A spinning top sends dizzy animals flying with a big combo"
 		},
 		{
 			"fichero": "marketing/miniatura-2.png",
-			"texto": "The whole server fighting the giant top of Nyx"
+			"texto": "A giant Titan animal towers over a player and smaller animals in the snow"
 		},
 		{
 			"fichero": "marketing/miniatura-3.png",
-			"texto": "A pen full of golden, frozen and candy animals"
+			"texto": "Players launch their tops together at the giant boss top of Nyx"
+		},
+		{
+			"fichero": "marketing/miniatura-4.png",
+			"texto": "A crowd of dizzy animals surrounded by cash"
 		}
 	],
 	"audio": {

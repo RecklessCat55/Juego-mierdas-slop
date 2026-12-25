@@ -47,6 +47,8 @@ local since = 0
 local heading = Vector3.zAxis
 local lean = Vector3.yAxis
 local seat: Vector3? = nil
+--- alto y cola del coche al que se va subido
+local tall, tail = 0, 0
 local aim = Vector3.zero
 local last: Vector3? = nil
 local pace = 0
@@ -107,7 +109,9 @@ function CameraRig.track()
 end
 
 --- Subida a algo que se mueve. `frame` se llama cada fotograma; nil = se acabó.
-function CameraRig.ride(frame: () -> CFrame?)
+--- `height` y `rear` son lo que sobresale del marco: un coche gigante se ve de más lejos.
+function CameraRig.ride(frame: () -> CFrame?, height: number?, rear: number?)
+	tall, tail = height or 0, rear or 0
 	enter("ride", frame)
 end
 
@@ -141,7 +145,7 @@ local function above(plot: CFrame): (CFrame, number)
 end
 
 --- Detrás y encima de un coche, con el morro a la vista. No copia sus volteretas: en
---- un rizo la cámara mantiene el rumbo y el «arriba», y quien da la vuelta es el coche.
+--- un rizo o un tirabuzón la cámara se queda donde estaba y mira cómo lo da.
 local function onBoard(car: CFrame, dt: number, high: number, back: number): (CFrame, number)
 	local calm = Fx.isCalm()
 	local flat = car.LookVector * Vector3.new(1, 0, 1)
@@ -162,7 +166,11 @@ local function onBoard(car: CFrame, dt: number, high: number, back: number): (CF
 	local target = car.Position + heading * 5 + Vector3.yAxis * 2
 	local snap = 1 - math.exp(-(if calm then 7 else 11) * dt)
 	local old = seat
-	if old and (eye - old).Magnitude < 60 then
+	if old and not upright and (car.Position - old).Magnitude < 80 then
+		-- si siguiera al coche, en lo alto del rizo miraría la pista por detrás
+		eye = old :: Vector3
+		target = aim:Lerp(car.Position, snap)
+	elseif old and (eye - old).Magnitude < 60 then
 		eye = old:Lerp(eye, snap)
 		target = aim:Lerp(target, snap)
 	end
@@ -183,7 +191,7 @@ local function goal(dt: number): (CFrame?, number)
 			return nil, 0
 		end
 		if mode == "ride" then
-			return onBoard(car, dt, 6.5, 13)
+			return onBoard(car, dt, math.max(6.5, tall * 1.5), math.max(13, tail + 12))
 		end
 		return onBoard(car, dt, 15, 27)
 	end

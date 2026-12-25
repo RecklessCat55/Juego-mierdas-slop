@@ -2,6 +2,7 @@
 --[[ Partidas propias de Spin Tops For Animals: se juegan pulsando los botones de verdad. ]]
 local Interfaz = require("../mundo/interfaz")
 local Reloj = require("../mundo/reloj")
+local Servicios = require("../mundo/servicios")
 
 return function(t)
 	--- Texto del botón grande según el idioma de cada cual.
@@ -312,10 +313,8 @@ return function(t)
 		t.orden(p, a, "zone 4")
 		t.orden(p, a, "cash 1e12")
 		local Net = p:modulo(a, "Shared.Kit.Net")
-		t.vale(listo(p, a, 5), "no puede lanzar")
-		p:como(a, function()
-			Net.fire("Launch", 0, 1)
-		end)
+		p:corre(1)
+		t.orden(p, a, "launch 1")
 		p:corre(0.5)
 		p:como(a, function()
 			Net.fire("Rebirth")
@@ -331,7 +330,7 @@ return function(t)
 		local p = t.nueva({ creador = 1001 })
 		local a = p:entra({ nombre = "Leo", id = 1001 })
 		p:corre(4)
-		t.orden(p, a, "give 3/2/1")
+		t.orden(p, a, "give capybara/3/2")
 		for _, pase in { "x2cash", "vip" } do
 			t.orden(p, a, `buy {pase}`)
 		end
@@ -399,20 +398,25 @@ return function(t)
 		local a = p:entra({ nombre = "Leo", id = 1001 })
 		p:corre(4)
 		t.orden(p, a, "zone 2")
-		t.vale(listo(p, a, 5), "no puede lanzar")
-		lanza(p, a, 0.87)
-		t.vale(listo(p, a), "la tirada no termina")
-		p:corre(3)
+		local RunView = p:modulo(a, "Controllers.RunView")
+		-- con la orden de prueba: no depende de que la interfaz esté libre a esa hora
+		local function tirada()
+			p:corre(1)
+			t.orden(p, a, "launch 0.87")
+			p:corre(0.5)
+			t.vale(RunView.isPlaying(), "no ha lanzado")
+			p:hasta(40, function()
+				return not RunView.isPlaying()
+			end)
+			p:corre(3)
+		end
+		tirada()
 		t.igual(t.datos(p, a).start, 2, "juega en la zona recién abierta")
 		local Net = p:modulo(a, "Shared.Kit.Net")
 		p:como(a, function()
 			Net.fire("SetStart", 1)
 		end)
-		p:corre(2)
-		t.vale(listo(p, a, 5), "no puede lanzar otra vez")
-		lanza(p, a, 0.87)
-		t.vale(listo(p, a), "la segunda tirada no termina")
-		p:corre(1)
+		tirada()
 		t.igual(t.datos(p, a).start, 1, "zona elegida a mano")
 	end)
 
@@ -427,8 +431,10 @@ return function(t)
 		for id in Herd.animals do
 			antes[id] = true
 		end
-		t.vale(listo(p, a, 5), "no puede lanzar")
-		lanza(p, a, 0.87)
+		-- con la peonza inicial y según el azar puede no tumbar nada
+		t.orden(p, a, "top phoenix")
+		p:corre(1)
+		t.orden(p, a, "launch 0.87")
 		p:corre(0.3)
 		local tumbados = 0
 		for id in antes do
@@ -466,6 +472,19 @@ return function(t)
 		for _, mision in activas do
 			t.vale(mision.id ~= "found", "sigue pidiendo especies que no quedan")
 		end
+	end)
+
+	t.caso("un ajuste en caliente cambia lo que gana cada uno sin reiniciar", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Leo", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "give capybara/3/2")
+		p:corre(2)
+		local antes = t.publico(p, a, "cps")
+		t.vale(antes > 0, "el animal no da dinero")
+		Servicios.ajuste(p.nube, "cash_mult", 2)
+		p:corre(2)
+		t.cerca(t.publico(p, a, "cps"), antes * 2, 0.01, "ingresos con dinero x2")
 	end)
 
 	t.caso("la pantalla no tapa los controles del móvil", function()

@@ -48,6 +48,9 @@ type Car = {
 	model: Model,
 	root: BasePart,
 	size: number,
+	--- alto del techo y cola, medidos desde la raíz (para la burbuja y la cámara)
+	top: number,
+	rear: number,
 	--- sitio en la pista (1 = el mejor)
 	slot: number,
 	--- parte de la vuelta de ventaja que se ve (se arrima a la de su sitio)
@@ -311,11 +314,12 @@ local function payday(plot: Plot, clock: number)
 		cashSigns[cashAt] = slot
 	end
 	local finish = (plot.origin * TrackPath.at(plot.path :: TrackPath.Path, 0)).Position
-	local at = finish + Vector3.new((cashAt % 3 - 1) * 3.5, 5 + cashAt % 2 * 2, 0)
+	local at = finish + Vector3.new((cashAt % 3 - 1) * 3.5, 11 + cashAt % 2 * 2, 0)
 	show(slot, at, "+" .. Fmt.cash(owed), if owedParty then Ui.YELLOW else Ui.GREEN, 1.15)
 	owed, owedParty = 0, false
 	Sfx.play("cash", nil, 0.7)
-	if clock - lastCoins > 1.2 and CameraRig.mode() ~= "race" then
+	local mode = CameraRig.mode()
+	if clock - lastCoins > 1.2 and mode ~= "race" and mode ~= "build" then
 		local camera = workspace.CurrentCamera
 		local point, visible = camera:WorldToScreenPoint(finish + Vector3.new(0, 4, 0))
 		if visible then
@@ -334,7 +338,7 @@ local function gatePop(plot: Plot, slot: number, car: Car, stage: number, party:
 		return
 	end
 	local clock = os.clock()
-	if clock - (popped[slot] or 0) < 0.3 then
+	if clock - (popped[slot] or 0) < 0.7 then
 		return
 	end
 	popped[slot] = clock
@@ -351,17 +355,16 @@ local function gatePop(plot: Plot, slot: number, car: Car, stage: number, party:
 		text = "×" .. string.format("%.2f", after / before):gsub("0+$", ""):gsub("%.$", "")
 	end
 	local at = plot.origin * TrackPath.at(plot.path :: TrackPath.Path, plot.gateAt[slot])
-	show(float, at.Position + Vector3.new(0, 9, 0), text, GateArt.color(gate.k):Lerp(WHITE, 0.35), 0.8)
+	show(float, at.Position + Vector3.new(0, GateArt.TOP + 1, 0), text, GateArt.color(gate.k):Lerp(WHITE, 0.35), 0.8)
 end
 
 -- ─────────────────────────────── Coches ────────────────────────────
 
 local function newBubble(car: Car): Bubble
-	local scale = TRACK_SCALE[car.size]
 	local gui: BillboardGui = Ui.new("BillboardGui", {
 		Name = "Value",
 		Size = UDim2.new(3.4, 34, 1.65, 15),
-		StudsOffsetWorldSpace = Vector3.new(0, 5.2 * scale + 1.2, 0),
+		StudsOffsetWorldSpace = Vector3.new(0, car.top + 1.6, 0),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
 		MaxDistance = 320,
@@ -446,6 +449,18 @@ local function paintEffects(effects: Effects, fast: boolean, crashed: boolean, g
 	end
 end
 
+local function extents(model: Model, root: BasePart): (number, number)
+	local top, rear = 0, 0
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") and part ~= root and part.Transparency < 1 then
+			local at = root.CFrame:PointToObjectSpace(part.Position)
+			top = math.max(top, at.Y + part.Size.Y / 2)
+			rear = math.max(rear, at.Z + part.Size.Z / 2)
+		end
+	end
+	return top, rear
+end
+
 local function makeCar(plot: Plot, key: string, slot: number): Car?
 	local row = string.split(key, "/")
 	local id, size, mutation = row[1], tonumber(row[2]) or 1, tonumber(row[3]) or 1
@@ -454,7 +469,10 @@ local function makeCar(plot: Plot, key: string, slot: number): Car?
 	end
 	size = math.clamp(size, 1, #TRACK_SCALE)
 	local model, root = Make.rig("Car", CarArt.pieces(id, mutation), TRACK_SCALE[size])
+	local top, rear = extents(model, root)
 	local car: Car = {
+		top = top,
+		rear = rear,
 		key = key,
 		model = model,
 		root = root,
@@ -582,6 +600,12 @@ local function syncArches(plot: Plot, detail: GateArt.Detail)
 	end
 end
 
+--- los «+» sólo estorban cuando se va subido o se corre
+local function ghostsShown(): boolean
+	local mode = CameraRig.mode()
+	return mode ~= "ride" and mode ~= "race"
+end
+
 local function dropGhost(slot: number)
 	local ghost = ghosts[slot]
 	if ghost then
@@ -620,6 +644,7 @@ local function syncGhosts(plot: Plot?)
 				Active = true,
 				ResetOnSpawn = false,
 				MaxDistance = 300,
+				Enabled = ghostsShown(),
 				Adornee = pad,
 				Parent = overlay,
 			})
@@ -1072,7 +1097,7 @@ local function ride(car: Car)
 	Sfx.play("ride")
 	CameraRig.ride(function(): CFrame?
 		return if car.model.Parent then car.frame else nil
-	end)
+	end, car.top, car.rear)
 end
 
 local function watchTaps()
@@ -1222,6 +1247,12 @@ function TrackView.start()
 				redrawAll()
 			end
 		end)
+	end)
+	CameraRig.Changed:Connect(function()
+		local shown = ghostsShown()
+		for _, ghost in ghosts do
+			ghost.gui.Enabled = shown
+		end
 	end)
 	watchTaps()
 end
