@@ -28,7 +28,8 @@ local Sfx = {}
 local VOICES = 5
 local ATLAS_VOICES = 16
 local ATLAS_VOLUME = 0.6
-local MUSIC_VOLUME = 0.28
+--- las pistas vienen a -16 LUFS: más alta, taparía los efectos flojos (clics, golpes)
+local MUSIC_VOLUME = 0.25
 local FADE = TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 --- pentatónica mayor: cualquier nota suena bien con cualquier otra
 local SCALE = { 0, 2, 4, 7, 9 }

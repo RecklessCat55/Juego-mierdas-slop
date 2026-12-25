@@ -259,13 +259,6 @@ def centroide(x: np.ndarray) -> float:
     return float((e * f).sum() / max(e.sum(), 1e-12))
 
 
-def ataque_ms(x: np.ndarray) -> float:
-    """Lo que tarda en llegar a la mitad de su nivel máximo (envolvente de 3 ms)."""
-    n = round(0.003 * SR)
-    e = np.sqrt(np.convolve((x**2).sum(axis=1), np.ones(n) / n, "same"))
-    return float(np.argmax(e >= 0.5 * e.max()) / SR * 1000)
-
-
 # ------------------------------------------------------------------ instrumentos sueltos
 
 
@@ -292,7 +285,7 @@ def metal(f: float, dur: float, sube: float = 0.025, brillo: float = 1.0) -> np.
     """Viento metal de juguete: cuanto más fuerte, más armónicos."""
     t = eje(dur)
     env = arco(t, sube, min(0.16, dur * 0.5)) * (0.72 + 0.28 * np.exp(-t / 0.09))
-    vibra = f * (1 + 0.006 * np.sin(PI2 * 5.3 * t) * np.clip((t - 0.18) / 0.2, 0, 1)) * semi(-0.35 * 1) ** np.exp(-t / 0.012)
+    vibra = f * (1 + 0.006 * np.sin(PI2 * 5.3 * t) * np.clip((t - 0.18) / 0.2, 0, 1)) * semi(-0.35) ** np.exp(-t / 0.012)
     giro = PI2 * np.cumsum(vibra) / SR
     y = np.zeros(len(t))
     for k in range(1, 15):
@@ -340,7 +333,6 @@ def voz(altura: np.ndarray, env: np.ndarray, vocal: tuple, r: np.random.Generato
 
 
 VOCAL_I = ((360, 5, 1.0), (2_350, 9, 0.55), (3_050, 9, 0.28))
-VOCAL_E = ((560, 5, 1.0), (2_050, 8, 0.55), (2_900, 9, 0.25))
 VOCAL_A = ((900, 5, 1.0), (1_500, 7, 0.7), (2_800, 9, 0.22))
 
 # ------------------------------------------------------------------ efectos
@@ -1012,7 +1004,7 @@ class Tema:
             x, i = x[n:], 0
 
     def linea(self, bus: str, melodia: list, armonicos: list[float], aire: float = 0.05, vibra: float = 0.006, lado: float = 0.0):
-        """Voz que canta de un tirón (silbido, ocarina): liga las notas, vibra y respira."""
+        """Voz que canta de un tirón (silbido, flauta): liga las notas, vibra y respira."""
         n = self.largo
         tono, nivel, desde, entra = np.zeros(n), np.zeros(n), np.ones(n), np.zeros(n)
         for i, (pulso, dur, nota) in enumerate(melodia):
@@ -1045,12 +1037,8 @@ class Tema:
         y = sum(a * np.sin(k * giro) for k, a in enumerate(armonicos, 1) if a)
         # el aire: ruido estrecho alrededor de la nota
         y += aire * np.sin(giro + 0.5) * filtra(self.azar.standard_normal(n), biquad("bajo", 420), vuelta=True) * 9
-        self.pon_entera(bus, y * nivel, lado)
-
-    def pon_entera(self, bus: str, x: np.ndarray, lado: float = 0.0):
         angulo = (lado + 1) * np.pi / 4
-        x = x[:, None] * np.array([math.cos(angulo), math.sin(angulo)]) * math.sqrt(2)
-        self.buses[bus] = self.buses.get(bus, 0) + x
+        self.buses[bus] = (y * nivel)[:, None] * np.array([math.cos(angulo), math.sin(angulo)]) * math.sqrt(2)
 
     def mezcla(self, mandos: dict[str, tuple], objetivo: float, t60: float) -> tuple[np.ndarray, list[str]]:
         """mandos: bus → (LUFS, envío a la sala, envío al eco, filtros). Suma y masteriza."""
@@ -1118,7 +1106,7 @@ def comprime(x: np.ndarray, razon: float = 2.2, ataque: float = 0.02, suelta: fl
     quiere = np.maximum(0, nivel - umbral) * (1 - 1 / razon)
     sube, baja = math.exp(-paso / SR / ataque), math.exp(-paso / SR / suelta)
     baja_db, actual = np.zeros(m), 0.0
-    for vuelta in range(2):
+    for _ in range(2):
         for i, q in enumerate(quiere):
             c = sube if q > actual else baja
             actual = q + (actual - q) * c
@@ -1471,7 +1459,7 @@ def musica_pista() -> tuple[np.ndarray, list[str]]:
         f" | .:4 g5 b5 e6:2 | .:4 a5 c6 f#6:2 | .:4 f#5 a5 d6:2 | .:4 e5 g5 b5:2 | .:8 | .:4 a5 c6 d6:2 | .:8 | .:4 g5 b5 d6 f6"
         f" | {calla} | {B}"
     )
-    for p, dur, n in pianito_dice:
+    for p, _, n in pianito_dice:
         lead = 16 <= p < 80 or p >= 128
         tema.pon("pianito", p, pianito(n), 1.0 if lead else 0.6, 0.1)
         if lead:
@@ -1510,7 +1498,7 @@ def musica_pista() -> tuple[np.ndarray, list[str]]:
             tema.pon("colchon", p, colchon(acorde, tema.dura(p, 2)), 1.0 if canto or puente else 0.7)
 
     corre = "c5 e5 g5 b5 c6 b5 g5 e5 | c#5 e5 g5 bb5 c#6 bb5 g5 e5 | d5 g5 b5 d6 b5 g5 d5 b4 | d5 f#5 a5 c6 a5 f#5 d5 ."
-    for p, dur, n in tema.canta(corre, 112):
+    for p, _, n in tema.canta(corre, 112):
         tema.pon("doble", p, lamina(n, 0.7), 0.9 if p % 1 else 1.1, 0.1)
         tema.pon("doble", p, lamina(n - 12, 0.7), 0.5, -0.1)
 
