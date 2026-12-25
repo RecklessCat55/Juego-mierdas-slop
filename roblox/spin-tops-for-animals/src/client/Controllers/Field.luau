@@ -58,6 +58,7 @@ type View = {
 	bar: Frame,
 	trait: Types.Trait?,
 	special: boolean,
+	epic: boolean,
 	height: number,
 	scale: number,
 	radius: number,
@@ -110,7 +111,7 @@ local SHELL = Color3.fromRGB(150, 225, 255)
 local SQUASH_TIME, JELLY_TIME, JUMP_TIME = 0.26, 0.5, 0.55
 local FALL_TIME, ROLL_TIME = 0.9, 0.65
 --- durante la tirada, hasta dónde se lee el nombre (cualquiera / sólo los especiales)
-local NEAR_NAME, FAR_NAME = 28, 80
+local NAMES = 4
 local SIGN_WALK = UDim2.fromScale(9, 3.4)
 local SIGN_RUN = UDim2.new(4, 90, 1.5, 36)
 
@@ -324,6 +325,7 @@ local function buildView(animal: Types.Animal): View
 		bar = bar,
 		trait = trait,
 		special = special,
+		epic = species.rarity ~= "Common" and species.rarity ~= "Rare",
 		height = height,
 		scale = scale,
 		radius = radius,
@@ -366,22 +368,30 @@ local function dropView(id: number)
 	end
 end
 
---- Qué carteles se enseñan: en la tirada, sólo lo que se puede leer.
+--- Nombres: sólo los más cercanos a la peonza (o a donde se apunta) y siempre los
+--- épicos o mejores; el resto se amontonaba.
 local function paintSigns()
 	local eye = runAt
 	local camera = workspace.CurrentCamera.CFrame.Position
+	local aim = eye or Field.positionOf(Field.focus) or camera
+	type Near = { id: number, distance: number }
+	local near: { Near } = {}
 	for id, view in views do
-		local animal = Field.animals[id]
-		if animal then
-			local position = view.root.Position
-			local shown
-			if eye then
-				local distance = (position - eye).Magnitude
-				shown = position.Z > eye.Z - 6 and (distance < NEAR_NAME or (view.special and distance < FAR_NAME))
-			else
-				local distance = (position - camera).Magnitude
-				shown = distance < 75 or (view.special and distance < 150)
-			end
+		local position = view.root.Position
+		if Field.animals[id] and (not eye or position.Z > eye.Z - 6) then
+			table.insert(near, { id = id, distance = (position - aim).Magnitude })
+		end
+	end
+	table.sort(near, function(a: Near, b: Near)
+		return a.distance < b.distance
+	end)
+	local named: { [number]: boolean } = {}
+	for index = 1, math.min(NAMES, #near) do
+		named[near[index].id] = true
+	end
+	for id, view in views do
+		if Field.animals[id] then
+			local shown = view.epic or named[id] == true
 			view.title.Visible = shown
 			if view.icon then
 				view.icon.Visible = shown
@@ -416,6 +426,7 @@ function Field.setFocus(id: number)
 	if Field.focus ~= id then
 		Field.focus = id
 		Field.FocusChanged:Fire(id)
+		paintSigns()
 	end
 end
 

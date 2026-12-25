@@ -139,7 +139,12 @@ local function paint(position: Vector3?)
 		local screen = camera:WorldToScreenPoint(position + Vector3.new(0, 2, 0))
 		-- abajo y a un lado: delante va la flecha
 		local size = camera.ViewportSize
-		wheelFrame.Position = UDim2.fromOffset(screen.X + size.X * 0.07, screen.Y + size.Y * 0.08)
+		local y = screen.Y + size.Y * 0.08
+		-- con la mano enseñando a arrastrar, el volante queda por encima del letrero
+		if hint.Visible then
+			y = math.min(y, hint.AbsolutePosition.Y - wheelFrame.AbsoluteSize.Y)
+		end
+		wheelFrame.Position = UDim2.fromOffset(screen.X + size.X * 0.07, y)
 		local mine = value ~= nil
 		wheelRim.Color = if mine then Ui.GREEN else Ui.WHITE
 		wheelRim.Transparency = if mine then 0 else 0.35

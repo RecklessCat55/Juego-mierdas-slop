@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local AnimalArt = require(Shared.Art.AnimalArt)
+local Config = require(Shared.Config)
 local Fmt = require(Shared.Kit.Fmt)
 local Loc = require(Shared.Kit.Loc)
 local Names = require(Shared.Util.Names)
@@ -18,6 +19,7 @@ local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
 local Preview = require(Kit.Preview)
 local Sfx = require(Kit.Sfx)
+local Tally = require(Kit.Tally)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
@@ -30,6 +32,7 @@ type Catch = {
 	mutation: number,
 	cash: number,
 	isNew: boolean,
+	held: boolean?,
 }
 
 local Feed = {}
@@ -90,6 +93,8 @@ end
 
 --- lo nuevo visto a media tirada: al acabar sale en grande
 local later: Catch? = nil
+--- recién acabada la tirada: el recuento aún está por salir
+local counting = false
 
 --- Tarjeta 3D: entra botando, brilla y se va sola.
 local function reveal(catch: Catch)
@@ -97,7 +102,7 @@ local function reveal(catch: Catch)
 	local color = colorOf(catch.species, catch.mutation)
 	-- con la peonza en marcha, la tarjeta se aparta: que no tape la jugada
 	local aside = RunView.isPlaying()
-	if aside then
+	if aside and not catch.held then
 		later = catch
 	end
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
@@ -168,6 +173,10 @@ end
 
 local function pump()
 	while #queue > 0 do
+		-- primero el recuento y luego la tarjeta grande, nunca a la vez
+		while not RunView.isPlaying() and (counting or Tally.active()) do
+			task.wait(0.05)
+		end
 		reveal(table.remove(queue, 1) :: Catch)
 	end
 end
@@ -230,7 +239,12 @@ function Feed.start()
 	RunView.Ended:Connect(function()
 		local held = later
 		later = nil
+		counting = true
+		task.delay(Config.Run.lag + 0.25, function()
+			counting = false
+		end)
 		if held then
+			held.held = true
 			table.insert(queue, 1, held)
 			if not showing then
 				task.spawn(pump)
