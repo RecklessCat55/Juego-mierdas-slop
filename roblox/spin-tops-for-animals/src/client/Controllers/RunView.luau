@@ -1,8 +1,12 @@
 --!strict
 --[[
-	Representa las tiradas que calcula el servidor (la propia y las de los demás).
-	Cada una es una lista de sucesos con hora: entre suceso y suceso se interpola y
-	al cruzar uno se dispara su efecto. Aquí no se decide nada.
+	Representa las tiradas. Cada una es una lista de sucesos con hora que va creciendo
+	(`Run` y luego `RunMore`): entre suceso y suceso la peonza va recta y a ras de
+	suelo (salvo cuando salta) y al cruzar uno se dispara su efecto. Aquí no se decide
+	nada.
+
+	El reloj arranca con `Run`. Si un lote llega tarde, la peonza frena sin pasarse de
+	lo sabido y luego recupera: nunca salta de sitio.
 ]]
 
 local Players = game:GetService("Players")
@@ -11,41 +15,78 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Contact = require(Shared.Util.Contact)
 local Fmt = require(Shared.Kit.Fmt)
+local Loc = require(Shared.Kit.Loc)
 local Make = require(Shared.Kit.Make)
 local Net = require(Shared.Kit.Net)
+local Pickups = require(Shared.Util.Pickups)
 local RunSim = require(Shared.Util.RunSim)
 local Signal = require(Shared.Kit.Signal)
 local Timeline = require(Shared.Util.Timeline)
 local TopArt = require(Shared.Art.TopArt)
 local Tops = require(Shared.Tops)
+local Traits = require(Shared.Traits)
 local Types = require(Shared.Types)
+local Voices = require(Shared.Voices)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
+local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
 local Field = require(script.Parent.Field)
+local PickupsView = require(script.Parent.PickupsView)
+local Stage = require(script.Parent.Stage)
 local Walls = require(script.Parent.Walls)
 
-type Playback = {
+--- Una peonza pintada.
+type Body = { model: Model, root: BasePart, trail: Trail }
+type Clone = { model: Model, root: BasePart }
+
+type Run = {
 	mine: boolean,
-	model: Model,
-	root: BasePart,
+	top: string,
 	color: Color3,
+	body: Body,
+	giant: Body?,
+	clones: { Clone },
+	disc: Part?,
 	events: { Types.RunEvent },
+	--- ya ha llegado el suceso End
+	closed: boolean,
 	at: number,
+	--- reloj que se pinta, reloj que debería ir y micropausa que queda
 	clock: number,
+	ideal: number,
+	pause: number,
+	--- último suceso cruzado
 	px: number,
 	pz: number,
 	pt: number,
-	angle: number,
+	--- donde se ha pintado y a qué velocidad va
+	x: number,
+	z: number,
+	vx: number,
+	vz: number,
+	lean: Vector3,
+	spin: number,
 	ending: number,
+	--- el tramo actual es un salto por encima
+	leap: boolean,
+	dashing: boolean,
+	heading: number,
+	giantUntil: number,
+	clonesUntil: number,
 	hits: number,
-	done: boolean,
+	--- dirección del último golpe (hacia dónde salen volando)
+	hx: number,
+	hz: number,
+	--- dónde cayó cada animal (para las explosiones)
+	downs: { [number]: Vector3 },
 }
 
 local RunView = {}
@@ -55,158 +96,366 @@ RunView.Started = Signal.new() :: Signal.Signal<number>
 RunView.Ended = Signal.new() :: Signal.Signal<>
 RunView.Combo = Signal.new() :: Signal.Signal<number>
 RunView.Zone = Signal.new() :: Signal.Signal<number>
+--- Cargas de embestida que quedan en la tirada propia
+RunView.Charges = Signal.new() :: Signal.Signal<number>
 
 local KIND = RunSim.KIND
-local SCALE = 1.35
-local playing: { [number]: Playback } = {}
+local SCALE = Contact.TOP_SCALE
+local GIANT = Config.Pickups.giantRadius
+local LAUNCH_HEIGHT = 9
+
+local playing: { [number]: Run } = {}
 --- última peonza vista de cada jugador (en el estadio se usa la misma)
 local lastTop: { [number]: string } = {}
 local folder: Folder
 local roots: { BasePart } = {}
 local frames: { CFrame } = {}
+local charges = 0
 
---- Reparte los golpes alrededor del objetivo para que se vea a la peonza rebotar.
-local function stage(events: { Types.RunEvent })
-	local angle = 0
-	for index, event in events do
-		if event.kind == KIND.Hit or event.kind == KIND.Crit then
-			angle += 2.4
-			event.x += math.cos(angle) * 4
-			event.z += math.sin(angle) * 4
-		elseif event.kind == KIND.Wall then
-			event.x += ((index * 7) % 5 - 2) * 5
-			event.z -= 2
-		end
+local function me(): number
+	return (Players.LocalPlayer :: Player).UserId
+end
+
+local function buildBody(topId: string, scale: number, mine: boolean): Body
+	local top = Tops.byId[topId] or Tops.byId.wood
+	local model, root = Make.rig("Top_" .. topId, TopArt.pieces(topId), scale)
+	local a0: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 0.5, 0), Parent = root })
+	local a1: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 2.6 * scale, 0), Parent = root })
+	local trail: Trail = Ui.new("Trail", {
+		Attachment0 = a0,
+		Attachment1 = a1,
+		Lifetime = 0.3,
+		LightEmission = 0.6,
+		LightInfluence = 0,
+		Color = ColorSequence.new(Color3.fromHex(top.colors[2]), Color3.fromHex(top.colors[1])),
+		Transparency = NumberSequence.new(if mine then 0.25 else 0.55, 1),
+		Parent = root,
+	})
+	if mine then
+		-- contorno blanco: la propia no se pierde ni detrás de un animal enorme
+		Ui.new("Highlight", {
+			FillTransparency = 1,
+			OutlineColor = Ui.WHITE,
+			OutlineTransparency = 0,
+			DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+			Parent = model,
+		})
+	end
+	return { model = model, root = root, trail = trail }
+end
+
+--- Se acaba de pintar una tirada (la propia devuelve la pantalla).
+local function close(userId: number, run: Run)
+	playing[userId] = nil
+	run.body.model:Destroy()
+	if run.giant then
+		run.giant.model:Destroy()
+	end
+	for _, clone in run.clones do
+		clone.model:Destroy()
+	end
+	if run.disc then
+		run.disc:Destroy()
+	end
+	if run.mine then
+		Field.setRun(nil)
+		Walls.setRunning(false)
+		CameraRig.release()
+		RunView.Ended:Fire()
 	end
 end
 
---- Corta una tirada aplicando sin efectos lo que quedaba: el servidor quitó esos
---- animales al lanzar y no vuelve a avisar.
+--- Corta una tirada aplicando sin efectos lo que quedaba: el servidor ya lo ha
+--- contado y no vuelve a avisar.
 local function cut(userId: number)
 	local run = playing[userId]
 	if not run then
 		return
 	end
-	playing[userId] = nil
 	for index = run.at, #run.events do
 		local event = run.events[index]
-		if event.kind == KIND.Hit or event.kind == KIND.Crit or event.kind == KIND.Zap then
-			Field.hit(event.id, event.value)
-		elseif event.kind == KIND.Knock then
-			Field.knock(event.id, false)
+		local kind = event.kind
+		if kind == KIND.Hit or kind == KIND.Crit or kind == KIND.Zap or kind == KIND.Smash or kind == KIND.Carom then
+			Field.hurt(event.id, event.value)
+		elseif kind == KIND.Knock then
+			Field.drop(event.id)
+		elseif kind == KIND.Push then
+			Field.push(event.id, event.value)
+		elseif kind == KIND.Crack then
+			Field.crack(event.id)
 		end
 	end
-	run.model:Destroy()
+	close(userId, run)
 end
 
-local function play(userId: number, topId: string, startX: number, data: buffer)
-	cut(userId)
-	local mine = userId == (Players.LocalPlayer :: Player).UserId
-	local top = Tops.byId[topId] or Tops.byId.wood
-	lastTop[userId] = top.id
-	local events = Timeline.decode(data)
-	stage(events)
-	local model, root = Make.rig("Top_" .. topId, TopArt.pieces(topId), SCALE)
-	local color = Color3.fromHex(top.colors[2])
-	local a0: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 1.2, 0), Parent = root })
-	local a1: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 4.2, 0), Parent = root })
-	Ui.new("Trail", {
-		Attachment0 = a0,
-		Attachment1 = a1,
-		Lifetime = 0.32,
-		LightEmission = 0.6,
-		LightInfluence = 0,
-		Color = ColorSequence.new(color, Color3.fromHex(top.colors[1])),
-		Transparency = NumberSequence.new(0.25, 1),
-		Parent = root,
-	})
-	-- sale de los pies del jugador
-	local origin = Vector3.new(startX, 0, (events[1] and events[1].z or 0) - 14)
-	local owner = Players:GetPlayerByUserId(userId)
-	local character = owner and owner.Character
-	local body = character and character:FindFirstChild("HumanoidRootPart")
-	if body and body:IsA("BasePart") and math.abs(body.Position.Z - origin.Z) < 60 then
-		origin = body.Position
+local function radiusOf(run: Run): number
+	local base = Contact.topRadius(run.top)
+	return if run.clock < run.giantUntil then base * GIANT else base
+end
+
+--- Voz y golpe según de qué está hecho el animal.
+local function hitSound(run: Run, id: number)
+	local animal = Field.animals[id]
+	if not animal then
+		return
 	end
-	root.CFrame = CFrame.new(origin.X, 0.2, origin.Z)
-	model.Parent = folder
-	playing[userId] = {
-		mine = mine,
-		model = model,
-		root = root,
-		color = color,
-		events = events,
-		at = 1,
-		clock = 0,
-		px = origin.X,
-		pz = origin.Z,
-		pt = 0,
-		angle = 0,
-		ending = 0,
-		hits = 0,
-		done = false,
-	}
-	Sfx.play("launch", nil, if mine then 1 else 0.25)
-	if mine then
-		RunView.Started:Fire(#events)
+	local voice = Voices.of(animal.species, animal.size)
+	-- el tono sube con cada golpe de la tirada
+	Sfx.play(Voices.HIT[voice.material], 0.85 + math.min(run.hits, 30) * 0.022)
+	if run.hits % 3 == 0 then
+		Sfx.voice("voice_" .. voice.family, voice.pitch)
+	end
+end
+
+--- Dirección de la peonza a un animal y punto donde se tocan sus bordes.
+local function contact(run: Run, id: number, event: Types.RunEvent): (number, number, Vector3)
+	local target = Field.positionOf(id)
+	local dx, dz = run.hx, run.hz
+	if target then
+		local ox, oz = target.X - event.x, target.Z - event.z
+		local d = math.sqrt(ox * ox + oz * oz)
+		if d > 0.05 then
+			dx, dz = ox / d, oz / d
+		end
+	end
+	local r = radiusOf(run)
+	return dx, dz, Vector3.new(event.x + dx * r, 2.4, event.z + dz * r)
+end
+
+--- Con el automático, los carteles son pequeños.
+local function signSize(size: number): number
+	return if Store.get("auto") == true then size * 0.65 else size
+end
+
+local function setCharges(value: number)
+	charges = value
+	RunView.Charges:Fire(value)
+end
+
+--- Un golpe de cualquier clase (normal, crítico, salpicadura, carambola o golpazo).
+local function struck(run: Run, event: Types.RunEvent)
+	local kind = event.kind
+	local id = event.id
+	local dx, dz, point = contact(run, id, event)
+	local smash = kind == KIND.Smash
+	local power = if smash then 1.5 elseif kind == KIND.Crit then 1.25 elseif kind == KIND.Zap then 0.7 else 1
+	if kind ~= KIND.Zap and kind ~= KIND.Carom then
+		run.hx, run.hz = dx, dz
+		run.hits += 1
+		-- un saltarín la lanza por encima
+		local animal = Field.animals[id]
+		if animal and not run.dashing and Traits.of(animal.species) == "bouncy" then
+			run.leap = true
+		end
+	end
+	if run.mine then
+		if kind ~= KIND.Zap then
+			hitSound(run, id)
+		end
+		local text = Fmt.short(event.value)
+		local above = point + Vector3.new(0, 3.5, 0)
+		if smash then
+			Fx.number(above, text .. "!", Ui.ORANGE, 1.7)
+			Fx.burst(point, Ui.WHITE, 16, 1.3)
+			Fx.burst(point + Vector3.new(dx, 0, dz), Ui.ORANGE, 14, 1.1)
+			Stage.ring(point, 1, 11, Ui.ORANGE)
+			Pop.world(above + Vector3.new(0, 4, 0), Loc.t("pop_smash"), "smash", signSize(1.1))
+			Sfx.play("smash")
+			Fx.shake(0.65)
+			CameraRig.impact(1)
+			run.pause = 0.07
+		elseif kind == KIND.Crit then
+			Fx.number(above, text .. "!", Ui.YELLOW, 1.45)
+			Fx.burst(point, Ui.YELLOW, 14, 1.1)
+			Stage.ring(point, 0.5, 6, Ui.YELLOW, 0.25)
+			Sfx.play("crit")
+			Fx.shake(0.4)
+			CameraRig.impact(0.9)
+			run.pause = 0.04
+		elseif kind == KIND.Zap then
+			Fx.number(above, text, Ui.TEAL, 0.8)
+			Fx.burst(point, Ui.TEAL, 7)
+			Sfx.play("zap")
+		else
+			Fx.number(above, text, Ui.WHITE, 0.95)
+			-- las chispas salen hacia donde empuja
+			Fx.burst(point + Vector3.new(dx, 0.2, dz), run.color, 6, 0.7)
+			CameraRig.impact(0.5)
+			if kind == KIND.Carom then
+				Pop.world(above + Vector3.new(0, 3, 0), Loc.t("pop_carom"), "good", signSize(0.8))
+			end
+		end
+	elseif smash then
+		Fx.burst(point, Ui.WHITE, 6)
+	end
+	Field.hit(id, event.value, dx, dz, power)
+end
+
+local function knocked(run: Run, event: Types.RunEvent)
+	local animal = Field.animals[event.id]
+	local voice = if animal then Voices.of(animal.species, animal.size) else nil
+	local where = Field.knock(event.id, run.mine, run.hx, run.hz)
+	if where then
+		run.downs[event.id] = where
+	end
+	if run.mine then
+		RunView.Combo:Fire(event.value)
+		if voice then
+			Sfx.voice("faint_" .. voice.family, voice.pitch)
+		end
+		Sfx.play("knock", 0.9 + math.min(event.value, 12) * 0.06)
+		Fx.shake(0.25)
+	end
+end
+
+local function boom(run: Run, event: Types.RunEvent)
+	local where = run.downs[event.id] or Vector3.new(event.x, 0, event.z)
+	Stage.ring(where, 2, event.value, Ui.ORANGE, 0.45)
+	Fx.burst(where + Vector3.new(0, 3, 0), Ui.ORANGE, if run.mine then 34 else 10, 2)
+	Fx.burst(where + Vector3.new(0, 5, 0), Ui.YELLOW, if run.mine then 20 else 4, 1.4)
+	if run.mine then
+		Pop.world(where + Vector3.new(0, 8, 0), Loc.t("pop_boom"), "boom", signSize(1.3))
+		Sfx.play("boom")
+		Fx.shake(0.8)
+		CameraRig.burst(6)
+	end
+end
+
+local function makeClones(run: Run)
+	if #run.clones > 0 then
+		return
+	end
+	for _ = 1, 2 do
+		local model, root = Make.rig("Clone", TopArt.pieces(run.top), SCALE * 0.75)
+		for _, part in model:GetDescendants() do
+			if part:IsA("BasePart") and part ~= root then
+				part.Transparency = math.max(part.Transparency, 0.45)
+			end
+		end
+		table.insert(run.clones, { model = model, root = root })
+	end
+end
+
+local function picked(run: Run, event: Types.RunEvent)
+	local name = Pickups.CLASSES[event.value]
+	if not name then
+		return
+	end
+	if name == "giant" then
+		run.giantUntil = run.clock + Config.Pickups.giantTime
+		if not run.giant then
+			run.giant = buildBody(run.top, SCALE * GIANT, run.mine)
+		end
+		Stage.ring(Vector3.new(event.x, 0, event.z), 2, 16, Ui.PURPLE)
+	elseif name == "clones" then
+		run.clonesUntil = run.clock + Config.Pickups.cloneTime
+		makeClones(run)
+	end
+	if run.mine then
+		PickupsView.take(event.id)
+		local style = if name == "giant" then "giant" elseif name == "bomb" then "boom" else "reward"
+		Pop.word(Loc.t("pop_" .. name), style, { quiet = Store.get("auto") == true })
+		Sfx.play("pickup_" .. name)
+	end
+end
+
+--- El muro: el cartel sólo asoma al darle y los ladrillos se hunden según la fuerza.
+local function rammed(run: Run, event: Types.RunEvent)
+	run.hits += 1
+	if not run.mine then
+		return
+	end
+	local hard = run.dashing
+	local where = Vector3.new(event.x, 3, event.z + radiusOf(run))
+	Walls.hit(event.id, event.value, where, if hard then 3 else 1)
+	Fx.number(where + Vector3.new(0, 5, -2), Fmt.short(event.value), Ui.ORANGE, if hard then 1.6 else 1.1)
+	Fx.burst(where, Ui.ORANGE, if hard then 22 else 7, if hard then 1.6 else 1)
+	Sfx.play("wall", 0.8 + math.min(run.hits, 30) * 0.018)
+	Fx.shake(if hard then 0.8 else 0.25)
+	CameraRig.impact(if hard then 1 else 0.4)
+	if hard then
+		run.pause = 0.07
 	end
 end
 
 --- Efectos de un suceso.
-local function trigger(run: Playback, event: Types.RunEvent)
+local function trigger(run: Run, event: Types.RunEvent)
 	local kind = event.kind
 	local mine = run.mine
 	local where = Vector3.new(event.x, 3, event.z)
-	if kind == KIND.Hit or kind == KIND.Crit or kind == KIND.Zap then
-		local target = Field.positionOf(event.id)
-		Field.hit(event.id, event.value)
-		run.hits += 1
-		if mine then
-			local spot = (target or where) + Vector3.new(0, 5, 0)
-			if kind == KIND.Crit then
-				Fx.number(spot, Fmt.short(event.value) .. "!", Ui.YELLOW, 1.5)
-				Fx.burst(spot, Ui.YELLOW, 12)
-				Fx.shake(0.45)
-				Sfx.play("crit")
-			elseif kind == KIND.Zap then
-				Fx.number(spot, Fmt.short(event.value), Ui.TEAL, 0.8)
-				Fx.burst(spot, Ui.TEAL, 8)
-				Sfx.play("zap")
-			else
-				Fx.number(spot, Fmt.short(event.value), Ui.WHITE, 0.95)
-				Fx.burst(where, run.color, 5, 0.7)
-				-- el tono sube con cada golpe de la tirada
-				Sfx.play("hit", 0.85 + math.min(run.hits, 30) * 0.022)
-			end
-		end
+	if kind == KIND.Hit or kind == KIND.Crit or kind == KIND.Zap or kind == KIND.Carom or kind == KIND.Smash then
+		struck(run, event)
+	elseif kind == KIND.Push then
+		Field.push(event.id, event.value)
 	elseif kind == KIND.Knock then
-		Field.knock(event.id, mine)
-		if mine then
-			RunView.Combo:Fire(event.value)
-			Sfx.play("knock", 0.9 + math.min(event.value, 12) * 0.06)
-			Fx.shake(0.3)
-		end
+		knocked(run, event)
 	elseif kind == KIND.Wall then
-		run.hits += 1
-		if mine then
-			Walls.hit(event.id, event.value, where)
-			Fx.number(where + Vector3.new(0, 5, -3), Fmt.short(event.value), Ui.ORANGE, 1.1)
-			Fx.burst(where, Ui.ORANGE, 6)
-			Sfx.play("wall", 0.8 + math.min(run.hits, 30) * 0.018)
-		end
+		rammed(run, event)
 	elseif kind == KIND.Break then
 		if mine then
 			Walls.shatter(event.id, true)
+			CameraRig.burst(8)
 		end
 	elseif kind == KIND.Zone then
 		if mine then
 			RunView.Zone:Fire(event.id)
 		end
+	elseif kind == KIND.Miss then
+		Field.dodge(event.id)
+		local position = Field.positionOf(event.id)
+		if mine and position then
+			Pop.world(position + Vector3.new(0, 11, 0), Loc.t("pop_dodge"), "dodge", signSize(0.9))
+			Sfx.play("miss")
+		end
+	elseif kind == KIND.Crack then
+		Field.crack(event.id)
+		local position = Field.positionOf(event.id)
+		if mine and position then
+			Pop.world(position + Vector3.new(0, 10, 0), Loc.t("pop_crack"), "crack", signSize(1.1))
+			Sfx.play("crack")
+		end
+	elseif kind == KIND.Bumper then
+		PickupsView.bump(event.id)
+		run.leap = true
+		if mine then
+			Pop.world(where + Vector3.new(0, 7, 0), Loc.t("pop_boing"), "boing", signSize(0.9))
+			Sfx.play("bumper")
+			CameraRig.impact(0.3)
+		end
+	elseif kind == KIND.Pickup then
+		picked(run, event)
+	elseif kind == KIND.Dash then
+		run.dashing = true
+		run.leap = false
+		run.heading = event.value
+		Stage.ring(where, 1, 9, run.color, 0.25)
+		if mine then
+			setCharges(event.id)
+			Sfx.play("dash")
+			CameraRig.burst(10)
+		end
+	elseif kind == KIND.Charge then
+		if mine then
+			setCharges(event.id)
+			Pop.word(Loc.t("pop_charge"), "reward", { at = UDim2.fromScale(0.5, 0.7), size = 0.6 })
+			Sfx.play("dash_ready")
+		end
+	elseif kind == KIND.Boom then
+		boom(run, event)
+	elseif kind == KIND.Roll then
+		Field.roll(event.id, math.sin(event.value), math.cos(event.value))
+		if mine then
+			Sfx.play("roll")
+			Fx.shake(0.5)
+		end
+	elseif kind == KIND.Move then
+		run.dashing = false
 	elseif kind == KIND.Revive then
 		Fx.burst(where, Ui.ORANGE, 40, 2)
+		Stage.ring(where, 1, 12, Ui.ORANGE)
 		if mine then
 			Sfx.play("revive")
-			Fx.shake(0.8)
+			Fx.shake(0.6)
 		end
 	elseif kind == KIND.End then
 		run.ending = 0.0001
@@ -216,49 +465,238 @@ local function trigger(run: Playback, event: Types.RunEvent)
 	end
 end
 
-local function advance(userId: number, run: Playback, dt: number)
-	run.clock += dt
-	local events = run.events
-	local nextEvent = events[run.at]
-	while nextEvent and nextEvent.t <= run.clock do
-		run.px, run.pz, run.pt = nextEvent.x, nextEvent.z, nextEvent.t
-		run.at += 1
-		trigger(run, nextEvent)
-		nextEvent = events[run.at]
+--- Avanza el reloj sin pasar de lo sabido.
+local function tick(run: Run, dt: number)
+	run.ideal = math.min(run.ideal + dt, run.clock + 0.7)
+	if run.pause > 0 then
+		run.pause -= dt
+		return
 	end
-	local x, z, y, lean = run.px, run.pz, 0.2, 0.08
+	local lag = run.ideal - run.clock
+	local step = dt * (1 + math.clamp(lag / 0.12, 0, 2))
+	local last = run.events[#run.events]
+	if not run.closed and last then
+		-- al acercarse al final de lo que ha llegado, frena en vez de clavarse
+		local room = math.max(0, last.t - run.clock)
+		step = math.min(step * math.clamp(room / 0.1, 0.25, 1), room)
+	end
+	run.clock += step
+end
+
+--- Dispara los sucesos que el reloj ya ha alcanzado.
+local function cross(run: Run)
+	local events = run.events
+	local event = events[run.at]
+	while event and event.t <= run.clock do
+		local dx, dz = event.x - run.px, event.z - run.pz
+		if dx * dx + dz * dz > 0.25 then
+			run.leap = false
+		end
+		run.px, run.pz, run.pt = event.x, event.z, event.t
+		run.at += 1
+		trigger(run, event)
+		-- la micropausa nunca se come más que un trozo de lo que falta para el siguiente
+		local after = events[run.at]
+		if run.pause > 0 and after then
+			run.pause = math.min(run.pause, math.max(0, after.t - event.t) * 0.4)
+		end
+		event = events[run.at]
+	end
+end
+
+local function pose(userId: number, run: Run, dt: number)
+	tick(run, dt)
+	cross(run)
+	local x, z, y = run.px, run.pz, 0.2
+	local nextEvent = run.events[run.at]
 	if nextEvent then
 		local span = nextEvent.t - run.pt
 		local alpha = if span > 0 then math.clamp((run.clock - run.pt) / span, 0, 1) else 1
 		local dx, dz = nextEvent.x - run.px, nextEvent.z - run.pz
 		x += dx * alpha
 		z += dz * alpha
-		local distance = math.sqrt(dx * dx + dz * dz)
-		y += math.sin(math.pi * alpha) * math.min(4.5, distance * 0.13)
-		lean = math.min(0.42, 0.08 + distance * 0.012)
+		if run.at == 1 then
+			y += math.sin(math.pi * alpha) * LAUNCH_HEIGHT
+		elseif run.leap then
+			local distance = math.sqrt(dx * dx + dz * dz)
+			y += math.sin(math.pi * alpha) * math.min(7, distance * 0.3)
+		end
 	end
-	run.angle += dt * 22
+	if dt > 0 then
+		local k = math.min(1, dt * 14)
+		run.vx += ((x - run.x) / dt - run.vx) * k
+		run.vz += ((z - run.z) / dt - run.vz) * k
+	end
+	run.x, run.z = x, z
+	local speed = math.sqrt(run.vx * run.vx + run.vz * run.vz)
+	if speed > 6 then
+		run.heading = math.atan2(run.vx, run.vz)
+	end
+	-- se inclina hacia donde va (más cuanto más rápido)
+	local want = Vector3.zero
+	if speed > 2 then
+		local tilt = math.min(0.3, speed * 0.0035) + (if run.dashing then 0.18 else 0)
+		want = Vector3.new(run.vx / speed * tilt, 0, run.vz / speed * tilt)
+	end
+	run.lean = run.lean:Lerp(want, math.min(1, dt * 12))
+	run.spin += dt * (if run.dashing then 40 else 24)
+	local wobble = 0.05
+	local tip = 0
 	if run.ending > 0 then
 		run.ending += dt
 		local t = math.min(1, run.ending / Config.Run.endTime)
-		lean = 0.1 + t * t * 1.25
-		run.angle -= dt * 16 * t
+		wobble = 0.1 + t * 0.35
+		tip = t * t * 1.3
+		run.spin -= dt * 18 * t
 		if t >= 1 then
-			run.done = true
-			playing[userId] = nil
-			run.model:Destroy()
-			if run.mine then
-				CameraRig.release()
-				RunView.Ended:Fire()
-			end
+			close(userId, run)
 			return
 		end
 	end
-	local wobble = CFrame.Angles(lean * math.cos(run.clock * 9), 0, lean * math.sin(run.clock * 9))
-	table.insert(roots, run.root)
-	table.insert(frames, CFrame.new(x, y, z) * wobble * CFrame.Angles(0, run.angle, 0))
+	local frame = CFrame.new(x, y, z)
+	local lean = run.lean.Magnitude
+	if lean > 0.01 then
+		frame *= CFrame.fromAxisAngle(Vector3.yAxis:Cross(run.lean.Unit), lean)
+	end
+	frame *= CFrame.Angles(wobble * math.cos(run.clock * 11) + tip, 0, wobble * math.sin(run.clock * 11)) * CFrame.Angles(
+		0,
+		run.spin,
+		0
+	)
+
+	local big = run.clock < run.giantUntil
+	local body = if big then run.giant or run.body else run.body
+	local other = if big then run.body else run.giant
+	if other and other ~= body and other.model.Parent then
+		other.model.Parent = nil
+	end
+	if body.model.Parent ~= folder then
+		body.root.CFrame = frame
+		body.model.Parent = folder
+		body.trail:Clear()
+	end
+	local life = if run.dashing then 0.6 else 0.3
+	if body.trail.Lifetime ~= life then
+		body.trail.Lifetime = life
+		body.trail.LightEmission = if run.dashing then 1 else 0.6
+	end
+	table.insert(roots, body.root)
+	table.insert(frames, frame)
+
+	local radius = radiusOf(run)
+	local disc = run.disc
+	if disc then
+		disc.Size = Vector3.new(0.15, radius * 2, radius * 2)
+		table.insert(roots, disc)
+		table.insert(frames, CFrame.new(x, 0.25, z) * CFrame.Angles(0, 0, math.pi / 2))
+	end
+	local cloned = run.clock < run.clonesUntil and run.ending == 0
+	for index, clone in run.clones do
+		clone.model.Parent = if cloned then folder else nil
+		if cloned then
+			local side = if index == 1 then 1 else -1
+			local reach = radius + 1.8 + math.sin(run.clock * 8 + index) * 0.5
+			local cx = x + math.cos(run.heading) * reach * side - math.sin(run.heading) * 2
+			local cz = z - math.sin(run.heading) * reach * side - math.cos(run.heading) * 2
+			table.insert(roots, clone.root)
+			table.insert(frames, CFrame.new(cx, 0.2, cz) * CFrame.Angles(0, -run.spin * 1.3, 0))
+		end
+	end
 	if run.mine then
-		CameraRig.follow(Vector3.new(x, 0, z))
+		local position = Vector3.new(x, 0, z)
+		CameraRig.follow(position, run.heading, speed)
+		Field.setRun(position)
+	end
+end
+
+local function play(userId: number, topId: string, startX: number, data: buffer)
+	cut(userId)
+	local mine = userId == me()
+	local top = Tops.byId[topId] or Tops.byId.wood
+	lastTop[userId] = top.id
+	local events = Timeline.decode(data)
+	-- sale de los pies del jugador
+	local origin = Vector3.new(startX, 0, (if events[1] then events[1].z else 0) - 14)
+	local owner = Players:GetPlayerByUserId(userId)
+	local character = owner and owner.Character
+	local feet = character and character:FindFirstChild("HumanoidRootPart")
+	if feet and feet:IsA("BasePart") and math.abs(feet.Position.Z - origin.Z) < 60 then
+		origin = feet.Position
+	end
+	local color = Color3.fromHex(top.colors[2])
+	local body = buildBody(top.id, SCALE, mine)
+	local disc: Part? = nil
+	if mine then
+		-- la huella: justo lo que toca
+		disc = Make.part({
+			name = "Halo",
+			shape = "cyl",
+			size = Vector3.new(0.15, 1, 1),
+			cframe = CFrame.new(0, -60, 0),
+			color = color,
+			material = Enum.Material.Neon,
+			transparency = 0.5,
+			shadow = false,
+			parent = folder,
+		})
+	end
+	body.root.CFrame = CFrame.new(origin.X, 0.2, origin.Z)
+	body.model.Parent = folder
+	local run: Run = {
+		mine = mine,
+		top = top.id,
+		color = color,
+		body = body,
+		giant = nil,
+		clones = {},
+		disc = disc,
+		events = events,
+		closed = false,
+		at = 1,
+		clock = 0,
+		ideal = 0,
+		pause = 0,
+		px = origin.X,
+		pz = origin.Z,
+		pt = 0,
+		x = origin.X,
+		z = origin.Z,
+		vx = 0,
+		vz = 0,
+		lean = Vector3.zero,
+		spin = 0,
+		ending = 0,
+		leap = false,
+		dashing = false,
+		heading = 0,
+		giantUntil = 0,
+		clonesUntil = 0,
+		hits = 0,
+		hx = 0,
+		hz = 1,
+		downs = {},
+	}
+	for _, event in events do
+		run.closed = run.closed or event.kind == KIND.End
+	end
+	playing[userId] = run
+	Sfx.play("launch", nil, if mine then 1 else 0.25)
+	if mine then
+		setCharges(Config.Dash.start)
+		Walls.setRunning(true)
+		RunView.Started:Fire(#events)
+	end
+end
+
+--- Más sucesos de una tirada que ya se está viendo.
+local function extend(userId: number, data: buffer)
+	local run = playing[userId]
+	if not run then
+		return
+	end
+	for _, event in Timeline.decode(data) do
+		table.insert(run.events, event)
+		run.closed = run.closed or event.kind == KIND.End
 	end
 end
 
@@ -267,7 +705,44 @@ function RunView.topOf(userId: number): string
 end
 
 function RunView.isPlaying(): boolean
-	return playing[(Players.LocalPlayer :: Player).UserId] ~= nil
+	return playing[me()] ~= nil
+end
+
+function RunView.charges(): number
+	return charges
+end
+
+--- Dónde se ve la peonza propia y con qué rumbo (nil sin tirada).
+function RunView.pose(): (Vector3?, number)
+	local run = playing[me()]
+	if not run then
+		return nil, 0
+	end
+	return Vector3.new(run.x, 0, run.z), run.heading
+end
+
+--- Desde dónde saldrá una embestida pedida ahora: el servidor va por delante de lo
+--- que se ve, así que es lo último que ha llegado.
+function RunView.front(): Vector3?
+	local run = playing[me()]
+	if not run or run.closed then
+		return nil
+	end
+	local last = run.events[#run.events]
+	return if last then Vector3.new(last.x, 0, last.z) else nil
+end
+
+--- Pide una embestida hacia (x, z), con respuesta a la vista en este mismo fotograma.
+function RunView.dash(x: number, z: number)
+	local run = playing[me()]
+	if not run then
+		return
+	end
+	Net.fire("Dash", x, z)
+	local here = Vector3.new(run.x, 0, run.z)
+	Stage.ring(here, radiusOf(run) * 2.6, radiusOf(run), Ui.WHITE, 0.25)
+	Fx.burst(here + Vector3.new(0, 2, 0), run.color, 14, 0.9)
+	Sfx.play("charge", 1.8)
 end
 
 function RunView.start()
@@ -288,17 +763,19 @@ function RunView.start()
 			play(userId, topId, startX, data)
 		end
 	)
+	Net.on("RunMore", function(batch: { { any } })
+		for _, entry in batch do
+			extend(entry[1], entry[2])
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		lastTop[player.UserId] = nil
 		cut(player.UserId)
 	end)
 	-- al renacer, la tirada en curso ya está cobrada y sus muros vuelven a estar en pie
 	Store.on("rebirths", function(value: number, old: number?)
-		local me = (Players.LocalPlayer :: Player).UserId
-		if old and value > old and playing[me] then
-			cut(me)
-			CameraRig.release()
-			RunView.Ended:Fire()
+		if old and value > old then
+			cut(me())
 		end
 	end)
 	RunService.Heartbeat:Connect(function(dt: number)
@@ -308,7 +785,7 @@ function RunView.start()
 		table.clear(roots)
 		table.clear(frames)
 		for userId, run in playing do
-			advance(userId, run, dt)
+			pose(userId, run, dt)
 		end
 		Make.move(roots, frames)
 	end)

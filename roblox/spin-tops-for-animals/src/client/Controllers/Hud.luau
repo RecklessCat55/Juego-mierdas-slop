@@ -20,6 +20,7 @@ local Zones = require(Shared.Zones)
 local Kit = script.Parent.Parent.Kit
 local Dash = require(Kit.Dash)
 local Panels = require(Kit.Panels)
+local Pop = require(Kit.Pop)
 local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
@@ -40,11 +41,10 @@ local following: Ui.Button
 local skyChip: TextLabel
 local nyxButton: Ui.Button
 local targetText: TextLabel
-local comboText: TextLabel
 
 local UPGRADES: { Dash.Item } = {
 	{ id = "power", icon = "💪", color = Ui.RED },
-	{ id = "spin", icon = "🌀", color = Ui.BLUE },
+	{ id = "spin", icon = "🌀", color = Ui.ORANGE },
 	{ id = "magnet", icon = "🧲", color = Ui.PURPLE },
 	{ id = "pen", icon = "🏡", color = Ui.TEAL },
 }
@@ -97,13 +97,13 @@ end
 
 local MENU: { Dash.Item } = {
 	{ id = "shop", icon = "🛒", color = Ui.GREEN },
-	{ id = "tops", icon = "🌀", color = Ui.BLUE },
+	{ id = "tops", icon = "🌀", color = Ui.YELLOW },
 	{ id = "quests", icon = "📜", color = Ui.ORANGE },
 	{ id = "gifts", icon = "🎁", color = Ui.PINK },
-	{ id = "index", icon = "📖", color = Ui.PURPLE },
+	{ id = "index", icon = "📖", color = Ui.TEAL },
 	{ id = "rebirth", icon = "♻️", color = Ui.RED },
-	{ id = "perks", icon = "💎", color = Ui.TEAL },
-	{ id = "daily", icon = "📅", color = Ui.YELLOW },
+	{ id = "perks", icon = "💎", color = Ui.PURPLE },
+	{ id = "daily", icon = "📅", color = Ui.BLUE },
 }
 
 local function paintZone()
@@ -225,27 +225,32 @@ local function buildBottom()
 		maxText = 26,
 		Parent = gui,
 	})
-	comboText = Ui.text({
-		FontFace = Ui.TITLE,
-		TextColor3 = Ui.YELLOW,
-		Size = UDim2.fromScale(0.3, 0.1),
-		Position = UDim2.fromScale(0.5, 0.3),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		TextTransparency = 1,
-		stroke = 3,
-		maxText = 64,
-		Parent = gui,
-	})
+end
+
+--- El combo es un contador vivo (Kit.Pop); al acabar la tirada recuenta lo ganado, enseña
+--- el multiplicador y vuela hacia el dinero.
+local function buildCombo()
+	local count, best, money = 0, 0, 0
+	RunView.Started:Connect(function()
+		count, money = 0, 0
+	end)
 	RunView.Combo:Connect(function(combo: number)
-		if combo >= 2 then
-			comboText.Text = Loc.t("combo", { n = combo })
-			comboText.TextTransparency = 0
-			comboText.TextColor3 = if combo >= 8 then Ui.PINK elseif combo >= 5 then Ui.ORANGE else Ui.YELLOW
-			Ui.pop(comboText, 1.35)
+		count = combo
+		if Store.get("fighting") ~= true then
+			Pop.combo(combo, best, Store.get("auto") == true)
 		end
 	end)
+	Net.on("Catch", function(_species, _size, _mutation, _kept, cash: number)
+		money += cash
+	end)
 	RunView.Ended:Connect(function()
-		Ui.tween(comboText, Ui.SMOOTH, { TextTransparency = 1 })
+		local animals = Config.Animals
+		Pop.comboEnd(money, {
+			mult = math.min(animals.comboMax, 1 + animals.comboStep * (count - 1)),
+			target = cashPill,
+		})
+		best = math.max(best, count)
+		count, money = 0, 0
 	end)
 end
 
@@ -340,6 +345,8 @@ function Hud.start()
 	}, unlocked)
 	buildTop()
 	buildBottom()
+	Pop.start()
+	buildCombo()
 	-- al abrir una zona nueva se juega en ella: menos pasos para quien empieza
 	RunView.Ended:Connect(function()
 		-- se gasta al usarla: después se puede volver a una zona anterior
@@ -366,8 +373,12 @@ function Hud.start()
 			tick()
 		end
 	end)
-	-- en el estadio sobran las mejoras y la zona
+	-- en el estadio sobran las mejoras, la zona y los carteles de la tirada anterior
 	Store.on("fighting", function(on: boolean)
+		if on then
+			Pop.clear()
+			targetText.Text = ""
+		end
 		upgrades.show(not on)
 		topBar.Visible = not on
 	end)

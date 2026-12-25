@@ -32,20 +32,101 @@ Config.Run = {
 	--- giro que cuesta avanzar un stud y dar un golpe
 	travelCost = 0.012,
 	hitCost = 1,
-	moveSpeed = 120,
+	moveSpeed = 55,
 	hitTime = 0.15,
 	hitTimeMin = 0.05,
 	launchTime = 0.55,
 	endTime = 0.55,
 	--- golpes que está dispuesta a gastar en un animal que no has elegido tú
 	patience = 8,
-	maxEvents = 170,
+	maxEvents = 700,
 	--- en los primeros lanzamientos el imán es generoso: siempre hay premio
 	rookieRuns = 4,
 	rookieMagnet = 46,
 	--- lanzamientos necesarios para desbloquear el lanzamiento automático (gratis)
 	autoAfter = 12,
 	autoPower = 0.7,
+	--- el servidor calcula este margen por delante de lo que se ve, cada `tick` s
+	ahead = 0.25,
+	tick = 0.1,
+	--- duración máxima de una tirada, pase lo que pase
+	maxTime = 25,
+	--- rollo rugby: rumbo máximo respecto a «adelante» y al salir de un derribo (grados)
+	cone = 45,
+	exit = 35,
+	--- cuánto gira por stud: base + por punto de imán (grados)
+	turn = 2.2,
+	turnPerMagnet = 0.035,
+	--- el imán ve por delante `reach` + su valor, en studs
+	reach = 16,
+	--- un golpe empuja `push / radio del animal` studs, entre pushMin y pushMax
+	push = 9,
+	pushMin = 1.5,
+	pushMax = 6,
+	--- aplastado contra algo (ya no puede avanzar): daño extra
+	squash = 0.25,
+	--- retroceso al embestir el muro
+	ramBack = 2.2,
+	--- daño y giro que cuesta golpear de rebote a otro con el animal empujado
+	caromDamage = 0.75,
+}
+
+--- La embestida: lo que hace el jugador durante la tirada
+Config.Dash = {
+	start = 2,
+	max = 3,
+	--- +1 carga cada tantos animales de combo
+	comboPerCharge = 4,
+	speed = 2.2,
+	--- recorre hasta el punto y `follow` studs más, entre `min` y `reach`
+	min = 20,
+	reach = 60,
+	follow = 14,
+	--- daño del golpazo, contra un caparazón y contra el muro
+	damage = 2,
+	shell = 3,
+	wall = 3,
+	--- animales caídos con una sola embestida para que cuente como «strike»
+	strike = 3,
+}
+
+--- Números de los rasgos (quién tiene cuál: shared/Traits)
+Config.Traits = {
+	shellHits = 3,
+	shellMult = 0.35,
+	--- veces más lejos que lanza un saltarín, y giro que devuelve (con tope por tirada)
+	bouncyReach = 3,
+	bouncySpin = 1,
+	bouncyMax = 6,
+	--- explosión al caer: veces la fuerza y radio
+	boomPower = 2.5,
+	boomRadius = 20,
+	--- rodada de un grandullón: studs y veces la fuerza
+	heavyRoll = 45,
+	heavyPower = 2,
+}
+
+--- Recargas y champiñones (Util/Pickups)
+Config.Pickups = {
+	turn = 25,
+	perZone = 3,
+	--- batería: fracción del giro máximo
+	battery = 0.3,
+	giantTime = 5,
+	giantRadius = 1.8,
+	giantPower = 1.8,
+	bombPower = 4,
+	bombRadius = 24,
+	coinsSeconds = 15,
+	--- lo mínimo que da una recarga de monedas (quien empieza no tiene ingresos)
+	coinsMin = 30,
+	cloneTime = 6,
+	cloneHits = 1,
+	bumperSpin = 0.5,
+	--- rebotes en champiñón que devuelven giro por tirada
+	bumperMax = 6,
+	bumperBoost = 1.5,
+	bumperReach = 16,
 }
 
 --- coste = cost · (1 + nivel)^costPower · costGrowth^nivel: los primeros niveles son

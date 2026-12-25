@@ -79,7 +79,12 @@ add("rb_lose", "You lose", "Pierdes", "Você perde")
 add("rb_get", "You get", "Ganas", "Você ganha")
 add("rb_keep", "You keep", "Conservas", "Você mantém")
 add("rb_lose_cash", "All your cash", "Todo tu dinero", "Todo o seu dinheiro")
-add("rb_lose_up", "Engine, speed and car spots", "Motor, velocidad y sitios", "Motor, velocidade e vagas")
+add(
+	"rb_lose_up",
+	"Engine, speed, spare car spots",
+	"Motor, velocidad y sitios de sobra",
+	"Motor, velocidade e vagas de sobra"
+)
 add("rb_lose_gates", "Your gates (back to one +)", "Tus puertas (queda una +)", "Seus portões (fica um +)")
 add(
 	"rb_lose_cars",

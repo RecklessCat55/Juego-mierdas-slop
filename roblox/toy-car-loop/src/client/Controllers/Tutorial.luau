@@ -224,8 +224,9 @@ local function update()
 		step += 1
 	end
 	if step <= PERFECT then
+		-- quien ha abierto el editor por su cuenta está a otra cosa
 		if Builder.isOpen() then
-			point(Builder.closeButton(), "tuto_back")
+			hide()
 		else
 			point(Turbo.button(), if step == TURBO and not Turbo.isOn() then "tuto_turbo" else "tuto_green")
 		end
@@ -257,7 +258,8 @@ local function update()
 	end
 	-- los últimos, en el orden en que se puedan hacer
 	if not done[CAR] and ParadeView.canBuy() then
-		point(ParadeView.card(), "tuto_car")
+		-- la mano en el botón: en medio de la tarjeta taparía lo que se gana
+		point(ParadeView.buyButton(), "tuto_car")
 		return
 	end
 	local upgrade = if done[UPGRADE3] then nil else affordable()
@@ -268,6 +270,11 @@ local function update()
 	else
 		hide()
 	end
+end
+
+--- Lo que la mano está señalando ahora (nil = nada).
+function Tutorial.target(): GuiObject?
+	return shownObject
 end
 
 function Tutorial.start()

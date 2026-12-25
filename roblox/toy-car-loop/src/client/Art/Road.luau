@@ -23,6 +23,8 @@ export type Look = {
 	detail: boolean?,
 	--- con `detail = false`, false deja una sola losa sin borde (pistas lejanas)
 	edge: boolean?,
+	--- con `detail = false`, la mitad de piezas aún (parcelas que no son ni la tuya ni la de al lado)
+	coarse: boolean?,
 }
 
 local Road = {}
@@ -32,6 +34,7 @@ type Quality = { gap: number, turn: number, roll: number, pillar: number }
 --- cuánto puede separarse la pieza de la curva (studs) y torcerse antes de partirla
 local FULL: Quality = { gap = 0.5, turn = math.rad(18), roll = math.rad(13), pillar = 18 }
 local CHEAP: Quality = { gap = 1.8, turn = math.rad(37), roll = math.rad(28), pillar = 36 }
+local COARSE: Quality = { gap = 4.5, turn = math.rad(65), roll = math.rad(50), pillar = 36 }
 
 local THICK = 0.75
 local RAIL_WIDE = 1
@@ -116,12 +119,12 @@ end
 
 function Road.build(path: TrackPath.Path, origin: CFrame, look: Look, parent: Instance): Folder
 	local full = look.detail ~= false
-	local base = if full then FULL else CHEAP
+	local base = if full then FULL elseif look.coarse then COARSE else CHEAP
 	-- cuanto más ancha, antes se nota el escalón entre dos piezas con distinto peralte
 	local quality: Quality = {
 		gap = base.gap,
 		turn = base.turn,
-		roll = math.min(base.roll, math.atan((if full then 0.9 else 2) / (look.width / 2))),
+		roll = math.min(base.roll, math.atan((if full then 0.9 elseif look.coarse then 4 else 2) / (look.width / 2))),
 		pillar = base.pillar,
 	}
 	local folder = Instance.new("Folder")

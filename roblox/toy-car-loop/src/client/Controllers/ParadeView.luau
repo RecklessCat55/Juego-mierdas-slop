@@ -44,7 +44,6 @@ type View = {
 	gui: BillboardGui,
 	pill: Frame,
 	price: TextLabel,
-	strike: Frame,
 	edge: UIStroke,
 	title: TextLabel,
 	spark: ParticleEmitter?,
@@ -71,6 +70,8 @@ local SPARKS_MAX = 6
 local FLIGHT = 0.9
 --- cartel de precio: en studs, con unos píxeles de más para que de lejos se lea
 local TAG = UDim2.new(11, 24, 4.6, 10)
+--- el de lo que aún no puedes pagar: pequeño y apagado, para que no haga ruido
+local FAR_TAG = UDim2.new(8, 18, 3.4, 8)
 
 local offers: { [number]: Types.Offer } = {}
 local views: { [number]: View } = {}
@@ -146,7 +147,9 @@ local function judge(offer: Types.Offer): Verdict
 	local garage: { Types.Car } = Store.get("garage") or {}
 	local spots = math.max(1, Store.number("spots"))
 	local worst = garage[#garage]
-	local improves = #garage < spots or (worst ~= nil and Economy.carValue(carOf(offer)) > Economy.carValue(worst))
+	-- con el garaje: el de Nyx vale según los coches que tiene al lado
+	local improves = #garage < spots
+		or (worst ~= nil and Economy.carValue(carOf(offer)) > Economy.carValue(worst, garage))
 	return { price = price, affordable = Store.number("cash") >= price, improves = improves }
 end
 
@@ -233,15 +236,6 @@ local function buildView(offer: Types.Offer): View
 		ZIndex = 2,
 		Parent = pill,
 	})
-	local strike = Ui.frame({
-		Size = UDim2.fromScale(0.74, 0.11),
-		Position = UDim2.fromScale(0.5, 0.52),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = Ui.WHITE,
-		Rotation = -6,
-		ZIndex = 4,
-		Parent = pill,
-	}, { Ui.stroke(1.5) })
 	return {
 		key = `{offer.car}:{offer.size}:{offer.mutation}`,
 		model = model,
@@ -249,7 +243,6 @@ local function buildView(offer: Types.Offer): View
 		gui = board,
 		pill = pill,
 		price = price,
-		strike = strike,
 		edge = edge,
 		title = title,
 		spark = nil,
@@ -267,11 +260,14 @@ local function paintView(offer: Types.Offer, view: View)
 	end
 	view.painted = state
 	local color = Ui.RARITY[Cars.list[offer.car].rarity]
+	view.gui.Size = if verdict.affordable then TAG else FAR_TAG
 	view.price.Text = if waiting then "⏳" else Fmt.cash(verdict.price)
-	view.price.TextColor3 = if verdict.affordable then Ui.WHITE else Color3.fromRGB(205, 202, 215)
+	view.price.TextColor3 = if verdict.affordable then Ui.WHITE else Color3.fromRGB(215, 212, 225)
+	view.price.TextTransparency = if verdict.affordable then 0 else 0.15
 	view.pill.BackgroundColor3 = if verdict.affordable then color else Color3.fromRGB(105, 100, 122)
+	view.pill.BackgroundTransparency = if verdict.affordable then 0 else 0.5
 	view.edge.Color = if verdict.affordable then Ui.WHITE else color
-	view.strike.Visible = not verdict.affordable
+	view.edge.Transparency = if verdict.affordable then 0 else 0.6
 end
 
 local function release(view: View)
@@ -321,7 +317,6 @@ local function acquire(offer: Types.Offer): View
 			sparks += 1
 		end
 	end
-	made.gui.Size = TAG
 	made.gui.Enabled = not tagsHidden
 	made.gui.StudsOffsetWorldSpace = Vector3.new(0, made.height + 2.8, 0)
 	paintView(offer, made)
@@ -687,8 +682,9 @@ local function onSold(id: number, plot: number)
 			view.gui.Size = UDim2.fromScale(16, 7)
 			view.price.Text = if mine then "✔" else "💨"
 			view.price.TextColor3 = Ui.WHITE
+			view.price.TextTransparency = 0
+			view.pill.BackgroundTransparency = 0
 			view.pill.BackgroundColor3 = if mine then Ui.GREEN else Ui.ORANGE
-			view.strike.Visible = false
 			table.insert(flyers, {
 				view = view,
 				from = view.root.Position,
@@ -713,14 +709,14 @@ local function build()
 	gui = Ui.screen("Parade", 15)
 	card = Ui.frame({
 		Name = "Card",
-		Size = UDim2.fromScale(0.44, 0.25),
-		Position = UDim2.fromScale(0.5, 0.985),
+		Size = UDim2.fromScale(CameraRig.CARD.width, CameraRig.CARD.height),
+		Position = UDim2.fromScale(0.5, CameraRig.CARD.bottom),
 		AnchorPoint = Vector2.new(0.5, 1),
 		BackgroundColor3 = Ui.PANEL,
 		Visible = false,
 		Active = true,
 		Parent = gui,
-	}, { Ui.corner(0.16), Ui.stroke(3.5), Ui.aspect(3.3) })
+	}, { Ui.corner(0.16), Ui.stroke(3.5), Ui.aspect(CameraRig.CARD.ratio) })
 	thumb = Ui.frame({
 		Size = UDim2.fromScale(0.27, 0.88),
 		Position = UDim2.fromScale(0.018, 0.06),
@@ -733,7 +729,7 @@ local function build()
 		props.Parent = card
 		return Ui.text(props)
 	end
-	nameText = ink({ Size = UDim2.fromScale(0.43, 0.3), Position = UDim2.fromScale(0.31, 0.05), maxText = 34 })
+	nameText = ink({ Size = UDim2.fromScale(0.4, 0.3), Position = UDim2.fromScale(0.31, 0.05), maxText = 34 })
 	rarityPill = Ui.frame({
 		Size = UDim2.fromScale(0.27, 0.22),
 		Position = UDim2.fromScale(0.31, 0.37),
@@ -776,9 +772,10 @@ local function build()
 		Visible = false,
 		Parent = button.face,
 	}, { Ui.stroke(1.5) })
+	-- como la «F» del turbo: en la esquina de arriba a la izquierda de su botón
 	keyHint = Ui.frame({
-		Size = UDim2.fromScale(0.075, 0.25),
-		Position = UDim2.fromScale(0.975, 0.02),
+		Size = UDim2.fromScale(0.072, 0.24),
+		Position = UDim2.fromScale(0.745, 0.04),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.INK,
 		ZIndex = 6,
@@ -809,6 +806,11 @@ end
 --- La tarjeta con el botón de comprar.
 function ParadeView.card(): GuiObject
 	return card
+end
+
+--- El botón de comprar de la tarjeta (lo que señala el tutorial).
+function ParadeView.buyButton(): GuiObject
+	return button.root
 end
 
 --- ¿Hay ahora mismo en la tarjeta un coche que mejora la pista y se puede pagar?

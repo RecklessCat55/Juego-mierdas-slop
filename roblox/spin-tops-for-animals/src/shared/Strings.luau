@@ -149,6 +149,37 @@ add("good", "Good!", "¡Bien!", "Boa!")
 add("weak", "Weak…", "Flojo…", "Fraco…")
 add("combo", "COMBO x{n}", "COMBO x{n}", "COMBO x{n}")
 add("auto", "AUTO", "AUTO", "AUTO")
+-- durante la tirada
+add("dash", "DASH!", "¡EMBISTE!", "INVESTIR!")
+add(
+	"tip_dash",
+	"Tap the field: your top DASHES there!",
+	"¡Toca el campo y tu peonza EMBISTE hacia ahí!",
+	"Toque no campo: o pião INVESTE para lá!"
+)
+add(
+	"tip_dash_auto",
+	"AUTO plays alone… but YOU can still DASH!",
+	"El AUTO juega solo… ¡pero TÚ puedes EMBESTIR!",
+	"O AUTO joga sozinho… mas VOCÊ pode INVESTIR!"
+)
+add("pop_smash", "SMASH!", "¡GOLPAZO!", "PANCADA!")
+add("pop_crack", "CRACK!", "¡CRAC!", "CRAC!")
+add("pop_dodge", "DODGED!", "¡ESQUIVA!", "DESVIOU!")
+add("pop_boing", "BOING!", "¡BOING!", "BOING!")
+add("pop_boom", "BOOM!", "¡PUM!", "BUM!")
+add("pop_carom", "CAROM!", "¡CARAMBOLA!", "CARAMBOLA!")
+add("pop_strike", "STRIKE!", "¡PLENO!", "STRIKE!")
+add("pop_battery", "MORE SPIN!", "¡MÁS GIRO!", "MAIS GIRO!")
+add("pop_giant", "GIANT!", "¡GIGANTE!", "GIGANTE!")
+add("pop_bomb", "BOMB!", "¡BOMBA!", "BOMBA!")
+add("pop_coins", "COIN RAIN!", "¡MONEDAS!", "MOEDAS!")
+add("pop_clones", "CLONES!", "¡CLONES!", "CLONES!")
+add("pop_charge", "+1 DASH!", "¡+1 EMBESTIDA!", "+1 INVESTIDA!")
+add("pop_tackle", "TACKLE!", "¡PLACAJE!", "ENCONTRÃO!")
+add("pop_mud", "MUD!", "¡BARRO!", "LAMA!")
+add("pop_jump", "JUMP!", "¡SALTO!", "PULO!")
+add("steer_hint", "DRAG!", "¡ARRASTRA!", "ARRASTE!")
 add("up_power", "Power", "Fuerza", "Força")
 add("up_spin", "Spin", "Giro", "Giro")
 add("up_magnet", "Magnet", "Imán", "Ímã")

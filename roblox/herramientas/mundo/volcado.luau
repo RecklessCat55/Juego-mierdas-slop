@@ -39,11 +39,16 @@ local FORMAS: { [string]: string } = {
 	CornerWedge = "k",
 }
 
+local function ovalo(p: any): boolean
+	local malla = Interfaz.hijo(p, "SpecialMesh")
+	return malla ~= nil and malla.MeshType.Name == "Sphere"
+end
+
 local function pieza(p: any): any
 	local t = p.Transparency
 	local m = p.Material.Name
 	return {
-		f = if p.__c.nombre == "WedgePart" then "w" else FORMAS[p.Shape.Name],
+		f = if p.__c.nombre == "WedgePart" then "w" elseif ovalo(p) then "e" else FORMAS[p.Shape.Name],
 		z = { r(p.Size.X), r(p.Size.Y), r(p.Size.Z) },
 		m = marco(Espacio.marco(p)),
 		c = hex(p.Color),
@@ -161,7 +166,13 @@ nodo = function(o: any): any
 		if texto == "" and o.__c.nombre == "TextBox" then
 			texto = o.PlaceholderText
 		end
-		if texto ~= "" and o.TextTransparency < 1 then
+		-- como en el motor, el contorno tiene SU transparencia: un texto invisible con el
+		-- borde a la vista sigue saliendo en la foto (fantasma)
+		local borde = trazo(o, true)
+		if not borde and o.TextStrokeTransparency < 1 then
+			borde = { g = 1, c = hex(o.TextStrokeColor3), t = o.TextStrokeTransparency }
+		end
+		if texto ~= "" and (o.TextTransparency < 1 or (borde ~= nil and borde.t < 1)) then
 			local tope = Interfaz.hijo(o, "UITextSizeConstraint")
 			n.texto = texto
 			n.rico = o.RichText or nil
@@ -174,10 +185,7 @@ nodo = function(o: any): any
 			n.fuente = string.match(o.FontFace.Family, "([^/]+)%.json$") or "FredokaOne"
 			n.ax = o.TextXAlignment.Name
 			n.ay = o.TextYAlignment.Name
-			n.tz = trazo(o, true)
-			if o.TextStrokeTransparency < 1 then
-				n.tz = n.tz or { g = 1, c = hex(o.TextStrokeColor3), t = o.TextStrokeTransparency }
-			end
+			n.tz = borde
 		end
 	elseif o.__c.nombre == "ViewportFrame" then
 		local camara = o.CurrentCamera
@@ -275,6 +283,18 @@ function Volcado.foto(cliente: any, opciones: any?): string
 			salida.resplandor = { h.Intensity, h.Size, h.Threshold }
 		end
 	end
+	local function lamina(g: any)
+		local p = g.Adornee or g.__padre
+		if g.Enabled and p and esUn(p, "BasePart") then
+			table.insert(salida.laminas, {
+				m = marco(Espacio.marco(p)),
+				z = { r(p.Size.X), r(p.Size.Y), r(p.Size.Z) },
+				cara = g.Face.Name,
+				lienzo = Interfaz.lienzo(g),
+				hijos = hijosDe(g),
+			})
+		end
+	end
 	local function cartel(g: any)
 		if not g.Enabled then
 			return
@@ -310,17 +330,8 @@ function Volcado.foto(cliente: any, opciones: any?): string
 			end
 		elseif d.__c.nombre == "BillboardGui" then
 			cartel(d)
-		elseif d.__c.nombre == "SurfaceGui" and d.Enabled then
-			local p = d.Adornee or d.__padre
-			if p and esUn(p, "BasePart") then
-				table.insert(salida.laminas, {
-					m = marco(Espacio.marco(p)),
-					z = { r(p.Size.X), r(p.Size.Y), r(p.Size.Z) },
-					cara = d.Face.Name,
-					lienzo = Interfaz.lienzo(d),
-					hijos = hijosDe(d),
-				})
-			end
+		elseif d.__c.nombre == "SurfaceGui" then
+			lamina(d)
 		elseif d.__c.nombre == "ParticleEmitter" then
 			local x = extra(d).ultima
 			if d.Enabled or (x and Reloj.ahora - x.at < d.Lifetime.Max) then
@@ -331,12 +342,20 @@ function Volcado.foto(cliente: any, opciones: any?): string
 	for _, d in Instancia.descendientes(cliente.guiJugador, {}) do
 		if d.__c.nombre == "BillboardGui" then
 			cartel(d)
+		-- las pulsables cuelgan de PlayerGui con Adornee; sin él no están en el mundo
+		elseif d.__c.nombre == "SurfaceGui" and d.Adornee then
+			lamina(d)
 		end
 	end
 	if not o.sinInterfaz then
 		salida.pantallas = pantallas(cliente)
 	end
-	return serde.encode("json", salida)
+	-- una tabla vacía de Luau se escribe como {}: quien lee el volcado espera una lista
+	local json = serde.encode("json", salida)
+	for _, lista in { "piezas", "carteles", "laminas", "particulas", "pantallas" } do
+		json = string.gsub(json, `"{lista}":\{%}`, `"{lista}":[]`)
+	end
+	return json
 end
 
 return Volcado

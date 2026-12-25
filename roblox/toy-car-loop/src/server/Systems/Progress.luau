@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local Bulk = require(Shared.Kit.Bulk)
 local Cars = require(Shared.Cars)
 local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
@@ -73,6 +74,8 @@ function Progress.refresh(player: Player)
 	Pub.set(player, "slots", Economy.gateSlots(data))
 	Pub.set(player, "layout", data.layout)
 	Pub.set(player, "up", { engine = data.engine, speed = data.speed, cars = data.cars })
+	-- a qué nivel lleva la siguiente compra cuando no es el siguiente (ver Dash)
+	Pub.set(player, "upNext", { cars = Economy.nextCarsLevel(data, extraSpots(player)) })
 	leaderstat(player, "💵/s", Fmt.short(value))
 	leaderstat(player, "Rebirths", tostring(data.rebirths))
 	Plots.publish(player, data)
@@ -164,26 +167,23 @@ local function buyUpgrade(player: Player, kind: string, many: boolean)
 	if not data then
 		return
 	end
+	local max = Economy.upgradeMax(kind)
 	-- al máximo no falta dinero: no hay nada que decir
-	if data[kind] >= Economy.upgradeMax(kind) then
+	if data[kind] >= max then
 		return
 	end
-	local bought = 0
-	for _ = 1, if many then 25 else 1 do
-		local level = data[kind]
-		if level >= Economy.upgradeMax(kind) then
-			break
-		end
-		if not Wallet.spend(player, "cash", Economy.upgradeCost(kind, level, data.rebirths), "Upgrade", kind) then
-			break
-		end
-		data[kind] = if kind == "cars" then Economy.nextCarsLevel(data, extraSpots(player)) else level + 1
-		bought += 1
-	end
-	if bought == 0 then
+	-- «Coches» salta de una compra a los sitios que hagan falta
+	local needed = if kind == "cars" then Economy.nextCarsLevel(data, extraSpots(player)) else 0
+	local level, bought, total = Bulk.plan(data[kind], max, Wallet.balance(player, "cash"), function(at: number): number
+		return Economy.upgradeCost(kind, at, data.rebirths)
+	end, function(at: number): number
+		return math.max(at + 1, needed)
+	end, if many then nil else 1)
+	if bought == 0 or not Wallet.spend(player, "cash", total, "Upgrade", kind) then
 		Net.send(player, "Toast", "no_cash", "bad")
 		return
 	end
+	data[kind] = level
 	Stats.add(player, "upgrades", bought)
 	Progress.refresh(player)
 end
@@ -230,26 +230,18 @@ end
 local function upGate(player: Player, slot: number, many: boolean)
 	local data = profileOf(player)
 	local gate = if data then data.gates[slot] else nil
-	if not data or not gate then
+	if not data or not gate or gate.l >= Config.Gates.maxLevel then
 		return
 	end
-	local bought = 0
-	for _ = 1, if many then 10 else 1 do
-		if gate.l >= Config.Gates.maxLevel then
-			break
-		end
-		if not Wallet.spend(player, "cash", Economy.gateUpCost(gate, data.rebirths), "GateLevel", gate.k) then
-			break
-		end
-		gate.l += 1
-		bought += 1
-	end
-	if bought == 0 then
-		if gate.l < Config.Gates.maxLevel then
-			Net.send(player, "Toast", "no_cash", "bad")
-		end
+	local cash = Wallet.balance(player, "cash")
+	local level, bought, total = Bulk.plan(gate.l, Config.Gates.maxLevel, cash, function(at: number): number
+		return Economy.gateUpCost({ k = gate.k, l = at }, data.rebirths)
+	end, nil, if many then nil else 1)
+	if bought == 0 or not Wallet.spend(player, "cash", total, "GateLevel", gate.k) then
+		Net.send(player, "Toast", "no_cash", "bad")
 		return
 	end
+	gate.l = level
 	Stats.add(player, "gateups", bought)
 	Progress.refresh(player)
 end

@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Goals = require(Shared.Goals)
+local Pickups = require(Shared.Util.Pickups)
 local Species = require(Shared.Species)
 
 local Kit = script.Parent.Parent.Kit
@@ -76,6 +77,23 @@ local function registerCheats()
 	end)
 	Cheats.register("launch", function(player, args)
 		return tostring(Runs.launch(player, tonumber(args[1]) or 0.9, tonumber(args[2]) or 0))
+	end)
+	--- /gm charges 3   → cargas de embestida en la tirada en curso
+	Cheats.register("charges", function(player, args)
+		return tostring(Runs.give(player, tonumber(args[1]) or Config.Dash.max))
+	end)
+	--- /gm pickup bomb   → coge esa recarga ahora mismo
+	Cheats.register("pickup", function(player, args)
+		local class = table.find(Pickups.CLASSES, args[1] or "giant")
+		return if class then tostring(Runs.force(player, class)) else "no existe"
+	end)
+	--- /gm dash [x z]   → embiste (sin argumentos, a lo mejor que haya delante)
+	Cheats.register("dash", function(player, args)
+		local x, z = tonumber(args[1]), tonumber(args[2])
+		if not x or not z then
+			x, z = Runs.aim(player)
+		end
+		return tostring(Runs.dash(player, x :: number, z :: number))
 	end)
 	--- Vuelve al perfil inicial (se conserva sólo lo comprado). Hay que volver a entrar.
 	Cheats.register("reset", function(player)

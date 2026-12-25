@@ -15,7 +15,10 @@ local list: Net.RemoteList = {
 	Spawn = { dir = "S2C" },
 	Mutate = { dir = "S2C" },
 	Heal = { dir = "S2C" },
+	--- (userId, peonza, startedAt, zona, startX, perfecto, buffer con el primer lote)
 	Run = { dir = "S2C" },
+	--- { { userId, buffer }, … }: lo nuevo de todas las tiradas; 10 por segundo como mucho
+	RunMore = { dir = "S2C" },
 	Catch = { dir = "S2C" },
 	Shout = { dir = "S2C" },
 	NyxState = { dir = "S2C", unreliable = true },
@@ -23,6 +26,15 @@ local list: Net.RemoteList = {
 	Nyx = { dir = "S2C" },
 	-- cliente → servidor
 	Launch = { dir = "C2S", args = { V.number(0, 1), V.integer(-1, 2 ^ 31) }, rate = { perSecond = 3, burst = 4 } },
+	--- embestida hacia un punto del campo (x, z)
+	Dash = {
+		dir = "C2S",
+		args = {
+			V.number(-Config.World.laneWidth / 2, Config.World.laneWidth / 2),
+			V.number(Config.World.laneStart, Config.World.laneStart + Config.World.zones * Config.World.zoneLength),
+		},
+		rate = { perSecond = 5, burst = 5 },
+	},
 	Upgrade = {
 		dir = "C2S",
 		args = { V.keyOf(Config.Upgrades :: any), V.boolean },

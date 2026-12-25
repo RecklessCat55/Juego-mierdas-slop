@@ -2,10 +2,12 @@
 --[[
 	La carrera contra Nyx vista por el jugador: el aviso, el circuito en alto, los coches,
 	el semáforo, los carriles y el resultado. El servidor sólo avisa cuando algo cambia;
-	entre mensajes cada coche avanza solo (d0, t0, velocidad) y los saltos se funden.
+	entre mensajes cada coche avanza solo (d0, t0, velocidad) y el coche dibujado alcanza
+	esa cuenta sin saltos ni marcha atrás. El marcador usa siempre la cuenta del servidor.
 	Quien no corre la ve pasar por encima y sigue jugando.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -47,9 +49,9 @@ type Racer = {
 	rate: number,
 	lane: number,
 	mood: number,
-	--- lo que se enseña: distancia, lo que falta por fundir y carril a medias
+	--- lo que se enseña: distancia, velocidad con la que se mueve y carril a medias
 	d: number,
-	err: number,
+	pace: number,
 	--- d más el hueco de la parrilla: donde se dibuja
 	at: number,
 	side: number,
@@ -66,6 +68,10 @@ type Race = {
 	over: boolean,
 }
 
+--- lo que se usa de los controles de Roblox (PlayerModule)
+type Controls = { Disable: (self: Controls) -> (), Enable: (self: Controls) -> () }
+type PlayerModule = { GetControls: (self: PlayerModule) -> Controls }
+
 local RaceView = {}
 
 --- El jugador pisa aceite (false) o un impulso (true).
@@ -81,8 +87,16 @@ local SCALE = 1.2
 --- hueco entre coches parados en la parrilla y lo que tarda en cerrarse al salir
 local GRID_GAP = 12
 local GRID_FADE = 1.5
+--- cómo alcanza el coche dibujado la cuenta del servidor (≈0,4 s) y su paso mínimo
+local CATCH = 11
+local MIN_PACE = 0.15
+--- más lejos que esto no se persigue: se coloca
+local SNAP = 90
+--- si el final no llega, los controles vuelven solos pasado este margen
+local OVERTIME = 5
 
-local ME = (Players.LocalPlayer :: Player).UserId
+local PLAYER = Players.LocalPlayer :: Player
+local ME = PLAYER.UserId
 
 local race: Race? = nil
 local mine: Racer? = nil
@@ -92,6 +106,9 @@ local asked = false
 local askedAt = 0
 local filming = false
 local backTo: CameraRig.Mode = "walk"
+--- voy en el coche: sin andar ni saltar
+local seated = false
+local stopped: Controls? = nil
 local wasAhead = false
 local rageAt = 0
 local skidUntil = 0
@@ -255,7 +272,7 @@ local function buildRacer(state: Race, key: number, name: string, car: number, m
 		lane = 0,
 		mood = 0,
 		d = 0,
-		err = 0,
+		pace = 0,
 		at = 0,
 		side = 0,
 		hold = 0,
@@ -310,6 +327,66 @@ local function buildItems(folder: Folder, seed: number)
 	end
 end
 
+-- ──────────────────────────── Controles ───────────────────────────
+
+local function playerControls(): Controls?
+	local ok, found = pcall(function(): Controls?
+		local scripts = PLAYER:FindFirstChild("PlayerScripts")
+		local module = scripts and scripts:FindFirstChild("PlayerModule")
+		if not module or not module:IsA("ModuleScript") then
+			return nil
+		end
+		return (require(module) :: PlayerModule):GetControls()
+	end)
+	return if ok then found else nil
+end
+
+--- Mientras se corre, A/D, flechas, mando, joystick y salto no mueven al muñeco.
+local function takeControls()
+	seated = true
+	-- como en el editor de puertas: fuera el joystick y el botón de saltar
+	GuiService.TouchControlsEnabled = false
+	local controls = playerControls()
+	if controls and pcall(controls.Disable, controls) then
+		stopped = controls
+	end
+end
+
+local function giveControls()
+	if not seated then
+		return
+	end
+	seated = false
+	GuiService.TouchControlsEnabled = true
+	local controls = stopped
+	stopped = nil
+	if controls then
+		pcall(controls.Enable, controls)
+	end
+end
+
+--- ¿Tiene que seguir el muñeco quieto? Se mira aparte, por si algo falla a medias.
+local function riding(): boolean
+	local state = race
+	return filming
+		and mine ~= nil
+		and state ~= nil
+		and not state.over
+		and CameraRig.mode() == "race"
+		and now() < state.goAt + R.duration + OVERTIME
+end
+
+local function guard()
+	if not seated then
+		return
+	end
+	if not riding() then
+		giveControls()
+	elseif GuiService.TouchControlsEnabled then
+		GuiService.TouchControlsEnabled = false
+	end
+end
+
 -- ───────────────────────────── Cámara ─────────────────────────────
 
 --- La cámara de carrera (CameraRig) pide dónde va el coche y lo sigue suavizando; a estas
@@ -319,7 +396,7 @@ local function cameraTarget(): CFrame?
 	if not me or not race then
 		return nil
 	end
-	local lead = me.rate / (if Fx.isCalm() then 7.5 else 12)
+	local lead = me.pace / (if Fx.isCalm() then 7.5 else 12)
 	return Layout.racer(me.at + lead, me.side * 0.6)
 end
 
@@ -328,10 +405,13 @@ local function film()
 		filming = true
 		backTo = CameraRig.mode()
 		CameraRig.race(cameraTarget)
+		-- después: al cambiar de cámara el editor se cierra y devuelve el joystick
+		takeControls()
 	end
 end
 
 local function unfilm()
+	giveControls()
 	if filming then
 		filming = false
 		-- donde estaba: la vista de la pista o andando
@@ -455,21 +535,45 @@ local function onRacer(row: { any })
 	local fresh = racer == nil
 	local made = racer or buildRacer(state, key, row[2], row[3], row[4])
 	state.racers[key] = made
-	local clock = now()
-	made.d0, made.t0, made.rate, made.mood = row[5], row[6], row[7], row[9]
-	local predicted = made.d0 + math.max(0, clock - made.t0) * made.rate
-	-- lo que se veía y lo que es: la diferencia se funde en un momento
-	made.err = if fresh or math.abs(made.d - predicted) > 60 then 0 else made.d - predicted
-	made.d = predicted + made.err
+	made.mood = row[9]
+	made.d0, made.t0, made.rate = row[5], row[6], row[7]
 	if os.clock() >= made.hold then
 		made.lane = row[8]
 	end
 	if fresh then
 		made.side = made.lane
+		made.d = made.d0 + math.max(0, now() - made.t0) * made.rate
+		made.pace = made.rate
 		if key == ME then
 			boarded(made)
 		end
 	end
+end
+
+--- Dónde va según el servidor.
+local function truth(racer: Racer, clock: number): number
+	return racer.d0 + math.max(0, clock - racer.t0) * racer.rate
+end
+
+--- El coche dibujado persigue esa distancia como un muelle que no rebota: tras un
+--- cambio de velocidad la diferencia se reparte en unas décimas y nunca retrocede.
+local function glide(racer: Racer, clock: number, dt: number)
+	local target = truth(racer, clock)
+	local gap = target - racer.rate * dt - racer.d
+	if math.abs(gap) > SNAP then
+		racer.d, racer.pace = target, racer.rate
+		return
+	end
+	local speed = racer.rate - racer.pace
+	local decay = math.exp(-CATCH * dt)
+	local pull = (speed + CATCH * gap) * dt
+	local drawn = target - (gap + pull) * decay
+	local pace = racer.rate - (speed - CATCH * pull) * decay
+	local least = racer.rate * MIN_PACE
+	if drawn < racer.d + least * dt then
+		drawn, pace = racer.d + least * dt, least
+	end
+	racer.d, racer.pace = drawn, pace
 end
 
 local function meters(studs: number): string
@@ -519,19 +623,26 @@ local function showResult(rows: { { any } }, nyx: number)
 		end
 	end
 	local won = mineDistance > nyx
+	local shownRows = math.min(#all, 7)
+	-- el panel encoge por cada corredor que falta: `tall` es lo que queda del de siete
+	local spare = (7 - shownRows) * 0.064
+	local tall = 1 - spare
+	local function spot(x: number, y: number): UDim2
+		return UDim2.fromScale(x, y / tall)
+	end
 	local panel = Ui.frame({
 		Name = "Result",
-		Size = UDim2.fromScale(0.46, 0.8),
+		Size = UDim2.fromScale(0.46, 0.8 * tall),
 		Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.PANEL,
 		Active = true,
 		Parent = modal,
-	}, { Ui.corner(0.07), Ui.stroke(4), Ui.aspect(1.12) })
+	}, { Ui.corner(0.07), Ui.stroke(4), Ui.aspect(1.12 / tall) })
 	result = panel
 	local head = Ui.frame({
-		Size = UDim2.fromScale(0.94, 0.14),
-		Position = UDim2.fromScale(0.03, 0.025),
+		Size = spot(0.94, 0.14),
+		Position = spot(0.03, 0.025),
 		BackgroundColor3 = if won then Ui.GREEN else Ui.PURPLE,
 		Parent = panel,
 	}, { Ui.corner(0.3), Ui.stroke(2.5) })
@@ -544,12 +655,11 @@ local function showResult(rows: { { any } }, nyx: number)
 		maxText = 60,
 		Parent = head,
 	})
-	local shownRows = math.min(#all, 7)
 	for index = 1, shownRows do
 		local row = all[index]
 		local line = Ui.frame({
-			Size = UDim2.fromScale(0.9, 0.058),
-			Position = UDim2.fromScale(0.05, 0.185 + (index - 1) * 0.064),
+			Size = spot(0.9, 0.058),
+			Position = spot(0.05, 0.185 + (index - 1) * 0.064),
 			BackgroundColor3 = if row[1] == ME then Ui.YELLOW elseif row[1] == NYX then Ui.INK else Ui.SOFT,
 			Parent = panel,
 		}, { Ui.corner(0.3) })
@@ -576,8 +686,8 @@ local function showResult(rows: { { any } }, nyx: number)
 		})
 	end
 	resultPrize = Ui.text({
-		Size = UDim2.fromScale(0.9, 0.085),
-		Position = UDim2.fromScale(0.05, 0.645),
+		Size = spot(0.9, 0.085),
+		Position = spot(0.05, 0.645 - spare),
 		TextColor3 = Ui.GREEN,
 		stroke = 3,
 		maxText = 44,
@@ -585,14 +695,14 @@ local function showResult(rows: { { any } }, nyx: number)
 	})
 	Preview.new(carPieces(Cars.indexOf.nyx, 1, NYX), {
 		parent = panel,
-		size = UDim2.fromScale(0.24, 0.23),
-		position = UDim2.fromScale(0.03, 0.74),
+		size = spot(0.24, 0.23),
+		position = spot(0.03, 0.74 - spare),
 		yaw = 40,
 	})
 	resultWins = Ui.text({
 		TextColor3 = Ui.INK,
-		Size = UDim2.fromScale(0.44, 0.17),
-		Position = UDim2.fromScale(0.28, 0.77),
+		Size = spot(0.44, 0.17),
+		Position = spot(0.28, 0.77 - spare),
 		stroke = false,
 		maxText = 26,
 		Parent = panel,
@@ -600,8 +710,8 @@ local function showResult(rows: { { any } }, nyx: number)
 	Ui.button({
 		parent = panel,
 		text = Loc.t("race_ok"),
-		size = UDim2.fromScale(0.22, 0.14),
-		position = UDim2.fromScale(0.75, 0.79),
+		size = spot(0.22, 0.14),
+		position = spot(0.75, 0.79 - spare),
 		onClick = closeResult,
 	})
 	paintPrize()
@@ -704,13 +814,15 @@ local function paintHud(state: Race, me: Racer, clock: number)
 		return
 	end
 	local nyx = state.racers[NYX]
+	local mineAt = truth(me, clock)
 	local place, total, leader = 1, 0, R.nyxSpeed * R.duration
 	for _, racer in state.racers do
 		total += 1
-		if racer ~= me and racer.d > me.d then
+		local distance = truth(racer, clock)
+		if racer ~= me and distance > mineAt then
 			place += 1
 		end
-		leader = math.max(leader, racer.d)
+		leader = math.max(leader, distance)
 	end
 	placeText.Text = Loc.t("race_place", { n = place, total = total })
 	placeText.TextColor3 = if place == 1 then Ui.YELLOW else Ui.WHITE
@@ -718,13 +830,13 @@ local function paintHud(state: Race, me: Racer, clock: number)
 	local function at(distance: number): UDim2
 		return UDim2.fromScale(math.clamp(distance / leader, 0.02, 0.98), 0.5)
 	end
-	myMark.Position = at(me.d)
+	myMark.Position = at(mineAt)
 	local used = 0
 	for _, racer in state.racers do
 		if racer ~= me and racer.key ~= NYX then
 			used += 1
 			local dot = mark(used)
-			dot.Position = at(racer.d)
+			dot.Position = at(truth(racer, clock))
 			dot.Visible = true
 		end
 	end
@@ -735,8 +847,9 @@ local function paintHud(state: Race, me: Racer, clock: number)
 		gapText.Text = ""
 		nyxMark.Position = at(0)
 	elseif nyx then
-		nyxMark.Position = at(nyx.d)
-		local gap = me.d - nyx.d
+		local hers = truth(nyx, clock)
+		nyxMark.Position = at(hers)
+		local gap = mineAt - hers
 		gapText.Text = Loc.t(if gap >= 0 then "race_ahead" else "race_behind", { m = meters(gap) })
 		gapText.TextColor3 = if gap >= 0 then Ui.GREEN else Color3.fromRGB(255, 150, 160)
 		local ahead = gap > 2
@@ -805,8 +918,7 @@ local function step(dt: number)
 	table.clear(frames)
 	for _, racer in state.racers do
 		if not state.over then
-			racer.err *= fade
-			racer.d = racer.d0 + math.max(0, clock - racer.t0) * racer.rate + racer.err
+			glide(racer, clock, dt)
 		end
 		racer.side += (racer.lane - racer.side) * (1 - fade)
 		racer.at = racer.d + gridGap(state, racer, clock)
@@ -946,8 +1058,9 @@ local function build()
 	})
 
 	lights = Ui.frame({
-		Size = UDim2.fromScale(0.2, 0.09),
-		Position = UDim2.fromScale(0.5, 0.228),
+		Name = "Lights",
+		Size = UDim2.fromScale(0.18, 0.09),
+		Position = UDim2.fromScale(0.17, 0.25),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundColor3 = Ui.INK,
 		Visible = false,
@@ -961,9 +1074,10 @@ local function build()
 		}, { Ui.corner(0.5), Ui.stroke(2), Ui.aspect(1) })
 	end
 	big = Ui.text({
+		Name = "Count",
 		FontFace = Ui.TITLE,
-		Size = UDim2.fromScale(0.3, 0.14),
-		Position = UDim2.fromScale(0.5, 0.39),
+		Size = UDim2.fromScale(0.22, 0.17),
+		Position = UDim2.fromScale(0.17, 0.45),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		stroke = 5,
 		maxText = 100,
@@ -1012,8 +1126,8 @@ local function input()
 			end
 		elseif object.UserInputType == Enum.UserInputType.Touch and not handled and mine then
 			local screen = gui.AbsoluteSize
-			-- abajo a la izquierda está el joystick
-			if not (object.Position.X < screen.X * 0.3 and object.Position.Y > screen.Y * 0.55) then
+			-- abajo a la izquierda está el joystick, salvo ya en el coche
+			if seated or not (object.Position.X < screen.X * 0.3 and object.Position.Y > screen.Y * 0.55) then
 				finger = object
 				from = Vector2.new(object.Position.X, object.Position.Y)
 			end
@@ -1071,6 +1185,15 @@ function RaceView.start()
 	end)
 	Store.on("nyxWins", paintWins)
 	RunService.Heartbeat:Connect(step)
+	-- en su propia conexión: un error al dibujar no puede dejar al muñeco clavado
+	RunService.Heartbeat:Connect(guard)
+	PLAYER.CharacterAdded:Connect(function()
+		-- el muñeco nuevo trae controles nuevos: se devuelven y, si sigo corriendo, se quitan
+		giveControls()
+		if riding() then
+			takeControls()
+		end
+	end)
 end
 
 return RaceView

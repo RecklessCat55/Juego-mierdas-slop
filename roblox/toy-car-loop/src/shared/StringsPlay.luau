@@ -89,5 +89,6 @@ add("room_live", "NOW", "AHORA", "AGORA")
 add("room_race", "Nyx race", "Carrera de Nyx", "Corrida da Nyx")
 add("room_earned", "Top earners", "Los más ricos", "Os mais ricos")
 add("room_rebirths", "Top rebirths", "Más renacidos", "Mais renascidos")
+add("room_first", "Be the first!", "¡Sé el primero!", "Seja o primeiro!")
 
 return strings

@@ -5,7 +5,7 @@ const geometrias = {};
 function geometria(f) {
   if (geometrias[f]) return geometrias[f];
   let g;
-  if (f === 'o') g = new THREE.SphereGeometry(0.5, 28, 20);
+  if (f === 'o' || f === 'e') g = new THREE.SphereGeometry(0.5, 28, 20); // e: óvalo (SpecialMesh)
   else if (f === 'c') { g = new THREE.CylinderGeometry(0.5, 0.5, 1, 32); g.rotateZ(Math.PI / 2); }
   else if (f === 'w' || f === 'k') {
     // cuña: alta por detrás (+Z); esquina: un solo vértice alto
@@ -215,13 +215,20 @@ function escribir(g, n) {
   g.textBaseline = 'middle'; g.lineJoin = 'round';
   g.textAlign = n.ax === 'Left' ? 'left' : n.ax === 'Right' ? 'right' : 'center';
   const x = n.ax === 'Left' ? n.x : n.ax === 'Right' ? n.x + n.w : n.x + n.w / 2;
-  g.save(); g.globalAlpha *= 1 - (n.tt || 0);
+  // Como en Roblox, el contorno (tz) y la letra llevan cada uno SU transparencia. Con la
+  // letra transparente se ve la silueta del contorno: el «fantasma» del texto fundido.
+  const tt = n.tt || 0;
   lineas.forEach((l, i) => {
     const y = y0 + (i + 0.54) * t;
-    if (n.tz) { g.save(); g.globalAlpha *= 1 - (n.tz.t || 0); g.strokeStyle = n.tz.c; g.lineWidth = n.tz.g * 2; g.strokeText(l, x, y); g.restore(); }
+    if (n.tz) {
+      g.save(); g.globalAlpha *= 1 - (n.tz.t || 0); g.strokeStyle = n.tz.c; g.lineWidth = n.tz.g * 2; g.strokeText(l, x, y);
+      if (tt > 0) { g.globalAlpha *= tt; g.fillStyle = n.tz.c; g.fillText(l, x, y); }
+      g.restore();
+    }
+    g.save(); g.globalAlpha *= 1 - tt;
     g.fillStyle = n.grad ? degradado(g, n, n.tc) : n.tc; g.fillText(l, x, y);
+    g.restore();
   });
-  g.restore();
 }
 let desbordes = [], pequenos = [];
 function pintar(g, n, S) {

@@ -3,15 +3,21 @@
 	La habitación: la luz y la lluvia de cada suceso, su cartel y los tableros del fondo.
 	Todo sale del reloj (Util/Room): no hace falta ningún mensaje para que todos vean lo
 	mismo.
+
+	Un suceso nunca oscurece: el ambiente lo ponen la ventana, las partículas, un tinte
+	suave y destellos en los coches especiales. En el circuito de la carrera la luz es
+	siempre la de la habitación normal.
 ]]
 
 local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local CarArt = require(Shared.Art.CarArt)
 local Cars = require(Shared.Cars)
+local Config = require(Shared.Config)
 local Fmt = require(Shared.Kit.Fmt)
 local Loc = require(Shared.Kit.Loc)
 local Make = require(Shared.Kit.Make)
@@ -29,12 +35,19 @@ local Ui = require(Kit.Ui)
 local CameraRig = require(script.Parent.CameraRig)
 local RaceView = require(script.Parent.RaceView)
 
+type View = { sky: Color3, sun: Color3, cloud: Color3, hill: Color3 }
+
 type Look = {
-	clock: number,
+	--- nil = la hora de siempre: de noche Roblox deja la escena a oscuras
+	clock: number?,
 	bright: number,
 	ambient: Color3,
 	outdoor: Color3,
 	tint: Color3,
+	--- lo que se ve por la ventana
+	view: View,
+	--- brillo de la lámpara de la mesilla
+	lamp: number?,
 	--- lluvia: cadencia, velocidad, talla, colores y si sube desde el suelo
 	rate: number,
 	speed: NumberRange,
@@ -49,57 +62,80 @@ local rgb = Color3.fromRGB
 
 local LOOKS: { [string]: Look } = {
 	golden = {
-		clock = 17.3,
-		bright = 2.8,
-		ambient = rgb(168, 132, 80),
-		outdoor = rgb(196, 160, 100),
-		tint = rgb(255, 232, 175),
+		clock = 16.2,
+		bright = 2.5,
+		ambient = rgb(166, 142, 108),
+		outdoor = rgb(204, 178, 134),
+		tint = rgb(255, 244, 216),
+		view = {
+			sky = rgb(255, 176, 66),
+			sun = rgb(255, 246, 180),
+			cloud = rgb(255, 224, 160),
+			hill = rgb(160, 188, 80),
+		},
 		rate = 34,
 		speed = NumberRange.new(4, 9),
 		size = 1.1,
 		colors = { rgb(255, 214, 70), rgb(255, 245, 180) },
 	},
 	sugar = {
-		clock = 14,
-		bright = 2.6,
-		ambient = rgb(180, 124, 160),
-		outdoor = rgb(205, 150, 190),
-		tint = rgb(255, 214, 240),
+		bright = 2.3,
+		ambient = rgb(166, 136, 154),
+		outdoor = rgb(200, 166, 184),
+		tint = rgb(255, 238, 248),
+		view = {
+			sky = rgb(255, 160, 214),
+			sun = rgb(255, 240, 160),
+			cloud = rgb(255, 228, 244),
+			hill = rgb(128, 208, 160),
+		},
 		rate = 42,
 		speed = NumberRange.new(9, 15),
 		size = 1.2,
 		colors = { rgb(255, 105, 190), rgb(80, 220, 215), rgb(255, 235, 110) },
 	},
 	bubbles = {
-		clock = 12,
-		bright = 2.7,
-		ambient = rgb(110, 165, 190),
-		outdoor = rgb(140, 195, 220),
-		tint = rgb(208, 244, 255),
+		bright = 2.25,
+		ambient = rgb(136, 150, 164),
+		outdoor = rgb(166, 184, 196),
+		tint = rgb(236, 250, 255),
+		view = {
+			sky = rgb(96, 224, 232),
+			sun = rgb(255, 244, 176),
+			cloud = rgb(255, 255, 255),
+			hill = rgb(92, 196, 154),
+		},
 		rate = 26,
 		speed = NumberRange.new(5, 10),
 		size = 2,
 		colors = { rgb(190, 240, 255), rgb(255, 255, 255) },
 		rises = true,
 	},
+	--- noche: fuera es de noche y dentro, luz de luna
 	lights = {
-		clock = 0,
-		bright = 0.7,
-		ambient = rgb(62, 58, 110),
-		outdoor = rgb(70, 66, 130),
-		tint = rgb(190, 196, 255),
-		rate = 28,
+		bright = 2,
+		ambient = rgb(142, 148, 192),
+		outdoor = rgb(166, 176, 222),
+		tint = rgb(234, 239, 255),
+		view = { sky = rgb(24, 34, 92), sun = rgb(255, 248, 210), cloud = rgb(74, 88, 164), hill = rgb(30, 70, 84) },
+		lamp = 3.4,
+		rate = 34,
 		speed = NumberRange.new(1, 3),
-		size = 0.8,
+		size = 0.9,
 		colors = { rgb(140, 255, 122), rgb(220, 255, 160) },
 		rises = true,
 	},
 	disco = {
-		clock = 20,
-		bright = 1.2,
-		ambient = rgb(112, 80, 150),
-		outdoor = rgb(128, 92, 170),
-		tint = rgb(225, 190, 255),
+		bright = 2.15,
+		ambient = rgb(158, 138, 176),
+		outdoor = rgb(190, 166, 206),
+		tint = rgb(244, 234, 255),
+		view = {
+			sky = rgb(122, 63, 208),
+			sun = rgb(255, 255, 255),
+			cloud = rgb(255, 176, 240),
+			hill = rgb(74, 46, 138),
+		},
 		rate = 50,
 		speed = NumberRange.new(8, 14),
 		size = 1,
@@ -107,25 +143,45 @@ local LOOKS: { [string]: Look } = {
 	},
 }
 
-local DISCO = { rgb(255, 180, 235), rgb(180, 215, 255), rgb(215, 255, 190), rgb(235, 190, 255) }
+--- tintes casi blancos: el parpadeo se nota sin comerse los colores
+local DISCO = { rgb(255, 232, 246), rgb(230, 242, 255), rgb(242, 255, 234), rgb(246, 234, 255) }
+local PARTY = { rgb(255, 80, 200), rgb(60, 200, 255), rgb(255, 214, 60), rgb(130, 240, 110) }
 local SLOW = TweenInfo.new(3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+--- al subir al circuito y al bajar
+local FAST = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 local BEAT = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 --- cuánto se queda el cartel grande antes de recogerse en la pastilla
 local CARD_SECONDS = 5.5
+--- focos de la fiesta: por lado, a lo largo de la avenida, fuera de la cinta y las parcelas
+local SPOTS_PER_SIDE = 7
+local SPOT_X = 15
+local SPOT_GAP = 46
+local MAX_GLINTS = 24
+
+type Pane = { part: BasePart, role: string, color: Color3 }
 
 local base: { ClockTime: number, Brightness: number, Ambient: Color3, OutdoorAmbient: Color3 }
 local grade: ColorCorrectionEffect
 local cloud: Part
 local emitter: ParticleEmitter
 local ball: Part? = nil
+local spots: { Part } = {}
+local stars: { Part } = {}
+local panes: { Pane } = {}
+local lamp: PointLight? = nil
+local lampUsual = 0
+--- coches con acabado especial que hay en el mundo, con su destello si ya lo tienen
+local shines: { [BasePart]: ParticleEmitter | boolean } = {}
 local gui: ScreenGui
 local pill: Frame
 local pillText: TextLabel
 local card: Frame?
 local cardTime: TextLabel?
 local cardUntil = 0
---- el suceso que se está enseñando (nil = la habitación de siempre)
+--- el suceso que está pasando (nil = ninguno)
 local current: Types.RoomEvent? = nil
+--- el suceso cuya luz se está viendo (en el circuito, ninguno)
+local shown: string? = nil
 
 local function now(): number
 	return workspace:GetServerTimeNow()
@@ -162,7 +218,8 @@ local function setRain(look: Look?)
 	emitter.Enabled = true
 end
 
-local function setBall(on: boolean)
+--- La bola y los focos de colores del suelo.
+local function setParty(on: boolean)
 	if on and not ball then
 		ball = Make.part({
 			name = "DiscoBall",
@@ -174,25 +231,181 @@ local function setBall(on: boolean)
 			shadow = false,
 			parent = workspace,
 		})
+		for side = -1, 1, 2 do
+			for row = 1, SPOTS_PER_SIDE do
+				local z = (row - (SPOTS_PER_SIDE + 1) / 2) * SPOT_GAP
+				table.insert(
+					spots,
+					Make.part({
+						name = "DiscoSpot",
+						shape = "cyl",
+						size = Vector3.new(0.1, 11, 11),
+						cframe = CFrame.new(side * SPOT_X, 0.36, z) * CFrame.Angles(0, 0, math.rad(90)),
+						color = PARTY[(row + side) % #PARTY + 1],
+						material = Enum.Material.Neon,
+						transparency = 0.25,
+						shadow = false,
+						parent = workspace,
+					})
+				)
+			end
+		end
 	elseif not on and ball then
 		ball:Destroy()
 		ball = nil
+		for _, spot in spots do
+			spot:Destroy()
+		end
+		table.clear(spots)
 	end
 end
 
-local function apply(id: string?)
+--- Estrellas delante del cristal, sólo de noche.
+local function setStars(on: boolean)
+	if on and #stars == 0 then
+		local x = -Config.World.room.X / 2 + 2
+		for _, at in { { 112, 44 }, { 96, 30 }, { 118, 10 }, { 92, 50 }, { 68, 40 }, { 110, -50 }, { 70, -44 } } do
+			table.insert(
+				stars,
+				Make.part({
+					name = "NightStar",
+					size = Vector3.new(0.3, 2.2, 2.2),
+					cframe = CFrame.new(x, at[1], at[2]) * CFrame.Angles(math.rad(45), 0, 0),
+					color = rgb(255, 250, 215),
+					material = Enum.Material.Neon,
+					shadow = false,
+					parent = workspace,
+				})
+			)
+		end
+	elseif not on then
+		for _, star in stars do
+			star:Destroy()
+		end
+		table.clear(stars)
+	end
+end
+
+--- Destellos en los coches con acabado especial (CarArt marca su pieza mayor).
+local function setGlints()
+	local on = shown ~= nil and not calm()
+	local count = 0
+	for part, glint in shines do
+		local wanted = on and count < MAX_GLINTS
+		if wanted then
+			count += 1
+		end
+		if typeof(glint) == "Instance" then
+			glint.Enabled = wanted
+		elseif wanted then
+			shines[part] = Ui.new("ParticleEmitter", {
+				Name = "Glint",
+				Rate = 5,
+				Lifetime = NumberRange.new(0.5, 0.8),
+				Speed = NumberRange.new(2, 4),
+				SpreadAngle = Vector2.new(180, 180),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0),
+					NumberSequenceKeypoint.new(0.4, 1),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+				Color = ColorSequence.new(part.Color:Lerp(Ui.WHITE, 0.45)),
+				LightEmission = 1,
+				LightInfluence = 0,
+				Parent = part,
+			})
+		end
+	end
+end
+
+local function track(item: Instance)
+	if item.Name == "Shine" and item:IsA("BasePart") then
+		-- un coche que sólo cambia de carpeta conserva su destello
+		local old = item:FindFirstChild("Glint")
+		shines[item] = if old and old:IsA("ParticleEmitter") then old else false
+	end
+end
+
+--- La ventana y la lámpara las crea el servidor; aquí sólo se cambian de color.
+local function findRoom()
+	local furniture = workspace:WaitForChild("Map"):WaitForChild("Furniture")
+	local window = furniture:WaitForChild("Window")
+	local sky: Pane? = nil
+	local largest = 0
+	for _, child in window:GetChildren() do
+		if not child:IsA("BasePart") then
+			continue
+		end
+		local color = child.Color
+		local role: string? = nil
+		if child.Material == Enum.Material.Neon then
+			role = if color.R > color.B + 0.3 then "sun" else "cloud"
+		elseif color.G > color.R and color.G > color.B then
+			role = "hill"
+		end
+		if role then
+			local pane: Pane = { part = child, role = role, color = color }
+			table.insert(panes, pane)
+			local area = child.Size.Y * child.Size.Z
+			if child.Material == Enum.Material.Neon and area > largest then
+				sky, largest = pane, area
+			end
+		end
+	end
+	if sky then
+		sky.role = "sky"
+	end
+	local bulb = furniture:FindFirstChild("Bulb")
+	local light = bulb and bulb:FindFirstChildOfClass("PointLight")
+	if light then
+		lamp, lampUsual = light, light.Brightness
+	end
+end
+
+local function paintRoom(look: Look?, info: TweenInfo)
+	for _, pane in panes do
+		local view = if look then look.view else nil
+		local color = pane.color
+		if view then
+			color = if pane.role == "sky"
+				then view.sky
+				elseif pane.role == "sun" then view.sun
+				elseif pane.role == "cloud" then view.cloud
+				else view.hill
+		end
+		Ui.tween(pane.part, info, { Color = color })
+	end
+	if lamp then
+		Ui.tween(lamp, info, { Brightness = if look and look.lamp then look.lamp else lampUsual })
+	end
+end
+
+local function apply(id: string?, info: TweenInfo)
 	local look = if id then LOOKS[id] else nil
-	Ui.tween(Lighting, SLOW, {
-		ClockTime = if look then look.clock else base.ClockTime,
+	Ui.tween(Lighting, info, {
+		ClockTime = if look and look.clock then look.clock else base.ClockTime,
 		Brightness = if look then look.bright else base.Brightness,
 		Ambient = if look then look.ambient else base.Ambient,
 		OutdoorAmbient = if look then look.outdoor else base.OutdoorAmbient,
 	})
 	-- por separado: el parpadeo de la disco vuelve a mover el tono y anularía el tween entero
-	Ui.tween(grade, SLOW, { TintColor = if look then look.tint else Color3.new(1, 1, 1) })
-	Ui.tween(grade, SLOW, { Saturation = if look then 0.18 else 0 })
+	Ui.tween(grade, info, { TintColor = if look then look.tint else Color3.new(1, 1, 1) })
+	Ui.tween(grade, info, { Saturation = if look then 0.06 else 0 })
+	paintRoom(look, info)
 	setRain(look)
-	setBall(id == "disco")
+	setParty(id == "disco")
+	setStars(id == "lights")
+	setGlints()
+end
+
+--- Lo que toca ver ahora. En el circuito, siempre la habitación normal.
+local function refresh(info: TweenInfo)
+	local event = current
+	local id = if event and CameraRig.mode() ~= "race" then event.id else nil
+	if id ~= shown then
+		shown = id
+		apply(id, info)
+	end
 end
 
 local function dropCard()
@@ -291,18 +504,51 @@ local function watch()
 	local before = current
 	if (event and event.startsAt) ~= (before and before.startsAt) then
 		current = event
-		apply(if event then event.id else nil)
+		refresh(SLOW)
 		if event and not RaceView.isRacing() and CameraRig.mode() ~= "build" then
 			announce(event)
 		end
 	end
 	paint()
+	if shown then
+		setGlints()
+	end
 end
 
 -- ───────────────────────────── Tableros ───────────────────────────
 
 local function board(which: number): Instance
 	return workspace:WaitForChild("Map"):WaitForChild("Boards"):WaitForChild(tostring(which))
+end
+
+--- Sin nadie en la clasificación, el tablero invita a estrenarla.
+local function invite(which: number, id: string)
+	local surface = (Players.LocalPlayer :: Player):WaitForChild("PlayerGui"):FindFirstChild(tostring(which))
+	local root = surface and surface:FindFirstChildOfClass("Frame")
+	if not root then
+		return
+	end
+	local label = Ui.text({
+		Name = "First",
+		Text = Loc.t("room_first"),
+		FontFace = Ui.TITLE,
+		BackgroundColor3 = Ui.INK,
+		BackgroundTransparency = 0,
+		Size = UDim2.fromScale(0.84, 0.3),
+		Position = UDim2.fromScale(0.08, 0.4),
+		ZIndex = 4,
+		stroke = 3,
+		maxText = 100,
+		Parent = root,
+	})
+	Ui.corner(0.3).Parent = label
+	local folder = ReplicatedStorage:WaitForChild("Boards")
+	local function check()
+		local raw = folder:GetAttribute(id)
+		label.Visible = type(raw) ~= "string" or raw == "[]" or raw == "{}"
+	end
+	folder:GetAttributeChangedSignal(id):Connect(check)
+	check()
 end
 
 local function buildForecast()
@@ -386,14 +632,34 @@ function RoomView.start()
 	})
 	buildGui()
 	Store.on("settings", function()
-		setRain(if current then LOOKS[current.id] else nil)
+		setRain(if shown then LOOKS[shown] else nil)
+		setGlints()
+	end)
+	CameraRig.Changed:Connect(function()
+		refresh(FAST)
+	end)
+
+	workspace.DescendantAdded:Connect(track)
+	workspace.DescendantRemoving:Connect(function(item: Instance)
+		if item.Name == "Shine" and item:IsA("BasePart") then
+			shines[item] = nil
+		end
+	end)
+	for _, item in workspace:GetDescendants() do
+		track(item)
+	end
+	task.spawn(function()
+		findRoom()
+		paintRoom(if shown then LOOKS[shown] else nil, FAST)
 	end)
 
 	task.spawn(function()
 		BoardView.ranking(board(1), "earned", Loc.t("room_earned"), Fmt.cash)
+		invite(1, "earned")
 		BoardView.ranking(board(2), "rebirths", Loc.t("room_rebirths"), function(value: number): string
 			return `♻️ {math.floor(value + 0.5)}`
 		end)
+		invite(2, "rebirths")
 	end)
 	task.spawn(buildForecast)
 
@@ -407,7 +673,7 @@ function RoomView.start()
 			-- la lluvia cae (o sube) delante de la cámara
 			if emitter.Enabled then
 				local frame = workspace.CurrentCamera.CFrame
-				local look = if current then LOOKS[current.id] else nil
+				local look = if shown then LOOKS[shown] else nil
 				local ahead = frame.Position + frame.LookVector * 45
 				local height = if look and look.rises
 					then math.max(1, ahead.Y - 18)
@@ -417,9 +683,17 @@ function RoomView.start()
 		end
 		if beat >= 0.6 then
 			beat = 0
-			if current and current.id == "disco" and not calm() then
+			if shown == "disco" and not calm() then
 				step = step % #DISCO + 1
 				Ui.tween(grade, BEAT, { TintColor = DISCO[step] })
+				for index, spot in spots do
+					spot.Color = PARTY[(index + step) % #PARTY + 1]
+				end
+				for _, pane in panes do
+					if pane.role == "sky" then
+						Ui.tween(pane.part, BEAT, { Color = PARTY[step % #PARTY + 1] })
+					end
+				end
 			end
 		end
 	end)

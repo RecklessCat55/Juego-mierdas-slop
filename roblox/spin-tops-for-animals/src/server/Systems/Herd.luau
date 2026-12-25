@@ -26,7 +26,11 @@ Herd.animals = {} :: { [number]: Types.Animal }
 
 local rng = Rng.new(os.time() + math.random(1, 1e6))
 local nextId = 0
-local countIn: { [number]: number } = {}
+--- los de cada zona, por orden de id (lo que recorre el simulador)
+local byZone: { { Types.Animal } } = {}
+for zone = 1, Config.World.zones do
+	byZone[zone] = {}
+end
 --- reposiciones ya programadas: cuentan como presentes para no adelantarlas
 local coming: { [number]: number } = {}
 local lastHurt: { [number]: number } = {}
@@ -39,7 +43,17 @@ end
 
 --- Fila compacta para la red.
 local function row(a: Types.Animal): { number }
-	return { a.id, a.zone, a.species, a.size, a.mutation, a.seed, a.hp, a.maxHp }
+	local fields = { a.id, a.zone, a.species, a.size, a.mutation, a.seed, a.hp, a.maxHp }
+	-- sólo si el caparazón está tocado
+	if a.shell then
+		table.insert(fields, a.shell)
+	end
+	return fields
+end
+
+--- Vivos de una zona, en orden estable.
+function Herd.inZone(zone: number): { Types.Animal }
+	return byZone[zone] or {}
 end
 
 local function wanted(zone: number): number
@@ -54,12 +68,10 @@ local function wanted(zone: number): number
 end
 
 local function hasStar(zone: number): boolean
-	for _, a in Herd.animals do
-		if a.zone == zone then
-			local rarity = Species.list[a.species].rarity
-			if rarity ~= "Common" and rarity ~= "Rare" then
-				return true
-			end
+	for _, a in byZone[zone] do
+		local rarity = Species.list[a.species].rarity
+		if rarity ~= "Common" and rarity ~= "Rare" then
+			return true
 		end
 	end
 	return false
@@ -69,18 +81,22 @@ end
 function Herd.create(zone: number, species: number, size: number, mutation: number): Types.Animal
 	nextId += 1
 	local hp = Economy.animalHp(species, size, mutation, zone)
+	local seats: { number } = {}
+	for index, other in byZone[zone] do
+		seats[index] = other.seed
+	end
 	local animal: Types.Animal = {
 		id = nextId,
 		zone = zone,
 		species = species,
 		size = size,
 		mutation = mutation,
-		seed = Herding.newSeed(rng),
+		seed = Herding.seat(rng, seats, size),
 		hp = hp,
 		maxHp = hp,
 	}
 	Herd.animals[nextId] = animal
-	countIn[zone] = (countIn[zone] or 0) + 1
+	table.insert(byZone[zone], animal)
 	Net.sendAll("Spawn", row(animal))
 	return animal
 end
@@ -119,8 +135,8 @@ function Herd.hurt(id: number, amount: number): Types.Animal?
 	end
 	Herd.animals[id] = nil
 	lastHurt[id] = nil
-	countIn[animal.zone] -= 1
-	Herding.forget(animal.seed)
+	table.remove(byZone[animal.zone], table.find(byZone[animal.zone], animal))
+	Herding.forget(animal.seed, animal.zone)
 	return animal
 end
 
@@ -129,7 +145,7 @@ function Herd.refillAfter(zone: number, seconds: number)
 	coming[zone] = (coming[zone] or 0) + 1
 	task.delay(seconds, function()
 		coming[zone] -= 1
-		if (countIn[zone] or 0) < wanted(zone) then
+		if #byZone[zone] < wanted(zone) then
 			spawnIn(zone)
 		end
 	end)
@@ -138,7 +154,7 @@ end
 function Herd.setZone(player: Player, zone: number)
 	zoneOf[player] = zone
 	-- si ha llegado más gente, más animales
-	for _ = (countIn[zone] or 0) + (coming[zone] or 0) + 1, wanted(zone) do
+	for _ = #byZone[zone] + (coming[zone] or 0) + 1, wanted(zone) do
 		spawnIn(zone)
 	end
 end
@@ -189,6 +205,7 @@ local function regenerate()
 			local animal = Herd.animals[id]
 			if animal then
 				animal.hp = animal.maxHp
+				animal.shell = nil
 				table.insert(healed, id)
 			end
 		end

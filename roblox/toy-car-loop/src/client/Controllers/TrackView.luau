@@ -66,6 +66,8 @@ type Car = {
 	lapParty: number,
 	stage: number,
 	pop: number,
+	--- hasta cuándo se ve la burbuja de un coche que no está entre los mejores
+	peek: number,
 	bubble: Bubble?,
 	effects: Effects?,
 }
@@ -120,10 +122,20 @@ local TRACK_SCALE = { 0.95, 1.08, 1.22, 1.38 }
 local RAISE = 0.5
 --- coches que se ven en una pista ajena con «menos efectos»
 local CALM_CARS = 3
---- a partir de esta distancia a la propia, una pista ajena se dibuja aún más barata
-local FAR = 150
 local POPS = 10
 local CASH_SIGNS = 8
+--- coches cuya burbuja se ve siempre; la de los demás, un momento al cruzar y de uno en uno
+local ALWAYS = 3
+local PEEK = 0.5
+--- cuánto suben los números que saltan
+local RISE = 4.5
+--- tamaño (studs y píxeles de más) de cada clase de cartel
+local POP_SIZE = { 3.6, 40, 1.6, 16 }
+local CASH_SIZE = { 5.5, 40, 2, 16 }
+local SIGN_SIZE = { 3.4, 30, 1.7, 13 }
+local BUBBLE_SIZE = { 3.4, 34, 1.65, 15 }
+--- sitios que se prueban, en anchos y altos del propio cartel
+local SPOTS = { Vector2.zero, Vector2.yAxis, -Vector2.xAxis, Vector2.xAxis, Vector2.new(0, 2), -Vector2.yAxis }
 local WHITE = Color3.new(1, 1, 1)
 
 local player = Players.LocalPlayer :: Player
@@ -156,6 +168,8 @@ local pops: { Float } = {}
 local cashSigns: { Float } = {}
 local popAt, cashAt = 0, 0
 local popped: { [number]: number } = {}
+--- hasta cuándo está ocupado el vistazo a un coche que no es de los mejores
+local peekBusy = 0
 local owed, owedParty = 0, false
 local lastSign, lastCoins, lastLapSound, lastGateSound = 0, 0, 0, 0
 
@@ -237,9 +251,14 @@ end
 
 local function carValues(plot: Plot)
 	local count = #plot.cars
-	for _, car in plot.cars do
+	-- el garaje entero: el coche de Nyx vale según el mejor de los que tiene al lado
+	local garage: { Types.Car } = {}
+	for index, car in plot.cars do
 		local row = string.split(car.key, "/")
-		local value = Economy.carValue({ c = row[1], z = tonumber(row[2]) or 1, m = tonumber(row[3]) or 1 })
+		garage[index] = { c = row[1], z = tonumber(row[2]) or 1, m = tonumber(row[3]) or 1 }
+	end
+	for slot, car in plot.cars do
+		local value = Economy.carValue(garage[slot], garage)
 		local plain = LapSim.run(value, plot.gates, count, 1)
 		local party = LapSim.run(value, plot.gates, count, Gates.JACKPOT_EVERY)
 		car.start = value * unit
@@ -292,7 +311,7 @@ local function rise(list: { Float }, clock: number)
 			if t >= 1 then
 				float.gui.Enabled = false
 			else
-				float.gui.StudsOffsetWorldSpace = Vector3.new(0, 7 * (1 - (1 - t) * (1 - t)), 0)
+				float.gui.StudsOffsetWorldSpace = Vector3.new(0, RISE * (1 - (1 - t) * (1 - t)), 0)
 				local fade = math.max(0, (t - 0.65) / 0.35)
 				float.label.TextTransparency = fade
 				float.edge.Transparency = fade
@@ -301,20 +320,84 @@ local function rise(list: { Float }, clock: number)
 	end
 end
 
+--- Dónde cae un punto en la pantalla y cuántos píxeles ocupa allí un stud.
+local function project(position: Vector3): (number, number, number)
+	local camera = workspace.CurrentCamera
+	local point = camera:WorldToViewportPoint(position)
+	local half = math.tan(math.rad(camera.FieldOfView / 2))
+	return point.X, point.Y, camera.ViewportSize.Y / (2 * math.max(1, point.Z) * half)
+end
+
+--- ¿Un cartel de w×h píxeles en (x, y) pisaría el que hay en `other`?
+local function hits(x: number, y: number, w: number, h: number, other: Vector3, size: { number }): boolean
+	local ox, oy, pixels = project(other)
+	return math.abs(x - ox) < (w + size[1] * pixels + size[2]) * 0.4
+		and math.abs(y - oy) < (h + size[3] * pixels + size[4]) * 0.42
+end
+
+--- ¿Hay ya algo escrito ahí? Otros números, los carteles de puerta y las burbujas fijas.
+local function crowded(plot: Plot, x: number, y: number, w: number, h: number): boolean
+	for _, float in pops do
+		if float.gui.Enabled then
+			local at = float.anchor.WorldPosition + float.gui.StudsOffsetWorldSpace
+			if hits(x, y, w, h, at, POP_SIZE) then
+				return true
+			end
+		end
+	end
+	for _, float in cashSigns do
+		if float.gui.Enabled then
+			local at = float.anchor.WorldPosition + float.gui.StudsOffsetWorldSpace
+			if hits(x, y, w, h, at, CASH_SIZE) then
+				return true
+			end
+		end
+	end
+	for _, arch in plot.arches do
+		if arch.sign and hits(x, y, w, h, arch.anchor.WorldPosition, SIGN_SIZE) then
+			return true
+		end
+	end
+	for slot = 1, math.min(ALWAYS, #plot.cars) do
+		local car = plot.cars[slot]
+		if hits(x, y, w, h, car.frame.Position + Vector3.new(0, car.top + 1.6, 0), BUBBLE_SIZE) then
+			return true
+		end
+	end
+	return false
+end
+
+--- Un hueco para un número que salta, junto a `position`; nil = no cabe ahora mismo.
+local function freeSpot(plot: Plot, position: Vector3, size: { number }): Vector3?
+	local x, y, pixels = project(position)
+	local w, h = size[1] * pixels + size[2], size[3] * pixels + size[4]
+	local right = workspace.CurrentCamera.CFrame.RightVector
+	for _, spot in SPOTS do
+		if not crowded(plot, x + spot.X * w, y - spot.Y * h, w, h) then
+			return position + right * (spot.X * w / pixels) + Vector3.yAxis * (spot.Y * h / pixels)
+		end
+	end
+	return nil
+end
+
 --- El dinero de la meta: como mucho seis carteles por segundo; lo demás se junta.
 local function payday(plot: Plot, clock: number)
 	if owed <= 0 or clock - lastSign < 1 / 6 or not plot.path then
 		return
 	end
 	lastSign = clock
+	local finish = (plot.origin * TrackPath.at(plot.path :: TrackPath.Path, 0)).Position
+	-- sin hueco, se sigue juntando y sale después en un solo cartel
+	local at = freeSpot(plot, finish + Vector3.new(0, 10, 0), CASH_SIZE)
+	if not at then
+		return
+	end
 	cashAt = cashAt % CASH_SIGNS + 1
 	local slot = cashSigns[cashAt]
 	if not slot then
-		slot = floating(5.5, 2)
+		slot = floating(CASH_SIZE[1], CASH_SIZE[3])
 		cashSigns[cashAt] = slot
 	end
-	local finish = (plot.origin * TrackPath.at(plot.path :: TrackPath.Path, 0)).Position
-	local at = finish + Vector3.new((cashAt % 3 - 1) * 3.5, 11 + cashAt % 2 * 2, 0)
 	show(slot, at, "+" .. Fmt.cash(owed), if owedParty then Ui.YELLOW else Ui.GREEN, 1.15)
 	owed, owedParty = 0, false
 	Sfx.play("cash", nil, 0.7)
@@ -342,10 +425,16 @@ local function gatePop(plot: Plot, slot: number, car: Car, stage: number, party:
 		return
 	end
 	popped[slot] = clock
+	local gateFrame = plot.origin * TrackPath.at(plot.path :: TrackPath.Path, plot.gateAt[slot])
+	-- por encima del cartel de la puerta, que dice casi lo mismo
+	local spot = freeSpot(plot, gateFrame.Position + Vector3.new(0, GateArt.TOP + 2.6, 0), POP_SIZE)
+	if not spot then
+		return
+	end
 	popAt = popAt % POPS + 1
 	local float = pops[popAt]
 	if not float then
-		float = floating(3.6, 1.6)
+		float = floating(POP_SIZE[1], POP_SIZE[3])
 		pops[popAt] = float
 	end
 	local text
@@ -354,8 +443,7 @@ local function gatePop(plot: Plot, slot: number, car: Car, stage: number, party:
 	else
 		text = "×" .. string.format("%.2f", after / before):gsub("0+$", ""):gsub("%.$", "")
 	end
-	local at = plot.origin * TrackPath.at(plot.path :: TrackPath.Path, plot.gateAt[slot])
-	show(float, at.Position + Vector3.new(0, GateArt.TOP + 1, 0), text, GateArt.color(gate.k):Lerp(WHITE, 0.35), 0.8)
+	show(float, spot, text, GateArt.color(gate.k):Lerp(WHITE, 0.35), 0.8)
 end
 
 -- ─────────────────────────────── Coches ────────────────────────────
@@ -488,6 +576,7 @@ local function makeCar(plot: Plot, key: string, slot: number): Car?
 		lapParty = 0,
 		stage = -1,
 		pop = 0,
+		peek = 0,
 		bubble = nil,
 		effects = nil,
 	}
@@ -746,9 +835,14 @@ local function decode(plot: Plot, key: string): { { any } }
 	return if ok and type(rows) == "table" then rows else {}
 end
 
+--- ¿Es una parcela ajena que no está al lado de la tuya (la siguiente de tu acera)?
 local function far(plot: Plot): boolean
 	local own = mine
-	return own ~= nil and (own.origin.Position - plot.origin.Position).Magnitude > FAR
+	if not own or plot == own then
+		return false
+	end
+	local beside = if own.index + 2 <= Config.World.plots then own.index + 2 else own.index - 2
+	return plot.index ~= beside
 end
 
 local function readRun(plot: Plot)
@@ -814,7 +908,8 @@ local function apply(plot: Plot)
 			width = Config.World.trackWidth,
 			supports = not distant,
 			detail = plot.mine,
-			edge = not (distant and path.length > 330),
+			edge = not distant,
+			coarse = distant,
 		}, plot.folder)
 		local rug = plot.home:FindFirstChild("Rug")
 		if rug and rug:IsA("BasePart") then
@@ -902,6 +997,14 @@ local function lapMoney(plot: Plot, car: Car, lap: number, time: number)
 end
 
 --- Puertas y meta que ha cruzado un coche propio desde el fotograma anterior.
+local function glance(car: Car)
+	local clock = os.clock()
+	if car.slot > ALWAYS and clock >= peekBusy then
+		peekBusy = clock + PEEK
+		car.peek = peekBusy
+	end
+end
+
 local function events(plot: Plot, car: Car, time: number)
 	local path = plot.path :: TrackPath.Path
 	local length = path.length
@@ -929,6 +1032,7 @@ local function events(plot: Plot, car: Car, time: number)
 				gatePop(plot, index, car, index, lapParty)
 				TrackView.Gate:Fire(index, values[index] or car.start, car.slot)
 				car.pop = os.clock()
+				glance(car)
 				local clock = os.clock()
 				if clock - lastGateSound > 0.12 and CameraRig.mode() ~= "race" then
 					lastGateSound = clock
@@ -938,11 +1042,16 @@ local function events(plot: Plot, car: Car, time: number)
 		end
 		if lap > math.floor(before / length) then
 			car.pop = os.clock()
+			glance(car)
 			lapMoney(plot, car, lap, time)
 		end
 	end
 	local bubble = car.bubble
 	if bubble then
+		local seen = car.slot <= ALWAYS or os.clock() < car.peek
+		if bubble.gui.Enabled ~= seen then
+			bubble.gui.Enabled = seen
+		end
 		local shownStage = stage + (if party then 100 else 0)
 		if car.stage ~= shownStage then
 			car.stage = shownStage

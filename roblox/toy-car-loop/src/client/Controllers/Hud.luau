@@ -181,6 +181,26 @@ function Hud.setBuilding(on: boolean)
 	builder.root.Visible = not on and unlocked("builder")
 end
 
+--- Todo lo del dinero en la columna izquierda: arriba en el centro queda el fondo de
+--- la pista, y con las gemas allí la cámara tendría que alejarse.
+local function compactMoney()
+	for _, child in gui:GetChildren() do
+		if child:IsA("Frame") and child ~= cashPill then
+			child.Position = UDim2.fromScale(0.008, 0.133)
+			child.Size = UDim2.fromScale(0.096, 0.062)
+		elseif child:IsA("TextLabel") then
+			if child.TextColor3 == Ui.YELLOW then
+				-- potenciadores activos: debajo de los menús
+				child.Position = UDim2.fromScale(0.01, 0.668)
+				child.Size = UDim2.fromScale(0.228, 0.085)
+			else
+				child.Position = UDim2.fromScale(0.11, 0.137)
+				child.Size = UDim2.fromScale(0.128, 0.055)
+			end
+		end
+	end
+end
+
 local function buildBuilderButton()
 	builder = Ui.button({
 		parent = gui,
@@ -211,6 +231,7 @@ function Hud.start()
 	gui = Ui.screen("Hud", 10)
 	cashPill = Dash.money(gui)
 	TrackView.moneyTarget(cashPill)
+	compactMoney()
 	Dash.corner(gui)
 	menu = Dash.menu(gui, MENU, unlocked)
 	for _, child in gui:GetChildren() do

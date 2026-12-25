@@ -35,9 +35,12 @@ type Catch = {
 local Feed = {}
 
 local LINES = 4
+--- segundos que se queda una línea desde la última captura que suma
+local KEEP = 3.5
+type Line = { label: TextLabel, key: string, count: number, cash: number, dies: number }
 local gui: ScreenGui
 local holder: Frame
-local lines: { TextLabel } = {}
+local lines: { Line } = {}
 local queue: { Catch } = {}
 local showing = false
 local order = 0
@@ -46,20 +49,40 @@ local function colorOf(species: Species.Species, mutation: number): Color3
 	return Species.MUTATIONS[mutation].color or Ui.RARITY[species.rarity]
 end
 
-local function addLine(catch: Catch)
+--- La línea viva de ese bicho o, si no la hay, la siguiente en blanco.
+local function lineFor(key: string, now: number): Line
+	for _, line in lines do
+		if line.key == key and line.dies > now then
+			return line
+		end
+	end
 	order += 1
-	local label = lines[order % LINES + 1]
-	label.LayoutOrder = order
-	label.Text = Loc.t("caught", {
-		what = Names.pet(catch.species.id, catch.size, catch.mutation),
-		cash = Fmt.cash(catch.cash),
-	})
+	local line = lines[order % LINES + 1]
+	line.key, line.count, line.cash = key, 0, 0
+	line.label.LayoutOrder = order
+	return line
+end
+
+--- Las capturas seguidas del mismo bicho se suman en una línea: «Bicho Alien ×3  +$53M».
+local function addLine(catch: Catch)
+	local now = os.clock()
+	local entry = lineFor(`{catch.species.id}:{catch.mutation}`, now)
+	entry.count += 1
+	entry.cash += catch.cash
+	entry.dies = now + KEEP
+	local label = entry.label
+	label.Text = if entry.count == 1
+		then Loc.t("caught", {
+			what = Names.pet(catch.species.id, catch.size, catch.mutation),
+			cash = Fmt.cash(catch.cash),
+		})
+		else `{Names.pet(catch.species.id, 1, catch.mutation)} ×{entry.count}  +{Fmt.cash(entry.cash)}`
 	label.TextColor3 = colorOf(catch.species, catch.mutation):Lerp(Ui.WHITE, 0.25)
 	label.TextTransparency = 0
 	Ui.pop(label, 1.12)
-	local mine = order
-	task.delay(3.5, function()
-		if label.LayoutOrder == mine then
+	local dies = entry.dies
+	task.delay(KEEP, function()
+		if entry.dies == dies then
 			Ui.tween(label, Ui.SMOOTH, { TextTransparency = 1 })
 		end
 	end)
@@ -73,7 +96,8 @@ local function reveal(catch: Catch)
 	local aside = RunView.isPlaying()
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
 		Size = if aside then UDim2.fromScale(0.18, 0.36) else UDim2.fromScale(0.24, 0.5),
-		Position = if aside then UDim2.fromScale(0.29, 0.44) else UDim2.fromScale(0.5, 0.45),
+		-- apartada y por debajo de los potenciadores, que también viven a la izquierda
+		Position = if aside then UDim2.fromScale(0.29, 0.56) else UDim2.fromScale(0.5, 0.45),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.lighter(color, 0.35),
 		GroupTransparency = 1,
@@ -187,13 +211,14 @@ function Feed.start()
 		Parent = holder,
 	})
 	for index = 1, LINES do
-		lines[index] = Ui.text({
+		local label = Ui.text({
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Size = UDim2.fromScale(1, 1 / LINES),
 			TextTransparency = 1,
 			maxText = 22,
 			Parent = holder,
 		})
+		lines[index] = { label = label, key = "", count = 0, cash = 0, dies = 0 }
 	end
 	Net.on("Catch", onCatch)
 	Net.on("Shout", function(who: string, id: string, size: number, mutation: number)

@@ -1,13 +1,15 @@
 --!strict
 --[[
 	Piezas de la pantalla de juego que comparten todos los juegos: dinero, rejilla de
-	menús, mejoras con «mantener para comprar» y potenciadores activos. Cada cosa
-	aparece (con un saltito) cuando `unlocked(id)` dice que ya sirve para algo.
+	menús, mejoras con «mantener para comprar» y «TODO», y potenciadores activos. Cada
+	cosa aparece (con un saltito) cuando `unlocked(id)` dice que ya sirve para algo.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local Bulk = require(Shared.Kit.Bulk)
 local Fmt = require(Shared.Kit.Fmt)
 local Loc = require(Shared.Kit.Loc)
 local Net = require(Shared.Kit.Net)
@@ -38,8 +40,22 @@ export type Upgrades = {
 	--- las esconde (otra pantalla) o las vuelve a enseñar
 	show: (on: boolean) -> (),
 }
+--- El botón «TODO»: `set` dice cuántos niveles compraría ahora.
+export type All = { root: TextButton, set: (count: number) -> () }
 
 local Dash = {}
+
+--- alto de cada línea de potenciador
+local BOOST_LINE = 0.042
+--- lo más pequeño que se acierta con el dedo
+local FINGER = 44
+--- alto de cada mejora y hueco entre ellas, en partes de la columna
+local ROW = 0.232
+local GAP = 0.022
+--- «TODO» junto a su mejora o, para no pisar al de la fila de al lado, una columna más allá
+--- (en anchos del botón de la mejora)
+local NEAR = UDim2.fromScale(-0.06, 0.5)
+local FAR = UDim2.fromScale(-0.52, 0.5)
 
 local boosts: TextLabel
 
@@ -111,11 +127,13 @@ function Dash.money(gui: Instance): GuiObject
 	Store.on("gems", function(value: number)
 		gems.Text = Fmt.short(value)
 	end)
+	-- sitio propio bajo las gemas, junto al menú: una línea por potenciador, sin chocar
+	-- con la barra de la zona (que empieza en 0.35)
 	boosts = Ui.text({
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = Ui.YELLOW,
-		Size = UDim2.fromScale(0.24, 0.05),
-		Position = UDim2.fromScale(0.15, 0.132),
+		Size = UDim2.fromScale(0.16, BOOST_LINE),
+		Position = UDim2.fromScale(0.178, 0.195),
 		maxText = 22,
 		Parent = gui,
 	})
@@ -138,7 +156,9 @@ function Dash.paintBoosts(friends: { perFriend: number, maxFriends: number })
 	if here > 0 then
 		table.insert(parts, `👥+{math.floor(math.min(here, friends.maxFriends) * friends.perFriend * 100)}%`)
 	end
-	boosts.Text = table.concat(parts, " ")
+	boosts.Text = table.concat(parts, "\n")
+	-- sólo el alto: quien lo recoloque (Toy Car Loop) conserva su anchura
+	boosts.Size = UDim2.fromScale(boosts.Size.X.Scale, BOOST_LINE * math.max(1, #parts))
 end
 
 --- Ajustes e invitar, arriba a la derecha.
@@ -158,7 +178,8 @@ function Dash.corner(gui: Instance)
 	round("⚙️", Ui.GRAY, 0.992, function()
 		Panels.toggle("settings")
 	end)
-	round("👥", Ui.BLUE, 0.94, Common.invite)
+	-- 👥 es azul oscuro: sobre azul no se veía
+	round("👥", Ui.YELLOW, 0.94, Common.invite)
 end
 
 --- Rejilla de menús de la izquierda: cada botón abre la ventana con su mismo id y
@@ -234,6 +255,54 @@ function Dash.menu(gui: Instance, items: { Item }, unlocked: Unlocked): Menu
 	}
 end
 
+--- Salto del botón al comprar de golpe: más grande cuantos más niveles.
+function Dash.jump(object: GuiObject, count: number)
+	Ui.pop(object, 1.15 + math.min(count, 30) * 0.012)
+end
+
+--- Botón «TODO +12», sólo a la vista cuando hay 2 niveles o más que comprar. Si el mando
+--- lo tenía elegido al esconderse, la selección vuelve a `back`.
+function Dash.all(parent: GuiObject, back: GuiObject, onClick: () -> ()): All
+	local button = Ui.button({
+		parent = parent,
+		text = Loc.t("all"),
+		color = Ui.YELLOW,
+		maxText = 22,
+		z = 5,
+		onClick = onClick,
+	})
+	button.label.Size = UDim2.fromScale(0.92, 0.4)
+	button.label.Position = UDim2.fromScale(0.5, 0.27)
+	local amount = Ui.text({
+		Size = UDim2.fromScale(0.94, 0.52),
+		Position = UDim2.fromScale(0.5, 0.71),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 4,
+		maxText = 30,
+		Parent = button.face,
+	})
+	Ui.new("UISizeConstraint", { MinSize = Vector2.new(FINGER, FINGER), Parent = button.root })
+	button.root.Visible = false
+	local shown = 0
+	return {
+		root = button.root,
+		set = function(count: number)
+			if count == shown then
+				return
+			end
+			shown = count
+			local on = count >= 2
+			if not on and GuiService.SelectedObject == button.root then
+				GuiService.SelectedObject = back
+			end
+			button.root.Visible = on
+			if on then
+				amount.Text = `+{count}`
+			end
+		end,
+	}
+end
+
 --- Mantener pulsado compra sin parar.
 local function holdToBuy(button: Ui.Button, id: string, rules: Rules)
 	local token = 0
@@ -283,17 +352,29 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 		Parent = gui,
 	})
 	Ui.new("UIListLayout", {
-		Padding = UDim.new(0.022, 0),
+		Padding = UDim.new(GAP, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = holder,
 	})
-	local views: { [string]: { button: Ui.Button, level: TextLabel, cost: TextLabel, color: Color3 } } = {}
+	type View = {
+		button: Ui.Button,
+		level: TextLabel,
+		cost: TextLabel,
+		color: Color3,
+		order: number,
+		all: All,
+		price: (level: number) -> number,
+		following: (level: number) -> number,
+		--- hasta cuándo no vuelve a salir «TODO»: la compra aún va de camino
+		wait: number,
+	}
+	local views: { [string]: View } = {}
 	for order, item in items do
 		local button = Ui.button({
 			parent = holder,
 			color = item.color,
 			order = order,
-			size = UDim2.fromScale(1, 0.232),
+			size = UDim2.fromScale(1, ROW),
 		})
 		button.root.Visible = false
 		Ui.text({
@@ -320,8 +401,47 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 			maxText = 30,
 			Parent = button.face,
 		})
-		views[item.id] = { button = button, level = level, cost = cost, color = item.color }
-		holdToBuy(button, item.id, rules)
+		local id = item.id
+		local function price(at: number): number
+			return rules.cost(id, at)
+		end
+		-- hay compras que saltan varios niveles de una: el servidor dice hasta dónde
+		local function following(at: number): number
+			local jumps = Store.get("upNext")
+			return math.max(at + 1, jumps and jumps[id] or 0)
+		end
+		local view: View
+		local all = Dash.all(button.root, button.root, function()
+			local levels = Store.get("up")
+			if not levels then
+				return
+			end
+			local at, count = Bulk.plan(levels[id], rules.max(id), Store.number("cash"), price, following)
+			if count > 0 then
+				Net.fire("Upgrade", id, true)
+				Sfx.play("upgrade", 0.9 + math.min(at, 60) * 0.012)
+				Dash.jump(button.root, count)
+				view.wait = os.clock() + 0.6
+				view.all.set(0)
+			end
+		end)
+		-- fuera del botón y con hueco: no se toca uno queriendo el otro
+		all.root.AnchorPoint = Vector2.new(1, 0.5)
+		all.root.Position = NEAR
+		all.root.Size = UDim2.fromScale(0.42, 1)
+		view = {
+			button = button,
+			level = level,
+			cost = cost,
+			color = item.color,
+			order = order,
+			all = all,
+			price = price,
+			following = following,
+			wait = 0,
+		}
+		views[id] = view
+		holdToBuy(button, id, rules)
 	end
 	local function paint()
 		local levels = Store.get("up")
@@ -343,8 +463,45 @@ function Dash.upgrades(gui: Instance, items: { Item }, rules: Rules, unlocked: U
 			end
 		end
 	end
+	--- En pantallas bajas las filas miden menos que un dedo: los «TODO» van en zigzag.
+	local function spread()
+		local tight = holder.AbsoluteSize.Y * (ROW + GAP) < FINGER
+		for _, view in views do
+			local spot = if tight and view.order % 2 == 0 then FAR else NEAR
+			if view.all.root.Position ~= spot then
+				view.all.root.Position = spot
+			end
+		end
+	end
+	local function paintAll()
+		local levels = Store.get("up")
+		if not levels then
+			return
+		end
+		spread()
+		local cash, now = Store.number("cash"), os.clock()
+		for id, view in views do
+			if view.button.root.Visible and now >= view.wait then
+				local _, count = Bulk.plan(levels[id], rules.max(id), cash, view.price, view.following)
+				view.all.set(count)
+			end
+		end
+	end
 	Store.on("up", paint)
+	Store.on("up", function()
+		for _, view in views do
+			view.wait = 0
+		end
+		paintAll()
+	end)
 	Store.on("cash", paint)
+	-- el dinero cambia sin parar: «TODO» se recalcula a su ritmo
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			paintAll()
+		end
+	end)
 	local shown = true
 	return {
 		root = function(id: string): GuiObject

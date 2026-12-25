@@ -22,6 +22,7 @@ local strings: Loc.Table = {
 	day_n = { en = "Day {n}", es = "Día {n}", pt = "Dia {n}" },
 	ready = { en = "Ready!", es = "¡Listo!", pt = "Pronto!" },
 	max = { en = "MAX", es = "MÁX", pt = "MÁX" },
+	all = { en = "ALL", es = "TODO", pt = "TUDO" },
 	per_sec = { en = "{n}/s", es = "{n}/s", pt = "{n}/s" },
 	close = { en = "Close", es = "Cerrar", pt = "Fechar" },
 	yes = { en = "Yes!", es = "¡Sí!", pt = "Sim!" },

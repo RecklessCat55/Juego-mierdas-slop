@@ -1,16 +1,20 @@
 --!strict
 --[[
-	Lanzamientos. El cliente sólo dice «lanzo con esta fuerza y apuntando a esto»;
-	el servidor calcula la tirada entera, la difunde y va pagando cada animal
-	cuando la peonza llega a él. Si el jugador se va a mitad, se le paga todo.
+	Lanzamientos en vivo. El cliente sólo dice «lanzo con esta fuerza y apuntando a
+	esto» y, durante la tirada, «embiste hacia aquí». El servidor calcula todas las
+	tiradas a 10 Hz un poco por delante de lo que se ve (RunSim), difunde lo nuevo
+	en un solo envío y paga cada cosa cuando la peonza SE VE llegar (Due). Si el
+	jugador se va, relanza o renace a mitad, la tirada se termina de golpe y se paga.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
 local Net = require(Shared.Kit.Net)
+local Pickups = require(Shared.Util.Pickups)
 local Rng = require(Shared.Kit.Rng)
 local RunSim = require(Shared.Util.RunSim)
 local Species = require(Shared.Species)
@@ -18,9 +22,11 @@ local Timeline = require(Shared.Util.Timeline)
 local Types = require(Shared.Types)
 
 local Kit = script.Parent.Parent.Kit
+local Boosts = require(Kit.Boosts)
 local Data = require(Kit.Data)
 local Pub = require(Kit.Pub)
 local Stats = require(Kit.Stats)
+local Wallet = require(Kit.Wallet)
 
 local Herd = require(script.Parent.Herd)
 local Nyx = require(script.Parent.Nyx)
@@ -28,22 +34,30 @@ local Progress = require(script.Parent.Progress)
 
 local Runs = {}
 
+--- Las cartas de una ronda (docs/PARTIDA.md §9) cambian aquí la tirada.
+Runs.boons = function(_player: Player, stats: Types.RunStats): (Types.RunStats, Types.Mods?)
+	return stats, nil
+end
+
 --- Pago pendiente de una tirada en curso
 type Due = { t: number, pay: () -> () }
+type Live = {
+	player: Player,
+	state: RunSim.State,
+	--- os.clock() al lanzar
+	clock: number,
+	--- por orden de hora
+	dues: { Due },
+	--- vencidos por esta tirada, a la espera de su suceso Knock
+	fallen: { [number]: Types.Animal },
+	closed: boolean,
+}
 
-local busyUntil: { [Player]: number } = {}
-local pending: { [Player]: { Due } } = {}
+local live: { [Player]: Live } = {}
+--- recargas cogidas por cada persona (clave → turno), aunque salga y vuelva
+local taken: { [number]: { [number]: number } } = {}
+local batch: { { any } } = {}
 local rng = Rng.new(os.time() * 31 + math.random(1, 1e6))
-
-local function payAll(player: Player)
-	local list = pending[player]
-	pending[player] = nil
-	if list then
-		for _, due in list do
-			due.pay()
-		end
-	end
-end
 
 local function catch(player: Player, animal: Types.Animal, combo: number)
 	local species = Species.list[animal.species]
@@ -66,20 +80,164 @@ local function catch(player: Player, animal: Types.Animal, combo: number)
 	end
 end
 
+--- La recarga de monedas: unos segundos de tus ingresos.
+local function coins(player: Player)
+	local p = Config.Pickups
+	local value = Progress.income(player) * Boosts.multiplier(player, "cash") * p.coinsSeconds
+	Wallet.add(player, "cash", math.floor(math.max(p.coinsMin, value)), "Pickup")
+end
+
+local function addDue(run: Live, t: number, pay: () -> ())
+	local dues = run.dues
+	local at = #dues + 1
+	while at > 1 and dues[at - 1].t > t do
+		at -= 1
+	end
+	table.insert(dues, at, { t = t, pay = pay })
+end
+
+--- Convierte en pagos lo recién calculado.
+local function digest(run: Live, events: { Types.RunEvent })
+	local player = run.player
+	local state = run.state
+	local KIND = RunSim.KIND
+	for _, event in events do
+		if event.kind == KIND.Knock then
+			local animal = run.fallen[event.id]
+			if animal then
+				run.fallen[event.id] = nil
+				local combo = event.value
+				addDue(run, event.t, function()
+					catch(player, animal, combo)
+				end)
+				Herd.refillAfter(animal.zone, event.t + rng:range(Config.Animals.respawn[1], Config.Animals.respawn[2]))
+			end
+		elseif event.kind == KIND.Break then
+			addDue(run, event.t, function()
+				Stats.add(player, "walls", 1)
+			end)
+		elseif event.kind == KIND.Pickup and event.value == Pickups.CLASS.coins then
+			addDue(run, event.t, function()
+				coins(player)
+			end)
+		end
+	end
+	if state.done and not run.closed then
+		run.closed = true
+		local result = RunSim.result(state)
+		addDue(run, result.duration - Config.Run.endTime, function()
+			local wall = if result.wallHp > 0 then result.wallHp else Economy.wallHp(result.unlocked)
+			Progress.openZone(player, result.unlocked, wall)
+			Stats.max(player, "distance", math.floor(result.distance))
+			Stats.max(player, "combo", result.combo)
+			Stats.add(player, "smashes", result.smashes)
+			Stats.add(player, "cracks", result.cracks)
+			Stats.add(player, "pickups", result.pickups)
+			Stats.add(player, "strikes", result.strikes)
+		end)
+	end
+end
+
+--- Calcula una tirada hasta `untilT` y deja lo nuevo en el envío común.
+local function advance(run: Live, untilT: number)
+	RunSim.step(run.state, untilT)
+	local events = RunSim.drain(run.state)
+	if #events > 0 then
+		digest(run, events)
+		local entry: { any } = { run.player.UserId, Timeline.encode(events) }
+		table.insert(batch, entry)
+	end
+end
+
+local function flush()
+	if #batch > 0 then
+		Net.sendAll("RunMore", batch)
+		batch = {}
+	end
+end
+
+--- Paga lo vencido (o todo, con `untilT` infinito).
+local function pay(run: Live, untilT: number)
+	local dues = run.dues
+	while dues[1] and dues[1].t <= untilT do
+		-- primero se quita: un pago puede acabar llamando aquí otra vez
+		local due = table.remove(dues, 1) :: Due
+		due.pay()
+	end
+end
+
+--- Termina de golpe la tirada en curso (sin embestidas) y la paga entera.
+local function settle(player: Player)
+	local run = live[player]
+	if not run then
+		return
+	end
+	live[player] = nil
+	if not run.state.done then
+		run.state.wanted = nil
+		advance(run, math.huge)
+		-- que los demás lo vean antes de que desaparezca quien lanzaba
+		flush()
+	end
+	pay(run, math.huge)
+end
+
+local function worldFor(player: Player, fallen: { [number]: Types.Animal }): RunSim.World
+	return {
+		inZone = Herd.inZone,
+		get = function(id: number): Types.Animal?
+			return Herd.animals[id]
+		end,
+		hurt = function(id: number, amount: number): number
+			local animal = Herd.animals[id]
+			if not animal then
+				return 0
+			end
+			if Herd.hurt(id, amount) then
+				fallen[id] = animal
+			end
+			return animal.hp
+		end,
+		take = function(key: number): boolean
+			local mine = taken[player.UserId]
+			if not mine then
+				mine = {}
+				taken[player.UserId] = mine
+			end
+			if mine[key] then
+				return false
+			end
+			local turn = Pickups.turnAt(workspace:GetServerTimeNow())
+			for old, when in mine do
+				if when < turn - 1 then
+					mine[old] = nil
+				end
+			end
+			mine[key] = turn
+			return true
+		end,
+	}
+end
+
 --- Lanza para un jugador. Devuelve false si todavía tiene la peonza en juego.
 function Runs.launch(player: Player, power: number, focus: number): boolean
 	local data = Data.get(player) :: Types.Profile?
-	local stats = Progress.runStats(player)
-	if not data or not stats then
+	local base = Progress.runStats(player)
+	if not data or not base then
 		return false
 	end
+	local current = live[player]
 	local clock = os.clock()
-	if (busyUntil[player] or 0) > clock then
-		return false
+	if current then
+		local state = current.state
+		if not state.done or clock - current.clock < state.duration * 0.92 then
+			return false
+		end
+		-- en tiradas largas se puede relanzar antes del último pago: se cobra ya, y la
+		-- nueva tirada se calcula con los muros que han quedado
+		settle(player)
 	end
-	-- en tiradas largas se puede relanzar antes del último pago: se cobra ya, y la
-	-- nueva tirada se calcula con los muros que han quedado
-	payAll(player)
+	local stats, mods = Runs.boons(player, base)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local startX = 0
@@ -88,10 +246,13 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	end
 	local mult, perfect = RunSim.launchMult(power)
 	local startedAt = workspace:GetServerTimeNow()
-	local result = RunSim.run({
+	local fallen: { [number]: Types.Animal } = {}
+	local state = RunSim.begin({
 		stats = stats,
+		mods = mods,
+		top = data.top,
 		launch = mult,
-		animals = Herd.animals,
+		world = worldFor(player, fallen),
 		now = startedAt,
 		startZone = data.start,
 		startX = startX,
@@ -101,89 +262,56 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 		focus = focus,
 		rng = rng,
 	})
-	busyUntil[player] = clock + result.duration * 0.92
-
-	local dues: { Due } = {}
-	local fallen: { [number]: Types.Animal } = {}
-	for id, amount in result.damage do
-		local dead = Herd.hurt(id, amount)
-		if dead then
-			fallen[id] = dead
-		end
-	end
-	for _, knock in result.knocked do
-		local animal = fallen[knock.id]
-		if animal then
-			table.insert(dues, {
-				t = knock.t,
-				pay = function()
-					catch(player, animal, knock.combo)
-				end,
-			})
-			Herd.refillAfter(animal.zone, knock.t + rng:range(Config.Animals.respawn[1], Config.Animals.respawn[2]))
-		end
-	end
-	for _, wall in result.broken do
-		table.insert(dues, {
-			t = wall.t,
-			pay = function()
-				Stats.add(player, "walls", 1)
-			end,
-		})
-	end
-	local finalZone, finalWall = result.unlocked, result.wallHp
-	table.insert(dues, {
-		t = result.duration - Config.Run.endTime,
-		pay = function()
-			Progress.openZone(player, finalZone, if finalWall > 0 then finalWall else Economy.wallHp(finalZone))
-			Stats.max(player, "distance", math.floor(result.distance))
-			Stats.max(player, "combo", result.combo)
-		end,
-	})
-	table.sort(dues, function(a: Due, b: Due)
-		return a.t < b.t
-	end)
-	pending[player] = dues
+	local run: Live = { player = player, state = state, clock = clock, dues = {}, fallen = fallen, closed = false }
+	live[player] = run
+	RunSim.step(state, Config.Run.ahead)
+	local events = RunSim.drain(state)
+	digest(run, events)
 
 	Stats.add(player, "launches", 1)
 	if perfect then
 		Stats.add(player, "perfects", 1)
 	end
 	Pub.set(player, "launches", data.stats.launches)
-	Net.sendAll(
-		"Run",
-		player.UserId,
-		data.top,
-		startedAt,
-		data.start,
-		startX,
-		perfect,
-		Timeline.encode(result.events),
-		result.duration
-	)
-
-	task.spawn(function()
-		while pending[player] == dues and #dues > 0 do
-			local due = dues[1]
-			local wait = due.t - (os.clock() - clock)
-			if wait > 0 then
-				task.wait(wait)
-			end
-			if pending[player] ~= dues then
-				return
-			end
-			table.remove(dues, 1)
-			due.pay()
-		end
-		if pending[player] == dues then
-			pending[player] = nil
-		end
-	end)
+	Net.sendAll("Run", player.UserId, data.top, startedAt, data.start, state.x, perfect, Timeline.encode(events))
 	return true
 end
 
+--- Pide una embestida en la tirada en curso.
+function Runs.dash(player: Player, x: number, z: number): boolean
+	local run = live[player]
+	return run ~= nil and RunSim.dash(run.state, x, z)
+end
+
+--- Órdenes de prueba (Meta las registra con la misma puerta que las demás).
+function Runs.give(player: Player, charges: number): boolean
+	local run = live[player]
+	if not run or run.state.done then
+		return false
+	end
+	RunSim.give(run.state, charges)
+	return true
+end
+
+function Runs.force(player: Player, class: number): boolean
+	local run = live[player]
+	if not run or run.state.done then
+		return false
+	end
+	RunSim.force(run.state, class)
+	return true
+end
+
+function Runs.aim(player: Player): (number, number)
+	local run = live[player]
+	if not run then
+		return 0, 0
+	end
+	return RunSim.aim(run.state)
+end
+
 function Runs.init()
-	Progress.settle = payAll
+	Progress.settle = settle
 	Net.handle("Launch", function(player: Player, power: number, focus: number)
 		if Nyx.isFighting(player) then
 			Nyx.launch(player, power)
@@ -191,10 +319,35 @@ function Runs.init()
 			Runs.launch(player, power, focus)
 		end
 	end)
+	Net.handle("Dash", function(player: Player, x: number, z: number)
+		Runs.dash(player, x, z)
+	end)
 	-- quien se va a mitad de tirada no pierde nada: se paga antes de guardar
-	Data.onLeave(function(player)
-		payAll(player)
-		busyUntil[player] = nil
+	Data.onLeave(settle)
+end
+
+function Runs.start()
+	local since = 0
+	RunService.Heartbeat:Connect(function(dt: number)
+		since += dt
+		local tick = since >= Config.Run.tick - 0.001
+		if tick then
+			since = 0
+		end
+		local clock = os.clock()
+		for player, run in live do
+			local elapsed = clock - run.clock
+			if tick and not run.state.done then
+				advance(run, elapsed + Config.Run.ahead)
+			end
+			pay(run, elapsed)
+			if live[player] == run and run.state.done and #run.dues == 0 then
+				live[player] = nil
+			end
+		end
+		if tick then
+			flush()
+		end
 	end)
 end
 

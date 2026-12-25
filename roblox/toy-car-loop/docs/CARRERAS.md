@@ -79,3 +79,15 @@ las curvas se choca pero se termina; derrapando bien se gana entre un 6 y un 12 
 coche es siempre el mejor; un cliente que miente en `s`, `v` o `x` no gana nada. Partida simulada
 con 1, 3 y 6 personas, alguien que se va y alguien que entra tarde. Fotos de elegir coche,
 parrilla, curva derrapando, meta y resultados, en móvil y en ordenador.
+
+## 7. Lo aprendido con la carrera de antes
+
+- La luz normal sólo se pone con `CameraRig.mode() == "race"`: la elección de coche y la parrilla deben
+  estar ya en ese modo, o se cuela la luz del suceso (disco, noche…).
+- El asfalto es muy oscuro: los coches negros necesitan bordes claros.
+- El campo de visión llega a su tope a 85 studs/s; hay que repartirlo hasta la velocidad máxima real para
+  que los acelerones se noten. La cámara se retrasa velocidad/11 studs: dale un punto adelantado.
+- Quita los controles de Roblox **después** de `CameraRig.race` (el editor de puertas los reactiva al
+  cambiar de modo) y devuélvelos siempre: al acabar, al salir, al reaparecer y si no llega el final.
+- Los coches de los demás, con un muelle sin rebote y sin retroceder nunca.
+- Antes de salir, Nyx cae en el centro de la pantalla: semáforo y número, a la izquierda.

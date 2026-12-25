@@ -62,6 +62,8 @@ Ui.RARITY = {
 
 Ui.FONT = Font.fromEnum(Enum.Font.FredokaOne)
 Ui.TITLE = Font.fromEnum(Enum.Font.LuckiestGuy)
+--- lo que hay que bajar un texto en LuckiestGuy (fracción de la cara del botón)
+local TITLE_DROP = 0.075
 
 -- vocabulario de animación: siempre los mismos ritmos
 Ui.FAST = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -156,14 +158,25 @@ function Ui.text(props: { [string]: any }): TextLabel
 	local label = Ui.new("TextLabel", merged)
 	Ui.new("UITextSizeConstraint", { MaxTextSize = maxText, MinTextSize = 7, Parent = label })
 	if stroke ~= false then
-		Ui.new("UIStroke", {
-			Thickness = if type(stroke) == "number" then stroke else 2,
-			Color = Ui.INK,
-			LineJoinMode = Enum.LineJoinMode.Round,
-			Parent = label,
-		})
+		Ui.outline(label, if type(stroke) == "number" then stroke else 2)
 	end
 	return label
+end
+
+--- Contorno de letra que se funde con ella. En Roblox `UIStroke.Transparency` va aparte de
+--- `TextTransparency`: sin esto, al fundir un texto el borde oscuro se queda para siempre.
+function Ui.outline(label: TextLabel | TextButton | TextBox, thickness: number, color: Color3?): UIStroke
+	local edge: UIStroke = Ui.new("UIStroke", {
+		Thickness = thickness,
+		Color = color or Ui.INK,
+		LineJoinMode = Enum.LineJoinMode.Round,
+		Transparency = label.TextTransparency,
+		Parent = label,
+	})
+	label:GetPropertyChangedSignal("TextTransparency"):Connect(function()
+		edge.Transparency = label.TextTransparency
+	end)
+	return edge
 end
 
 function Ui.frame(props: { [string]: any }, children: { Instance }?): Frame
@@ -239,6 +252,15 @@ function Ui.button(props: ButtonProps): Button
 			Parent = face,
 		})
 	end
+
+	-- LuckiestGuy se dibuja alta dentro de su caja: en los botones se compensa
+	local rest = label.Position
+	local function centre()
+		local low = label.FontFace.Family == Ui.TITLE.Family
+		label.Position = rest + UDim2.fromScale(0, if low then TITLE_DROP else 0)
+	end
+	label:GetPropertyChangedSignal("FontFace"):Connect(centre)
+	centre()
 
 	local enabled = true
 	local live: Tween? = nil

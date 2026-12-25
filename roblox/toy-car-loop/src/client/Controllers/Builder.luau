@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local Bulk = require(Shared.Kit.Bulk)
 local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
@@ -22,6 +23,7 @@ local Signal = require(Shared.Kit.Signal)
 local Types = require(Shared.Types)
 
 local Kit = script.Parent.Parent.Kit
+local Dash = require(Kit.Dash)
 local Panels = require(Kit.Panels)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
@@ -50,6 +52,9 @@ Builder.Swapped = Signal.new() :: Signal.Signal<>
 
 --- segundos que se queda escrito «antes → ahora» tras un cambio
 local FLASH = 4
+--- ancho de la ficha de la puerta, sola y haciendo sitio a «TODO»
+local INFO_WIDE = UDim2.fromScale(0.45, 1)
+local INFO_NARROW = UDim2.fromScale(0.355, 1)
 
 local isOpen = false
 local gui: ScreenGui
@@ -63,6 +68,14 @@ local infoName: TextLabel
 local infoDesc: TextLabel
 local upgrade: Action
 local remove: Action
+local all: Dash.All
+--- la puerta y el nivel para los que se ha contado «TODO»
+local allSlot: number? = nil
+local allLevel: number? = nil
+--- hasta cuándo no vuelve a salir: la compra aún va de camino
+local allWait = 0
+--- puerta de prueba para preguntar precios sin crear una tabla cada vez
+local probe: Types.Gate = { k = "add", l = 1 }
 local closeButton: Ui.Button
 local bulbButton: Ui.Button
 
@@ -208,9 +221,60 @@ local function tap(slot: number)
 	repaint()
 end
 
+local function gatePrice(level: number): number
+	probe.l = level
+	return Economy.gateUpCost(probe, Store.number("rebirths"))
+end
+
+--- Niveles que caben en el dinero para la puerta elegida: nivel final y cuántos son.
+local function planAll(gate: Types.Gate): (number, number)
+	probe.k = gate.k
+	local level, count = Bulk.plan(gate.l, Config.Gates.maxLevel, Store.number("cash"), gatePrice)
+	return level, count
+end
+
+local function paintAll()
+	local gate = if selected then gates[selected] else nil
+	local count = 0
+	if gate and os.clock() >= allWait then
+		local _, levels = planAll(gate)
+		count = levels
+	end
+	all.set(count)
+	info.Size = if all.root.Visible then INFO_NARROW else INFO_WIDE
+end
+
+local function upgradeAll()
+	local slot = selected
+	local gate = if slot then gates[slot] else nil
+	if not slot or not gate then
+		return
+	end
+	local level, count = planAll(gate)
+	if count == 0 then
+		return
+	end
+	sure = false
+	Net.fire("UpGate", slot, true)
+	Sfx.play("upgrade", 0.9 + level * 0.02)
+	local card = Strip.card(slot)
+	if card then
+		Dash.jump(card.root, count)
+	end
+	allWait = os.clock() + 0.6
+	all.set(0)
+	info.Size = INFO_WIDE
+end
+
 local function paintActions()
 	local slot = selected
 	local gate = if slot then gates[slot] else nil
+	local level = if gate then gate.l else nil
+	-- otra puerta u otro nivel: se cuenta ya, sin esperar al siguiente repaso
+	if slot ~= allSlot or level ~= allLevel then
+		allSlot, allLevel, allWait = slot, level, 0
+		paintAll()
+	end
 	prompt.Visible = gate == nil
 	info.Visible = gate ~= nil
 	upgrade.button.root.Visible = gate ~= nil
@@ -544,7 +608,7 @@ local function buildActions()
 		Parent = actionBar,
 	})
 	info = Ui.frame({
-		Size = UDim2.fromScale(0.45, 1),
+		Size = INFO_WIDE,
 		BackgroundColor3 = Ui.INK,
 		BackgroundTransparency = 0.18,
 		Visible = false,
@@ -598,6 +662,9 @@ local function buildActions()
 		Sfx.play("upgrade", 0.9 + gate.l * 0.02)
 		Net.fire("UpGate", slot, false)
 	end)
+	all = Dash.all(actionBar, upgrade.button.root, upgradeAll)
+	all.root.Position = UDim2.fromScale(0.365, 0)
+	all.root.Size = UDim2.fromScale(0.08, 1)
 	remove = action(0.735, function()
 		local slot = selected
 		if not slot or #gates <= 1 then
@@ -712,6 +779,15 @@ function Builder.start()
 	Store.on("racing", function(on: boolean)
 		if on then
 			Builder.close()
+		end
+	end)
+	-- el dinero cambia sin parar: «TODO» se recalcula a su ritmo
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			if isOpen then
+				paintAll()
+			end
 		end
 	end)
 end

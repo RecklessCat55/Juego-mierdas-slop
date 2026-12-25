@@ -31,6 +31,17 @@ local folder: Folder
 --- vida que se está viendo (baja golpe a golpe, por delante del servidor)
 local shownHp = 0
 local shownZone = 1
+--- durante la tirada el cartel se esconde (el HUD ya lleva la vida del muro y, desde la
+--- cámara de la peonza, se metía detrás): sólo sale mientras se le está pegando
+local running = false
+local signUntil: { [number]: number } = {}
+
+local function showSigns()
+	local now = os.clock()
+	for zone, wall in walls do
+		wall.gui.Enabled = not running or (signUntil[zone] or 0) > now
+	end
+end
 
 local function build(zone: number): Wall
 	local look = Zones[zone]
@@ -92,6 +103,7 @@ local function build(zone: number): Wall
 	)
 	local label =
 		Ui.text({ Size = UDim2.fromScale(1, 0.9), Position = UDim2.fromScale(0, 0.05), ZIndex = 3, Parent = bar })
+	gui.Enabled = not running
 	model.Parent = folder
 	return { model = model, bricks = bricks, home = home, fill = fill, label = label, gui = gui }
 end
@@ -106,8 +118,9 @@ local function paint(zone: number, hp: number)
 	wall.label.Text = Fmt.short(math.max(0, hp))
 end
 
---- Golpe al muro: tiembla y baja la barra.
-function Walls.hit(zone: number, amount: number, position: Vector3)
+--- Golpe al muro: tiembla y baja la barra. `position` es el punto de contacto y
+--- `strength` 1 es un golpe normal (un golpazo hunde los ladrillos más y más lejos).
+function Walls.hit(zone: number, amount: number, position: Vector3, strength: number)
 	if zone ~= shownZone then
 		shownZone = zone
 		shownHp = Economy.wallHp(zone)
@@ -118,18 +131,31 @@ function Walls.hit(zone: number, amount: number, position: Vector3)
 	if not wall then
 		return
 	end
+	signUntil[zone] = os.clock() + 1.1
+	showSigns()
+	task.delay(1.15, showSigns)
+	local reach = 14 + 8 * strength
 	for index, brick in wall.bricks do
-		if (wall.home[index].Position - position).Magnitude < 22 then
-			brick.CFrame = wall.home[index]
-				* CFrame.new(0, 0, math.random() * 1.6)
-				* CFrame.Angles(0, 0, (math.random() - 0.5) * 0.12)
-			task.delay(0.07, function()
+		local home = wall.home[index]
+		local near = 1 - math.abs(home.Position.X - position.X) / reach
+		if near > 0 then
+			brick.CFrame = home
+				* CFrame.new(0, 0, near * 1.7 * strength)
+				* CFrame.Angles(0, 0, (math.random() - 0.5) * 0.14 * strength)
+			task.delay(0.08, function()
 				if brick.Parent then
-					brick.CFrame = wall.home[index]
+					brick.CFrame = home
 				end
 			end)
 		end
 	end
+end
+
+--- Durante la tirada propia el cartel no estorba.
+function Walls.setRunning(on: boolean)
+	running = on
+	table.clear(signUntil)
+	showSigns()
 end
 
 --- Se viene abajo: los ladrillos salen volando.

@@ -326,15 +326,15 @@ local function build()
 	gui.Enabled = false
 	bar = Ui.bar({
 		parent = gui,
-		-- a la derecha de las gemas y a la izquierda de los botones redondos
-		size = UDim2.fromScale(0.36, 0.085),
-		position = UDim2.fromScale(0.58, 0.02),
+		-- entre las gemas y la columna del cielo y «Salir» (que empieza en 0.715)
+		size = UDim2.fromScale(0.33, 0.085),
+		position = UDim2.fromScale(0.53, 0.02),
 		anchor = Vector2.new(0.5, 0),
 		color = Ui.RED,
 	})
 	clockText = Ui.text({
 		Size = UDim2.fromScale(0.1, 0.06),
-		Position = UDim2.fromScale(0.58, 0.115),
+		Position = UDim2.fromScale(0.53, 0.115),
 		AnchorPoint = Vector2.new(0.5, 0),
 		maxText = 30,
 		Parent = gui,

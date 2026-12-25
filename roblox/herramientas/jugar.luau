@@ -88,6 +88,33 @@ if fs.isFile(`herramientas/partidas/{proyecto}.luau`) then
 	(require :: any)(propias)(t)
 end
 
+--- En Roblox el contorno de un texto tiene SU transparencia: texto fundido con el borde a
+--- la vista es un fantasma que se queda en pantalla. Ninguna partida puede dejar uno.
+local CON_TEXTO = { TextLabel = true, TextButton = true, TextBox = true }
+local function fantasmas(p, problemas)
+	for _, c in p.clientes do
+		for _, o in Instancia.descendientes(c.guiJugador, {}) do
+			if not CON_TEXTO[o.__c.nombre] or o.Text == "" or o.TextTransparency < 0.99 then
+				continue
+			end
+			local borde = o.TextStrokeTransparency < 0.99
+			for _, h in o.__h do
+				if h.__c.nombre == "UIStroke" and h.Enabled and h.ApplyStrokeMode.Name == "Contextual" then
+					borde = borde or h.Transparency < 0.99
+				end
+			end
+			if borde then
+				local ruta, actual = {}, o
+				while actual and actual ~= c.guiJugador do
+					table.insert(ruta, 1, actual.Name)
+					actual = actual.__padre
+				end
+				table.insert(problemas, `texto fantasma (invisible con borde): {table.concat(ruta, ".")} «{o.Text}»`)
+			end
+		end
+	end
+end
+
 local function tolerado(texto)
 	for _, patron in tolerados do
 		if string.find(texto, patron) then
@@ -126,6 +153,9 @@ for numero, caso in casos do
 				end
 			end
 		end
+	end
+	for _, p in partidas do
+		fantasmas(p, problemas)
 	end
 	for que, veces in Instancia.obsoletos do
 		table.insert(problemas, `usa algo obsoleto: {que} ({veces} veces)`)

@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local Bulk = require(Shared.Kit.Bulk)
 local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
@@ -194,22 +195,15 @@ local function buyUpgrade(player: Player, kind: string, many: boolean)
 	if not data then
 		return
 	end
-	local bought = 0
-	for _ = 1, if many then 25 else 1 do
-		local level = data[kind]
-		if level >= Economy.upgradeMax(kind) then
-			break
-		end
-		if not Wallet.spend(player, "cash", Economy.upgradeCost(kind, level), "Upgrade", kind) then
-			break
-		end
-		data[kind] = level + 1
-		bought += 1
-	end
-	if bought == 0 then
+	local cash = Wallet.balance(player, "cash")
+	local level, bought, total = Bulk.plan(data[kind], Economy.upgradeMax(kind), cash, function(at: number): number
+		return Economy.upgradeCost(kind, at)
+	end, nil, if many then nil else 1)
+	if bought == 0 or not Wallet.spend(player, "cash", total, "Upgrade", kind) then
 		Net.send(player, "Toast", "no_cash", "bad")
 		return
 	end
+	data[kind] = level
 	Stats.add(player, "upgrades", bought)
 	Pub.set(player, "up", { power = data.power, spin = data.spin, magnet = data.magnet, pen = data.pen })
 	if kind == "pen" then

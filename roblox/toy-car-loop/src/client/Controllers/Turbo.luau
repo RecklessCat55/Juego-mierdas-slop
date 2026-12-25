@@ -364,8 +364,9 @@ local function build()
 		parent = screen,
 		text = Loc.t("turbo_auto"),
 		color = Ui.GRAY,
-		size = UDim2.fromScale(0.078, 0.11),
-		position = UDim2.fromScale(0.778, 0.765),
+		-- junto a la tarjeta y bajo el turbo: ni pisa la tarjeta ni tapa la pista
+		size = UDim2.fromScale(0.068, 0.125),
+		position = UDim2.fromScale(0.783, 0.868),
 		anchor = Vector2.new(1, 1),
 		onClick = function()
 			Net.fire("SetAuto", not Store.get("auto"))
@@ -528,6 +529,11 @@ end
 --- El interruptor del automático.
 function Turbo.autoButton(): GuiObject
 	return auto.root
+end
+
+--- La barra de la aguja y el «¡SUELTA!» de debajo (para no taparlos).
+function Turbo.gauge(): (GuiObject, GuiObject)
+	return gauge, cue
 end
 
 function Turbo.isOn(): boolean

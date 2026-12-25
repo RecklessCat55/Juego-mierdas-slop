@@ -17,6 +17,7 @@ local Signal = require(Shared.Kit.Signal)
 
 local Kit = script.Parent.Parent.Kit
 local Panels = require(Kit.Panels)
+local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
 local Toast = require(Kit.Toast)
@@ -55,7 +56,6 @@ local needle: Frame
 local bands: { Frame } = {}
 local locks: { TextLabel } = {}
 local perfectZone: Frame
-local verdict: TextLabel
 
 --- Ida y vuelta: 0 → 1 → 0. Sube en 0,85 s.
 local function wave(clock: number): number
@@ -78,14 +78,9 @@ local function setState(next: State)
 	end
 end
 
-local function say(key: string, color: Color3)
-	verdict.Text = Loc.t(key)
-	verdict.TextColor3 = color
-	verdict.TextTransparency = 0
-	Ui.pop(verdict, 1.5)
-	task.delay(0.7, function()
-		Ui.tween(verdict, Ui.SMOOTH, { TextTransparency = 1 })
-	end)
+--- El veredicto del tiro (sólo a mano: con el automático no hay nada que juzgar).
+local function say(style: string)
+	Pop.word(Loc.t(style), style, { at = UDim2.fromScale(0.5, 0.62) })
 end
 
 local function fire(value: number, quiet: boolean)
@@ -101,12 +96,12 @@ local function fire(value: number, quiet: boolean)
 	end
 	local cfg = Config.Run
 	if value >= cfg.perfectMin and value <= cfg.perfectMax then
-		say("perfect", Ui.YELLOW)
+		say("perfect")
 		Sfx.play("perfect")
 	elseif value > 0.5 then
-		say("good", Ui.WHITE)
+		say("good")
 	else
-		say("weak", Ui.GRAY)
+		say("weak")
 	end
 end
 
@@ -313,16 +308,6 @@ local function build()
 		ZIndex = 4,
 		Parent = meter,
 	}, { Ui.corner(0.5), Ui.stroke(2.5) })
-	verdict = Ui.text({
-		FontFace = Ui.TITLE,
-		Size = UDim2.fromScale(0.4, 0.1),
-		Position = UDim2.fromScale(0.5, 0.72),
-		AnchorPoint = Vector2.new(0.5, 1),
-		TextTransparency = 1,
-		stroke = 3,
-		maxText = 70,
-		Parent = gui,
-	})
 end
 
 function Launcher.start()

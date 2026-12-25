@@ -7,15 +7,47 @@
 
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local Ui = require(script.Parent.Ui)
 
 local Fx = {}
 
-local NUMBERS = 36
+local NUMBERS = 32
 local BURSTS = 14
-type NumberSlot = { anchor: Attachment, gui: BillboardGui, label: TextLabel, tween: Tween?, fade: Tween? }
+--- a menos de estos studs de la cámara un número deja de crecer (sin esto, al pasar la
+--- cámara por su lado ocupaba media pantalla) y por debajo de HIDE desaparece
+local NEAR, HIDE = 26, 8
+--- a partir de este tamaño es un golpe crítico: más grande, torcido y con estallido
+local CRIT = 1.45
+--- huecos (en studs de cámara) para que varios números juntos se abran en abanico
+local CELLS = {
+	Vector2.new(0, 0),
+	Vector2.new(3.6, 1.4),
+	Vector2.new(-3.6, 1.6),
+	Vector2.new(0.6, 3.6),
+	Vector2.new(5.2, -1.2),
+	Vector2.new(-5.2, -1),
+	Vector2.new(3, 4.8),
+	Vector2.new(-3, 5),
+}
+type NumberSlot = {
+	anchor: Attachment,
+	gui: BillboardGui,
+	holder: Frame,
+	label: TextLabel,
+	back: TextLabel,
+	edge: UIStroke,
+	backEdge: UIStroke,
+	shade: UIGradient,
+	spikes: { Frame },
+	age: number,
+	life: number,
+	scale: number,
+	crit: boolean,
+	tilt: number,
+	cell: number,
+	live: boolean,
+}
 type BurstSlot = { anchor: Attachment, emitter: ParticleEmitter }
 
 local numbers: { NumberSlot } = {}
@@ -24,9 +56,6 @@ local numberAt, burstAt = 0, 0
 local screen: ScreenGui
 local shake = 0
 local lowFx = false
-
-local RISE = TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local FADE = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, 0.42)
 
 local function terrain(): Instance
 	return workspace.Terrain
@@ -37,19 +66,124 @@ local function newNumber(): NumberSlot
 	anchor.Name = "FxNumber"
 	anchor.Parent = terrain()
 	local gui: BillboardGui = Ui.new("BillboardGui", {
-		Size = UDim2.fromScale(9, 3),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
 		MaxDistance = 260,
 		Adornee = anchor,
+		ClipsDescendants = false,
 		Enabled = false,
 		Parent = screen,
 	})
-	local label = Ui.text({ FontFace = Ui.TITLE, stroke = 3, maxText = 100, Parent = gui })
-	return { anchor = anchor, gui = gui, label = label, tween = nil, fade = nil }
+	local holder = Ui.frame({ BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
+	-- estallido de los críticos: dos cuadrados girados, uno oscuro detrás y otro amarillo
+	local spikes: { Frame } = {}
+	for index = 1, 4 do
+		spikes[index] = Ui.frame({
+			Name = "Spike",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			Size = UDim2.fromScale(if index <= 2 then 1.45 else 1.2, if index <= 2 then 1.45 else 1.2),
+			Rotation = if index % 2 == 0 then 45 else 0,
+			BackgroundColor3 = if index <= 2 then Ui.INK else Ui.YELLOW,
+			Visible = false,
+			ZIndex = if index <= 2 then 1 else 2,
+			Parent = holder,
+		})
+	end
+	-- relieve: la misma cifra en oscuro, un poco más abajo
+	local back = Ui.text({
+		FontFace = Ui.TITLE,
+		TextColor3 = Ui.INK,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 3,
+		maxText = 100,
+		stroke = false,
+		Parent = holder,
+	})
+	local label = Ui.text({
+		FontFace = Ui.TITLE,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		ZIndex = 4,
+		maxText = 100,
+		stroke = false,
+		Parent = holder,
+	})
+	local shade: UIGradient = Ui.new("UIGradient", { Rotation = 90, Parent = label })
+	return {
+		anchor = anchor,
+		gui = gui,
+		holder = holder,
+		label = label,
+		back = back,
+		edge = Ui.outline(label, 3),
+		backEdge = Ui.outline(back, 3),
+		shade = shade,
+		spikes = spikes,
+		age = 0,
+		life = 0,
+		scale = 1,
+		crit = false,
+		tilt = 0,
+		cell = 1,
+		live = false,
+	}
 end
 
---- Número flotante en el mundo. `size` 1 = normal; críticos 1.6…
+--- Coloca un número según su edad. Devuelve false cuando ha terminado.
+local function pose(slot: NumberSlot): boolean
+	local camera = workspace.CurrentCamera
+	local age, life = slot.age, slot.life
+	if age >= life or not camera then
+		return false
+	end
+	local depth = (slot.anchor.WorldPosition - camera.CFrame.Position):Dot(camera.CFrame.LookVector)
+	if depth < HIDE then
+		return false
+	end
+	local calm = Fx.isCalm()
+	-- entrada con golpe: aparece pequeño, se pasa y se asienta
+	local punch = 1
+	if not calm then
+		if age < 0.09 then
+			punch = 0.4 + age / 0.09 * (if slot.crit then 1.35 else 0.95)
+		elseif age < 0.22 then
+			local t = (age - 0.09) / 0.13
+			punch = (if slot.crit then 1.75 else 1.35) * (1 - t) + 0.9 * t
+		elseif age < 0.3 then
+			punch = 0.9 + (age - 0.22) / 0.08 * 0.1
+		end
+	end
+	local out = math.clamp((age - (life - 0.22)) / 0.22, 0, 1)
+	punch *= 1 - out * 0.35
+	local height = camera.ViewportSize.Y
+	local perStud = height / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * math.max(NEAR, depth))
+	local tall = math.min(height * 0.19, 2.5 * slot.scale * perStud) * punch
+	slot.gui.Size = UDim2.fromOffset(tall * 4.5, tall)
+	local rise = 1 - (1 - math.min(1, age / life)) ^ 3
+	local cell = CELLS[slot.cell]
+	slot.gui.StudsOffset = Vector3.new(cell.X, cell.Y + rise * (if calm then 1.5 else 3.5), 0)
+	slot.back.Position = UDim2.new(0.5, tall * 0.035, 0.5, tall * 0.1)
+	slot.edge.Thickness = math.max(1.5, tall * 0.075)
+	slot.backEdge.Thickness = slot.edge.Thickness
+	slot.holder.Rotation = if calm then 0 else slot.tilt * (1 + math.max(0, 0.25 - age) * 3)
+	slot.label.TextTransparency = out
+	slot.back.TextTransparency = out
+	if slot.crit then
+		-- fogonazo blanco del golpe y después su color
+		slot.shade.Enabled = calm or age > 0.08
+		for index, spike in slot.spikes do
+			spike.BackgroundTransparency = math.clamp((age - 0.25) / 0.2, 0, 1)
+			local base = (if index % 2 == 0 then 45 else 0) + age * 60
+			spike.Rotation = if calm then base - age * 60 else base
+		end
+	end
+	return true
+end
+
+--- Número flotante en el mundo. `size` 1 = normal; de 1.45 en adelante es un crítico
+--- (mucho más grande, torcido y con estallido detrás).
 function Fx.number(position: Vector3, text: string, color: Color3, size: number?)
 	numberAt = numberAt % NUMBERS + 1
 	local slot = numbers[numberAt]
@@ -57,29 +191,53 @@ function Fx.number(position: Vector3, text: string, color: Color3, size: number?
 		slot = newNumber()
 		numbers[numberAt] = slot
 	end
-	if slot.tween then
-		slot.tween:Cancel()
-	end
-	if slot.fade then
-		slot.fade:Cancel()
-	end
 	local scale = size or 1
-	slot.anchor.WorldPosition = position + Vector3.new(math.random() * 3 - 1.5, 1, math.random() * 2 - 1)
-	slot.label.Text = text
-	slot.label.TextColor3 = color
-	slot.label.TextTransparency = 0
-	slot.gui.Size = UDim2.fromScale(9 * scale, 3 * scale)
-	slot.gui.StudsOffsetWorldSpace = Vector3.zero
-	slot.gui.Enabled = true
-	slot.tween = Ui.tween(slot.gui, RISE, { StudsOffsetWorldSpace = Vector3.new(0, 4 + 2 * scale, 0) })
-	local fade = TweenService:Create(slot.label, FADE, { TextTransparency = 1 })
-	slot.fade = fade
-	fade.Completed:Once(function(state: Enum.PlaybackState)
-		if state == Enum.PlaybackState.Completed then
-			slot.gui.Enabled = false
+	local crit = scale >= CRIT
+	local at = position + Vector3.new(0, 1, 0)
+	-- hueco libre entre los números recientes de ese mismo sitio
+	local used: { [number]: boolean } = {}
+	for _, other in numbers do
+		if other ~= slot and other.live and other.age < 0.55 and (other.anchor.WorldPosition - at).Magnitude < 6 then
+			used[other.cell] = true
 		end
-	end)
-	fade:Play()
+	end
+	local cell = 1
+	while used[cell] and cell < #CELLS do
+		cell += 1
+	end
+	slot.cell = cell
+	slot.age = 0
+	slot.live = true
+	slot.crit = crit
+	slot.scale = if crit then scale * 1.3 else scale
+	slot.life = if crit then 1.1 else 0.8
+	-- alternan hacia un lado y otro para que no parezcan una columna
+	slot.tilt = (if numberAt % 2 == 0 then 1 else -1) * (if crit then 11 else 3)
+	slot.anchor.WorldPosition = at
+	slot.label.Text = text
+	slot.back.Text = text
+	slot.label.TextColor3 = Ui.WHITE
+	slot.shade.Color = ColorSequence.new(Ui.lighter(color, 0.6), color)
+	slot.shade.Enabled = true
+	-- los críticos pasan por delante
+	slot.label.ZIndex = if crit then 6 else 4
+	for _, spike in slot.spikes do
+		spike.Visible = crit
+	end
+	slot.gui.Enabled = pose(slot)
+	slot.live = slot.gui.Enabled
+end
+
+local function stepNumbers(dt: number)
+	for _, slot in numbers do
+		if slot.live then
+			slot.age += dt
+			if not pose(slot) then
+				slot.live = false
+				slot.gui.Enabled = false
+			end
+		end
+	end
 end
 
 local function newBurst(): BurstSlot
@@ -200,6 +358,7 @@ end
 function Fx.start()
 	screen = Ui.screen("Fx", 70)
 	RunService:BindToRenderStep("KitShake", Enum.RenderPriority.Camera.Value + 5, function(dt: number)
+		stepNumbers(dt)
 		if shake <= 0.01 then
 			return
 		end

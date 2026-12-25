@@ -8,7 +8,9 @@
 	(BulkMoveTo) mueve el conjunto entero con una sola llamada.
 ]]
 
-export type Shape = "block" | "ball" | "cyl" | "wedge" | "corner"
+--- "egg" es un óvalo de tres medidas (un bloque con SpecialMesh): no enseña el
+--- material, así que nunca lleva Neon.
+export type Shape = "block" | "ball" | "cyl" | "wedge" | "corner" | "egg"
 export type Piece = {
 	--- forma (por defecto, bloque)
 	s: Shape?,
@@ -26,6 +28,8 @@ export type Piece = {
 	n: string?,
 	--- proyecta sombra (por defecto sólo las piezas grandes)
 	shadow: boolean?,
+	--- detalle: se puede quitar en una versión ligera del modelo
+	d: boolean?,
 }
 
 local Make = {}
@@ -36,6 +40,7 @@ local PART_TYPE: { [string]: Enum.PartType } = {
 	cyl = Enum.PartType.Cylinder,
 	wedge = Enum.PartType.Wedge,
 	corner = Enum.PartType.CornerWedge,
+	egg = Enum.PartType.Block,
 }
 
 --- Pieza anclada sin física ni consultas: decorado puro.
@@ -67,6 +72,11 @@ function Make.part(props: {
 	part.CastShadow = props.shadow ~= false
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
+	if props.shape == "egg" then
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = part
+	end
 	if props.parent then
 		part.Parent = props.parent
 	end
