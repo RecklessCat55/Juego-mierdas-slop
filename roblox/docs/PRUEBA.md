@@ -51,3 +51,13 @@ quien la pruebe, y **lo que diga una persona pesa más que cualquier medida de a
 
 De la skill de pruebas de Roblox: las trampas se comprueban en el servidor y sólo valen en Studio o para quien está en la lista, llaman a las
 funciones de verdad, y las fases con varios jugadores se prueban con dos, entrando en los dos órdenes y saliendo a mitad.
+
+## 6. Números de la economía (repaso del 25-12 con la skill de economía)
+
+- **Peonzas, renacer.** Antes los huecos entre renaceres eran 24, 13, **6**, 9, 15, 21, 13, 18, **43**, **50** min. Ahora 24, 14, 12, 14,
+  22, 18, 25, 35, 15, 21 jugando y 42, 19, 24, 24, 25, 19, 37, 38 en automático. Son datos en `Config.Rebirth.costs`.
+- **Peonzas, por vigilar:** giro, imán y corral llegan al máximo hacia las 1:45-2:30. Desde ahí sólo se mejora la fuerza: lo tienen que
+  llenar los mundos y las cartas, no más niveles.
+- **Coches:** 18, 14, 14 y 20 min entre renaceres; se repasa cuando esté la fusión.
+- **Los dos:** falta cambiar por el valor de fábrica cualquier número roto (NaN o infinito) al cargar y antes de guardar
+  (`kit/server/Data.luau`). Nada al azar se paga con Robux, así que no hay que enseñar probabilidades.

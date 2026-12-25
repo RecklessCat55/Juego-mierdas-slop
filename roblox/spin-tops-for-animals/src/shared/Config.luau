@@ -196,8 +196,10 @@ Config.Rebirth = {
 	firstZone = 4,
 	cashStep = 0.5,
 	powerStep = 0.3,
-	cost = 8e6,
-	costPerZone = 5,
+	--- precio de cada renacer, medido con tests/balance: el primero a los 24 min y los
+	--- siguientes entre 13 y 35, sin rachas de 6 ni parones de 50; luego ×costGrowth
+	costs = { 8e6, 6e7, 9e8, 8e9, 4e10, 1.4e11, 8e11, 1.5e12, 2.6e12, 4.5e12 },
+	costGrowth = 1.8,
 	--- animales que conservas
 	keep = 3,
 	--- renaceres que aún dan un hueco de corral más

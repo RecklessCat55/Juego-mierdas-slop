@@ -137,11 +137,9 @@ end
 
 --- Dinero que cuesta renacer (además de haber abierto la zona).
 function Economy.rebirthCost(rebirths: number): number
-	local zone = Economy.rebirthZone(rebirths)
-	local extra = math.max(0, rebirths - (Config.World.zones - Config.Rebirth.firstZone))
-	return math.floor(
-		Config.Rebirth.cost * Config.Rebirth.costPerZone ^ (zone - Config.Rebirth.firstZone) * 2.2 ^ extra
-	)
+	local costs = Config.Rebirth.costs
+	local extra = math.max(0, rebirths + 1 - #costs)
+	return math.floor(costs[math.min(#costs, rebirths + 1)] * Config.Rebirth.costGrowth ^ extra)
 end
 
 function Economy.perkCost(kind: string, level: number): number
