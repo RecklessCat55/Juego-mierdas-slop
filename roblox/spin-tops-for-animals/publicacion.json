@@ -92,7 +92,8 @@
 		"bolt": "texturas/bolt.png",
 		"heart": "texturas/heart.png",
 		"star": "texturas/star.png",
-		"smoke": "texturas/smoke.png"
+		"smoke": "texturas/smoke.png",
+		"feather": "texturas/feather.png"
 	},
 	"tienda": {
 		"textos": {
@@ -122,8 +123,8 @@
 			}
 		},
 		"subido": {
-			"version": "13",
-			"huella": "0fa2d817b3f29d44"
+			"version": "14",
+			"huella": "2f63e255a6b9af6b"
 		},
 		"imagenes": {
 			"marketing/icono.png": {
@@ -170,8 +171,8 @@
 				"estado": "Approved"
 			},
 			"bolt": {
-				"id": 128102331475652,
-				"huella": "51453b88cedebb9b",
+				"id": 79239684751437,
+				"huella": "debe8a3d2e63ff18",
 				"estado": "Approved"
 			},
 			"heart": {
@@ -187,6 +188,11 @@
 			"smoke": {
 				"id": 122161954915185,
 				"huella": "4d3421b37820def9",
+				"estado": "Approved"
+			},
+			"feather": {
+				"id": 140163032956934,
+				"huella": "3b81fe28d6c46b54",
 				"estado": "Approved"
 			}
 		}

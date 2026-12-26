@@ -153,6 +153,8 @@ local DRAWINGS: { [string]: { id: number, size: number } } = {
 }
 --- el rayo dibujado sólo ocupa el centro de la cinta: se ensancha para que abulte igual
 local BOLT_WIDE = 2.5
+--- ancho de la pluma respecto a su largo
+local FEATHER_WIDE = 0.55
 local RAINBOW = { "FF3B3B", "FF9A2E", "FFE13B", "4DDB5A", "35C8FF", "5A6BFF", "C44BFF" }
 local SWEETS = { "FF4FA8", "FFFFFF", "7CE8FF", "FFE13B", "8CF27A" }
 --- cuerpos que no se velan ni se apagan: los ojos y las estrellas siguen ahí
@@ -743,6 +745,14 @@ local function wingsOf(handle: Handle): Wings
 				Width1 = 0,
 			})
 			local more = electrify(handle, beam)
+			if TextureIds.feather > 0 and (style == "feathers" or style == "rainbow") then
+				-- la pluma dibujada ya tiene su punta: cinta igual de ancha en toda su largura
+				beam.Texture = `rbxassetid://{TextureIds.feather}`
+				beam.TextureMode = Enum.TextureMode.Stretch
+				beam.TextureSpeed = 0
+				wide = at.Magnitude * span * FEATHER_WIDE
+				tail = wide
+			end
 			table.insert(wings.feathers, {
 				tip = tip,
 				beam = beam,

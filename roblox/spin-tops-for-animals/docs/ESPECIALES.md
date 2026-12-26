@@ -100,12 +100,13 @@ El anillo sustituye al aro de piezas del suelo (menos piezas). Si coinciden vari
 
 ### Dibujos (tercera parte)
 
-Estado: **programado y subido**, menos las plumas. Al final no se dibujan: quien encarga el juego pidió buscarlos y eligió, tras ver un montaje, siete del
+Estado: **programado y subido**. Al final no se dibujan: quien encarga el juego pidió buscarlos y eligió, tras ver un montaje, siete del
 paquete de partículas de Kenney (dominio público). Cuáles son y para qué, en `texturas/LEEME.md`.
 
 - Se suben con el paso `texturas` de `publicar.py`, que genera `src/shared/TextureIds.luau` (0 = sin dibujo: sale el de serie de Roblox).
 - Cada aura lleva el suyo; en el eléctrico, un rayo corre por los anillos y las alas.
-- **Pendiente:** el paquete no trae plumas. Habría que dibujar una para las alas y enseñarla antes de subirla.
+- El paquete no traía plumas: la de las alas (dorado, arcoíris y secretos) es nuestra, subida con su sí.
+- En un `Beam` la imagen va de pie: su parte de abajo empieza en `Attachment0`.
 
 ### Límites
 

@@ -2074,22 +2074,25 @@ return function(t)
 		end
 		suelta(p, a, lista)
 		p:corre(2)
-		local vistos, rayos = {}, 0
+		local vistos, rayos, plumas = {}, 0, 0
 		for _, d in a.servicios.Workspace.Animals:GetDescendants() do
 			if d.ClassName == "ParticleEmitter" and d.Name == "Aura" then
 				vistos[d.Texture] = true
 			elseif d.ClassName == "Beam" and d.Name == "AuraRing" and d.Texture ~= "" then
 				t.igual(d.Texture, `rbxassetid://{ids.bolt}`, "el dibujo del anillo")
 				rayos += 1
+			elseif d.ClassName == "Beam" and d.Texture == `rbxassetid://{ids.feather}` then
+				plumas += 1
 			end
 		end
 		for nombre, id in ids do
 			t.vale(id > 0, `{nombre} sin subir`)
-			if nombre ~= "bolt" then
+			if nombre ~= "bolt" and nombre ~= "feather" then
 				t.vale(vistos[`rbxassetid://{id}`], `nadie lleva {nombre}`)
 			end
 		end
 		t.vale(rayos >= 2, "el eléctrico no lleva el rayo en el anillo")
+		t.vale(plumas >= 6, "las alas de plumas no llevan la pluma")
 	end)
 
 	t.caso("especiales: una explosión al aparecer, al llegar al corral y al fijarlo", function()

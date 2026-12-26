@@ -30,19 +30,17 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 
 **Auras, anillos, alas y cintas: hechos y subidos**, sin texturas (versión 11).
 
-**Dibujos de Kenney en las auras: hechos y subidos** (versión 12), con el sí de quien encarga el juego. Falta la pluma de las alas
-(se dibuja, se enseña y se pregunta).
+**Dibujos de Kenney en las auras: hechos y subidos** (versión 12), con el sí de quien encarga el juego. La pluma de las alas, nuestra, también
+(versión 14).
 
 **Animales voladores: hechos y subidos** (versión 13).
 
-**Lo siguiente:** la pluma y, después, el paso 1 de la lista.
+**Lo siguiente:** el paso 1 de la lista; en marcha, los especiales de cada peonza, la racha y el último tirón (PARTIDA.md §12).
 
 ## Qué viene después
 
 Un paso cada vez, por este orden:
 
-0. Pedidos directos de quien encarga el juego, antes que lo demás: la pluma de las alas
-   (tercera parte de ESPECIALES.md; no se suben a la cuenta sin enseñarlas y preguntar).
 1. Las tiradas se parecen demasiado (87 %): adelantar las fases que dan variedad a las peonzas. Lanzamiento,
    clima, mundos con portal, PvP opcional, cartas y jefe (`spin-tops-for-animals/docs/PARTIDA.md` §9–15).
 2. Los otros 27 modelos de coche (`toy-car-loop/docs/COCHES.md` §6).
@@ -59,7 +57,7 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 13 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
+Peonzas, **privada**, versión 14 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
 Toy Car Loop no tiene experiencia todavía. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las
 últimas versiones; las pruebas son con jugadores simulados. Detalles en [PUBLICAR.md](PUBLICAR.md).
