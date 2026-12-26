@@ -26,13 +26,30 @@ jobs:
       TIPOS_URL: https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.71.0/scripts/globalTypes.d.luau
       TIPOS_SHA: e722cb7e0c4f50402f29c1d60d45fa9be107a5166627b0d3fa503c307df4069f
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      # instala las herramientas; las descargas de GitHub fallan a veces (503): tres intentos
       - uses: CompeyDev/setup-rokit@v0.1.2
+        id: rokit
+        continue-on-error: true
+        with:
+          path: roblox/${{ matrix.proyecto }}
+      - if: steps.rokit.outcome == 'failure'
+        run: sleep 30
+      - uses: CompeyDev/setup-rokit@v0.1.2
+        id: rokit2
+        if: steps.rokit.outcome == 'failure'
+        continue-on-error: true
+        with:
+          path: roblox/${{ matrix.proyecto }}
+      - if: steps.rokit2.outcome == 'failure'
+        run: sleep 90
+      - uses: CompeyDev/setup-rokit@v0.1.2
+        if: steps.rokit2.outcome == 'failure'
         with:
           path: roblox/${{ matrix.proyecto }}
       - name: Tipos de Roblox
         run: |
-          curl -sSfL "$TIPOS_URL" -o "$RUNNER_TEMP/roblox.d.luau"
+          curl -sSfL --retry 6 --retry-all-errors "$TIPOS_URL" -o "$RUNNER_TEMP/roblox.d.luau"
           echo "$TIPOS_SHA  $RUNNER_TEMP/roblox.d.luau" | sha256sum --check
           echo "RBX_TYPES=$RUNNER_TEMP/roblox.d.luau" >> "$GITHUB_ENV"
       - name: Copias del kit al día
