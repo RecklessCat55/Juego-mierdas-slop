@@ -102,6 +102,13 @@ function RunBlows.boom(state: State, id: number, x: number, z: number, radius: n
 	zap(state, list, blast(state, times), math.huge, 0)
 end
 
+--- Cascotes del muro: caen sobre el animal más cercano, para que chocar contra la
+--- piedra no sea gastar el giro en balde.
+function RunBlows.debris(state: State)
+	local c = Config.Run
+	zap(state, around(state, state.x, state.z, c.debrisRadius, 0), blast(state, 1), 1, 0)
+end
+
 --- Un grandullón rueda en la dirección del golpe y arrolla lo que pilla.
 local function roll(state: State, animal: Types.Animal, x: number, z: number, angle: number)
 	local dx, dz = math.sin(angle), math.cos(angle)

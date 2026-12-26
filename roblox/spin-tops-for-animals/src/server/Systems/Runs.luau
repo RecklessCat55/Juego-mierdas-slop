@@ -271,6 +271,11 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	-- la potencia del automático es la suya: antes de lanzar elige zona
 	if data.auto and power == Config.Run.autoPower then
 		Progress.autoStart(player)
+		-- el botón del muro es para tus tiros: en automático la dejaría estrellándose
+		-- contra la piedra para siempre
+		if focus == -1 then
+			focus = 0
+		end
 	end
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")

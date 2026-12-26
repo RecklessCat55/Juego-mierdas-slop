@@ -36,6 +36,13 @@ local Menus = {}
 
 -- ───────────────────────────── Peonzas ────────────────────────────
 
+local topButtons: { [string]: GuiObject } = {}
+
+--- El botón de comprar de una peonza (cuando su ventana ya se ha abierto alguna vez).
+function Menus.topButton(id: string): GuiObject?
+	return topButtons[id]
+end
+
 local function buildTops(body: Frame)
 	local list = Panels.scroller(body, 3, Vector2.new(0.315, 1.05))
 	local cards: { { top: Tops.Top, button: Ui.Button, root: Frame } } = {}
@@ -100,6 +107,7 @@ local function buildTops(body: Frame)
 			end,
 		})
 		cards[index] = { top = top, button = button, root = root }
+		topButtons[top.id] = button.root
 	end
 	local function paint()
 		local tops = Store.get("tops") or {}

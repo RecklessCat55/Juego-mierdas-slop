@@ -487,6 +487,8 @@ local function ram(state: State)
 		state.backAt = state.t + pace(state) / 2
 		if RunBlows.wall(state, 1) then
 			broke(state)
+		elseif state.hits % cfg.debrisEvery == 0 then
+			RunBlows.debris(state)
 		end
 	elseif state.t >= state.backAt then
 		state.backAt = math.huge

@@ -142,30 +142,48 @@ function Economy.rebirthCost(rebirths: number): number
 	return math.floor(costs[math.min(#costs, rebirths + 1)] * Config.Rebirth.costGrowth ^ extra)
 end
 
---- Qué compra el automático con `cash`: la mejora más barata que pueda pagar, o nada
---- si no le llega (o está ahorrando para renacer). Nunca gasta gemas ni Robux.
-function Economy.autoBuy(profile: Types.Profile, cash: number): string?
+--- Lo que más conviene comprar (precio entre lo que aporta, `Config.Auto.value`), llegue
+--- o no: una mejora, o `"top"` y su id. Sólo cosas que se pagan con monedas y de la
+--- zona abierta; una peonza, únicamente si pega más que la puesta.
+function Economy.bestBuy(profile: Types.Profile): (string?, string?, number)
 	local levels: any = profile
-	local best: string? = nil
-	local price = math.huge
-	for _, kind in { "power", "spin", "magnet", "pen" } do
-		if levels[kind] < Economy.upgradeMax(kind) then
-			local cost = Economy.upgradeCost(kind, levels[kind])
-			if cost < price then
-				best, price = kind, cost
+	local value: any = Config.Auto.value
+	local kind: string?, id: string?, price, score = nil, nil, math.huge, math.huge
+	for _, upgrade in { "power", "spin", "magnet", "pen" } do
+		if levels[upgrade] < Economy.upgradeMax(upgrade) then
+			local cost = Economy.upgradeCost(upgrade, levels[upgrade])
+			if cost / value[upgrade] < score then
+				kind, price, score = upgrade, cost, cost / value[upgrade]
 			end
 		end
 	end
-	local rebirths = profile.rebirths
-	if price > cash then
-		return nil
-	elseif
-		profile.zone >= Economy.rebirthZone(rebirths)
-		and price > Economy.rebirthCost(rebirths) * Config.Auto.reserve
-	then
-		return nil
+	local mine = (Tops.byId[profile.top] or Tops.byId.wood).power
+	for _, top in Tops.list do
+		if not top.how and not profile.tops[top.id] and top.zone <= profile.zone and top.power > mine then
+			if top.price / value.top < score then
+				kind, id, price, score = "top", top.id, top.price, top.price / value.top
+			end
+		end
 	end
-	return best
+	return kind, id, price
+end
+
+--- Qué compra el automático con `cash`: lo que más conviene (`bestBuy`), y si aún no
+--- le llega, ahorra. Con renacer de verdad cerca (a `Config.Auto.saveSeconds` de
+--- ingresos) no gasta. Nunca gasta gemas ni Robux.
+function Economy.autoBuy(profile: Types.Profile, cash: number): (string?, string?, number)
+	local kind, id, price = Economy.bestBuy(profile)
+	if not kind or price > cash then
+		return nil, nil, 0
+	end
+	local rebirths = profile.rebirths
+	if
+		profile.zone >= Economy.rebirthZone(rebirths)
+		and cash + Economy.baseIncome(profile) * Config.Auto.saveSeconds >= Economy.rebirthCost(rebirths)
+	then
+		return nil, nil, 0
+	end
+	return kind, id, price
 end
 
 --- La zona donde el automático tumba más: la más alta (hasta `unlocked`) en la que
@@ -178,6 +196,12 @@ function Economy.autoZone(power: number, unlocked: number): number
 		end
 	end
 	return 1
+end
+
+--- A qué zona va la tirada número `count` del automático: la más nueva, que paga más y
+--- abre muros, salvo una de cada `Config.Auto.farm`, que va a `autoZone`.
+function Economy.autoStart(power: number, unlocked: number, count: number): number
+	return if count % Config.Auto.farm == 0 then Economy.autoZone(power, unlocked) else unlocked
 end
 
 function Economy.perkCost(kind: string, level: number): number

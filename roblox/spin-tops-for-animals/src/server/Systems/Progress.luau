@@ -271,8 +271,7 @@ local function setStart(player: Player, zone: number)
 	Plots.place(player, zone)
 end
 
---- Antes de cada tirada automática: elige la zona donde más tumba (Economy.autoZone)
---- y, una de cada `Config.Auto.frontier`, la más nueva, que es la que abre muros.
+--- Antes de cada tirada automática: elige la zona (Economy.autoStart).
 function Progress.autoStart(player: Player)
 	local data = profileOf(player)
 	if not data then
@@ -280,8 +279,7 @@ function Progress.autoStart(player: Player)
 	end
 	local count = (autoRuns[player] or 0) + 1
 	autoRuns[player] = count
-	local farm = Economy.autoZone(Economy.stats(data, 1).power, data.zone)
-	local zone = if count % Config.Auto.frontier == 1 then data.zone else farm
+	local zone = Economy.autoStart(Economy.stats(data, 1).power, data.zone, count)
 	if zone ~= data.start then
 		setStart(player, zone)
 	end
@@ -297,8 +295,10 @@ local function autoBuy(player: Player)
 	local wait = (autoWait[player] or Config.Auto.every) - 1
 	if wait <= 0 then
 		wait = Config.Auto.every
-		local kind = Economy.autoBuy(data, Wallet.balance(player, "cash"))
-		if kind then
+		local kind, id = Economy.autoBuy(data, Wallet.balance(player, "cash"))
+		if kind == "top" and id then
+			buyTop(player, id)
+		elseif kind then
 			buyUpgrade(player, kind, false)
 			Net.send(player, "Bought", kind)
 		end

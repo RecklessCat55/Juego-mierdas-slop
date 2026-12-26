@@ -44,3 +44,29 @@ Lo que sigue mal:
 4. Demasiados carteles a la vez: 13-22 (meta 5).
 5. Falla una prueba: 364 s sin un momento enorme (tope 360).
 6. Las tiradas se parecen entre el 63 y el 80 % (antes 87 %; meta, menos de 60 %).
+
+## Peonzas · 26-12-2026 · después de la ronda 2
+
+**Ya entretiene de principio a fin sin atascarse.** Mismos jugadores simulados; falta que lo pruebe una persona.
+
+| Medida | Ronda 1 | Ronda 2 |
+|---|---|---|
+| Tiradas con algún vencido, metida 10-15 min | 58 % (1,1) | 91 % (2,2) |
+| Lo mismo, metida 0-10 | 81 % (1,5) | 94 % (2,2) |
+| Jugar contra automático, 0-10 min | ×10 | ×2,0 |
+| Primer renacer jugando (partida) | — | 19:25 (meta 22-27; en las cuentas, 21:45-26:49) |
+| Primer renacer en automático (partida) | — | aún no en el minuto 33 (en las cuentas, 20-25) |
+| Quien empieza: decisiones/min · zona 2 | 2,8 · no llega | 7,6 · 4:40 |
+| Quien empieza: toques sin efecto | 60 de 177 | 46 de 145 |
+
+Causas: el muro se comía casi todo el giro de la tirada (ahora suelta cascotes sobre los animales); el automático nunca compraba peonzas y
+ahorraba demasiado pronto; y la mano del tutorial no guiaba dentro de la ventana de peonzas.
+
+En el 25-33 el automático sale a la par (×0,9), pero no es comparable: quien juega ya ha renacido y vuelve a empezar.
+
+Para la ronda 3 (la última):
+
+1. Desde el minuto 20 jugando: 33-40 vencidos por tirada, tiradas de 20 s, siempre en Fiebre e iguales al 87 %. Demasiado fácil y repetido.
+2. Carteles a la vez: 15-21 (meta 5).
+3. Quien empieza: 57 % de tiradas con premio, 159 s sin nada nuevo y 405 s sin un momento enorme.
+4. En las cuentas, el automático renace por primera vez casi a la vez que quien juega.

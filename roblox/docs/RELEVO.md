@@ -19,15 +19,11 @@ divertidos posible, para publicarlos a nombre de quien los encarga. Lo que ha pe
 
 ## Dónde se quedó
 
-**Peonzas, ronda 1: programada y medida, sin cerrar.** Los seis arreglos están en el código. Los resultados y lo que
-sigue mal están al final de [VEREDICTO.md](VEREDICTO.md).
+**Peonzas, rondas 1 y 2: hechas y subidas** a la experiencia privada (Roblox la numera como versión 6). La batería pasa
+entera. Resultados al final de [VEREDICTO.md](VEREDICTO.md).
 
-- Peonzas: 80 pruebas y 54 de 55 partidas bien. Falla el ritmo: 364 s sin un momento enorme, con tope de 360.
-- Coches: todo bien. El tutorial fallaba solo en la prueba, que leía el globo; ahora sigue la mano.
-- La versión 5 **no** se ha subido a Roblox.
-
-**Lo siguiente, ronda 2 (de tres como máximo):** los puntos 1, 2, 3 y 5 de la lista de VEREDICTO.md. Después, `todo.sh`,
-`partida.sh`, comparar, commit y subir la versión privada (sería la 5).
+**Lo siguiente, ronda 3 (la última):** los cuatro puntos del final de VEREDICTO.md. Los puntos 1 y 3 se pueden juntar con el
+primer paso de la lista de abajo. Si quien encarga el juego lo ha probado ya, lo que diga manda sobre las medidas.
 
 ## Qué viene después
 
@@ -49,7 +45,7 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 4 (sin la curva nueva de renaceres ni lo de la ronda 1):
+Peonzas, **privada**, versión 6 (con las rondas 1 y 2):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
 Toy Car Loop no tiene experiencia todavía. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las
 últimas versiones; las pruebas son con jugadores simulados. Detalles en [PUBLICAR.md](PUBLICAR.md).

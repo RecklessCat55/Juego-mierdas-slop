@@ -47,7 +47,7 @@ Config.Run = {
 	rookieMagnet = 46,
 	--- lanzamientos necesarios para desbloquear el lanzamiento automático (gratis)
 	autoAfter = 12,
-	autoPower = 0.1,
+	autoPower = 0.3,
 	--- el servidor calcula este margen por delante de lo que se ve, cada `tick` s
 	--- el servidor calcula con este retraso, para que quepa el volante de quien juega
 	lag = 0.25,
@@ -70,6 +70,10 @@ Config.Run = {
 	squash = 0.25,
 	--- retroceso al embestir el muro
 	ramBack = 2.2,
+	--- cada tantos golpes al muro cae un cascote sobre el animal más cercano (a menos
+	--- de `debrisRadius`): el giro gastado contra la piedra también vence animales
+	debrisEvery = 8,
+	debrisRadius = 45,
 	--- daño y giro que cuesta golpear de rebote a otro con el animal empujado
 	caromDamage = 0.75,
 }
@@ -203,8 +207,8 @@ Config.Rebirth = {
 	cashStep = 0.5,
 	powerStep = 0.3,
 	--- precio de cada renacer, medido con tests/balance conduciendo: el primero a los
-	--- 25 min y los siguientes entre 17 y 33; en automático, casi el doble. Luego ×costGrowth
-	costs = { 2.2e8, 2.6e9, 3e10, 3.5e11, 1.4e12, 1.5e12, 2.5e12, 3.5e12, 4.5e12, 6.2e12 },
+	--- 22-27 min y los siguientes entre 12 y 35. Luego ×costGrowth
+	costs = { 2.2e8, 3.2e9, 4e10, 4.5e11, 1.4e12, 1.5e12, 2.5e12, 3.5e12, 4.5e12, 6.2e12 },
 	costGrowth = 1.8,
 	--- animales que conservas
 	keep = 3,
@@ -214,16 +218,17 @@ Config.Rebirth = {
 	gems = 25,
 }
 
---- Modo automático: compra sola la mejora más barata y elige dónde tirar
+--- Modo automático: compra sola (mejoras y peonzas de monedas) y elige dónde tirar
 Config.Auto = {
 	every = 6,
-	--- con la zona de renacer abierta, no gasta en nada que pase de esta parte de lo
-	--- que cuesta renacer: está ahorrando
-	reserve = 0.02,
-	--- tira a la zona más alta donde un común cae con `hits` golpes a pulso…
+	--- lo que aporta cada compra: se elige la de menor precio por punto (Economy.bestBuy)
+	value = { power = 1, spin = 1.2, magnet = 1.2, pen = 1.6, top = 14 },
+	--- con la zona de renacer abierta, si con estos segundos de ingresos ya llega, ahorra
+	saveSeconds = 120,
+	--- tira a la zona más nueva, salvo una de cada `farm` tiradas, que va a la más alta
+	--- donde un común cae con `hits` golpes a pulso
+	farm = 4,
 	hits = 5,
-	--- …y una de cada `frontier` tiradas va a la más nueva (a por el muro)
-	frontier = 3,
 }
 
 Config.Offline = { rate = 0.15, hours = 8, minimumSeconds = 120 }
