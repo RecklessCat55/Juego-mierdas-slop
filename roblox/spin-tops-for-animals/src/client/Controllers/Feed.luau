@@ -109,7 +109,7 @@ local function reveal(catch: Catch)
 		later = catch
 	end
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
-		Size = if aside then UDim2.fromScale(0.17, 0.34) else UDim2.fromScale(0.24, 0.5),
+		Size = if aside then UDim2.fromScale(0.14, 0.27) else UDim2.fromScale(0.24, 0.5),
 		-- durante la tirada, pequeña abajo a la izquierda
 		Position = if aside then UDim2.fromScale(0.012, 0.985) else UDim2.fromScale(0.5, 0.42),
 		AnchorPoint = if aside then Vector2.new(0, 1) else Vector2.new(0.5, 0.5),
@@ -144,8 +144,8 @@ local function reveal(catch: Catch)
 	}, catch.species, catch.mutation)
 	Ui.text({
 		Text = Names.pet(catch.species.id, catch.size, catch.mutation),
-		Size = UDim2.fromScale(0.94, 0.13),
-		Position = UDim2.fromScale(0.5, 0.72),
+		Size = UDim2.fromScale(0.96, 0.16),
+		Position = UDim2.fromScale(0.5, 0.68),
 		AnchorPoint = Vector2.new(0.5, 0),
 		stroke = 3,
 		ZIndex = 4,
@@ -154,8 +154,8 @@ local function reveal(catch: Catch)
 	Ui.text({
 		Text = `{Loc.t("r_" .. catch.species.rarity)}  +{Fmt.cash(catch.cash)}`,
 		TextColor3 = Ui.WHITE,
-		Size = UDim2.fromScale(0.94, 0.11),
-		Position = UDim2.fromScale(0.5, 0.86),
+		Size = UDim2.fromScale(0.96, 0.14),
+		Position = UDim2.fromScale(0.5, 0.84),
 		AnchorPoint = Vector2.new(0.5, 0),
 		ZIndex = 4,
 		Parent = card,
@@ -212,8 +212,10 @@ local function onCatch(
 		or rarity == "Legendary"
 		or rarity == "Secret"
 		or rarity == "Flyer"
-		or size >= 3
-		or mutation >= 2
+		or size == 4
+		-- los corrientes, por mutados o grandes que sean, sólo en la línea: con la partida
+		-- avanzada saldría una ficha por captura
+		or (rarity == "Epic" and (size >= 3 or mutation >= 2))
 	if special and #queue < 5 then
 		table.insert(queue, catch)
 		if not showing then

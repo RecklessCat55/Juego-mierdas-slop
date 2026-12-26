@@ -458,7 +458,7 @@ add(
 add(
 	"lodge_sold",
 	"Lodge full: one of the cheapest was sold",
-	"Casita llena: se ha vendido uno de los baratos",
+	"Casita llena: vendido uno barato",
 	"Casinha cheia: um dos baratos foi vendido"
 )
 

@@ -59,9 +59,9 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 14 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
+Peonzas, **privada**, versión 15 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
-Toy Car Loop, **privada**, versión 2, con su audio y sin icono, miniaturas ni tienda: universo `10795077214`, lugar
+Toy Car Loop, **privada**, versión 3, con su audio y sin icono, miniaturas ni tienda: universo `10795077214`, lugar
 `96072675648994`, https://www.roblox.com/games/96072675648994. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las
 últimas versiones; las pruebas son con jugadores simulados. Detalles en [PUBLICAR.md](PUBLICAR.md).
 

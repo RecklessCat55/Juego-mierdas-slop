@@ -1,5 +1,8 @@
 --!strict
---[[ Avisos breves arriba en el centro. Máximo 4 a la vez; los repetidos se renuevan. ]]
+--[[
+	Avisos breves arriba en el centro: una pastilla tan ancha como su texto, para no tapar
+	el juego. Máximo 2 a la vez; los repetidos se renuevan.
+]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -11,8 +14,12 @@ local Ui = require(script.Parent.Ui)
 
 local Toast = {}
 
-local MAX = 4
+local MAX = 2
 local LIFE = 3.2
+--- alto de la pastilla (fracción de `holder`) y ancho de una letra respecto a ese alto
+local TALL, LETTER = 0.155, 0.36
+--- con más letras que éstas, dos líneas
+local LONG = 38
 local COLORS: { [string]: Color3 } = {
 	good = Ui.GREEN,
 	bad = Ui.RED,
@@ -48,23 +55,27 @@ function Toast.show(text: string, kind: string?, icon: string?)
 		drop(items[1])
 	end
 	local color = COLORS[kind or "info"] or Ui.BLUE
+	local shown = if icon then `{icon}  {text}` else text
+	local letters = utf8.len(shown) or #shown
+	local tall, wide = TALL, letters * LETTER + 1.2
+	if letters > LONG then
+		tall, wide = TALL * 1.8, (letters / 2 * LETTER + 2) / 1.8
+	end
 	local root: CanvasGroup = Ui.new("CanvasGroup", {
-		Size = UDim2.fromScale(1, 0.2),
+		Size = UDim2.fromScale(1, tall),
 		BackgroundColor3 = color,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		LayoutOrder = math.floor(os.clock() * 100),
-	}, { Ui.corner(0.4), Ui.stroke(2.5) })
-	local label = Ui.text({
-		Text = if icon then `{icon}  {text}` else text,
+	}, { Ui.corner(0.4), Ui.stroke(2.5), Ui.aspect(wide) })
+	Ui.text({
+		Text = shown,
 		Size = UDim2.fromScale(0.92, 0.72),
 		Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		maxText = 30,
 		Parent = root,
 	})
-	-- una sola línea
-	label.TextWrapped = false
 	root.Parent = holder
 	Ui.tween(root, Ui.SMOOTH, { GroupTransparency = 0 })
 	Ui.pop(root, 0.8)

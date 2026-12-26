@@ -138,6 +138,25 @@ function Ui.screen(name: string, order: number): ScreenGui
 	return gui
 end
 
+--- Los topes de letra (`maxText`) están pensados para una pantalla de 720 de alto. En una
+--- mayor crecen con ella: si no, las cajas crecen y la letra se queda pequeña dentro.
+local LETTER_SCREEN = 720
+local limits: { [UITextSizeConstraint]: number } = setmetatable({}, { __mode = "k" }) :: any
+local growth = 1
+
+local function regrow()
+	local camera = workspace.CurrentCamera
+	growth = math.clamp((if camera then camera.ViewportSize.Y else 0) / LETTER_SCREEN, 1, 2.5)
+	for limit, size in limits do
+		limit.MaxTextSize = math.floor(size * growth)
+	end
+end
+
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(regrow)
+	regrow()
+end
+
 --- Texto escalado con contorno. `props` admite cualquier propiedad de TextLabel.
 function Ui.text(props: { [string]: any }): TextLabel
 	local maxText = props.maxText or 48
@@ -156,7 +175,12 @@ function Ui.text(props: { [string]: any }): TextLabel
 		merged[key] = value
 	end
 	local label = Ui.new("TextLabel", merged)
-	Ui.new("UITextSizeConstraint", { MaxTextSize = maxText, MinTextSize = 7, Parent = label })
+	local limit: UITextSizeConstraint = Ui.new("UITextSizeConstraint", {
+		MaxTextSize = math.floor(maxText * growth),
+		MinTextSize = 7,
+		Parent = label,
+	})
+	limits[limit] = maxText
 	if stroke ~= false then
 		Ui.outline(label, if type(stroke) == "number" then stroke else 2)
 	end

@@ -39,6 +39,7 @@ export type Dispositivo = {
 --- Tamaños de pantalla de referencia (píxeles lógicos y zonas que tapa el sistema).
 Partida.DISPOSITIVOS = {
 	escritorio = { vista = Vector2.new(1280, 720), margen = { arriba = 58, abajo = 0, izquierda = 0, derecha = 0 } },
+	monitor = { vista = Vector2.new(1920, 1080), margen = { arriba = 58, abajo = 0, izquierda = 0, derecha = 0 } },
 	movil = {
 		vista = Vector2.new(844, 390),
 		margen = { arriba = 48, abajo = 21, izquierda = 44, derecha = 44 },

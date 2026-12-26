@@ -2917,6 +2917,45 @@ return function(t)
 		end
 	end
 
+	for _, dispositivo in { "monitor", "tableta", "movilPequeno" } do
+		t.caso(`avisos: una pastilla pequeña y legible, no un bloque ({dispositivo})`, function()
+			local p = t.nueva({ creador = 1001 })
+			local d = t.DISPOSITIVOS[dispositivo]
+			local a = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es", dispositivo = d })
+			p:corre(4)
+			for _, linea in { "zone 9", "cash 2.31e9" } do
+				t.orden(p, a, linea)
+			end
+			p:corre(1)
+			p:como(a, p:modulo(a, "Kit.Panels").close)
+			p:corre(0.5)
+			lanza(p, a, 0.87)
+			p:corre(1)
+			local Net = p:modulo(a.servidor, "Shared.Kit.Net")
+			local Species = p:modulo(a, "Shared.Species")
+			p:como(a.servidor, function()
+				Net.sendAll("Toast", "lodge_sold", "info")
+				Net.sendAll("Catch", Species.indexOf.penguin, 1, 4, true, 137e3, true, 3, 1)
+			end)
+			p:corre(0.6)
+			local pantalla = a.guiJugador:FindFirstChild("Toasts")
+			local vistos = 0
+			for _, o in pantalla:GetDescendants() do
+				if o.ClassName == "CanvasGroup" then
+					vistos += 1
+					local k = Interfaz.caja(o)
+					t.vale(k.w <= d.vista.X * 0.6, `un aviso ocupa {k.w} de {d.vista.X}`)
+					t.vale(k.h <= d.vista.Y * 0.13, `un aviso mide {k.h} de alto`)
+					local label = o:FindFirstChildOfClass("TextLabel")
+					t.vale(label.TextScaled, "la letra no se adapta a su caja")
+					t.vale(Interfaz.caja(label).h >= 11, "la letra es demasiado pequeña")
+				end
+			end
+			t.igual(vistos, 1, "avisos en pantalla")
+			foto(a, `aviso_{dispositivo}`)
+		end)
+	end
+
 	t.caso("voladores: se cazan saltando y embistiendo, y van al corral y al álbum", function()
 		local p = t.nueva({ creador = 1001 })
 		local c = p:entra({ nombre = "Ana", id = 1001, dispositivo = t.DISPOSITIVOS.movilPequeno })
