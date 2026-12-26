@@ -29,7 +29,8 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 Un paso cada vez, por este orden:
 
 0. Pedidos directos de quien encarga el juego, antes que lo demás y en este orden: corral con animales fijados y casita
-   (`spin-tops-for-animals/docs/CORRAL.md`) y duelos de animales entre jugadores (`spin-tops-for-animals/docs/DUELOS.md`).
+   (`spin-tops-for-animals/docs/CORRAL.md`), animales especiales únicos (`spin-tops-for-animals/docs/ESPECIALES.md`) y duelos
+   de animales entre jugadores (`spin-tops-for-animals/docs/DUELOS.md`).
 1. Las tiradas se parecen demasiado (87 %): adelantar las fases que dan variedad a las peonzas. Lanzamiento,
    clima, mundos con portal, PvP opcional, cartas y jefe (`spin-tops-for-animals/docs/PARTIDA.md` §9–15).
 2. Los otros 27 modelos de coche (`toy-car-loop/docs/COCHES.md` §6).
