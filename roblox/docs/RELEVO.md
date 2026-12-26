@@ -24,13 +24,15 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 
 **Corral con animales fijados y casita: hecho y subido** (versión 8).
 
-**Lo siguiente:** los animales especiales y después los duelos (paso 0 de la lista de abajo).
+**Animales especiales únicos: hechos y subidos** (versión 9).
+
+**Lo siguiente:** los duelos de animales (paso 0 de la lista de abajo).
 
 ## Qué viene después
 
 Un paso cada vez, por este orden:
 
-0. Pedidos directos de quien encarga el juego, antes que lo demás y en este orden: animales especiales únicos (`spin-tops-for-animals/docs/ESPECIALES.md`) y duelos
+0. Pedidos directos de quien encarga el juego, antes que lo demás: duelos
    de animales entre jugadores (`spin-tops-for-animals/docs/DUELOS.md`).
 1. Las tiradas se parecen demasiado (87 %): adelantar las fases que dan variedad a las peonzas. Lanzamiento,
    clima, mundos con portal, PvP opcional, cartas y jefe (`spin-tops-for-animals/docs/PARTIDA.md` §9–15).
@@ -48,7 +50,7 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 8 (con las tres rondas y el corral nuevo):
+Peonzas, **privada**, versión 9 (con las tres rondas, el corral nuevo y los especiales):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
 Toy Car Loop no tiene experiencia todavía. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las
 últimas versiones; las pruebas son con jugadores simulados. Detalles en [PUBLICAR.md](PUBLICAR.md).

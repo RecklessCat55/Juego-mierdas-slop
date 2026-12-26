@@ -8,7 +8,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
-local AnimalArt = require(Shared.Art.AnimalArt)
 local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
@@ -22,9 +21,10 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Panels = require(Kit.Panels)
-local Preview = require(Kit.Preview)
 local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
+
+local Specials = require(script.Parent.Specials)
 
 local PenView = {}
 
@@ -133,11 +133,11 @@ local function paintDetail()
 	if view.look ~= look then
 		view.look = look
 		view.preview:ClearAllChildren()
-		Preview.new(AnimalArt.pieces(species, pet.m), {
+		Specials.preview({
 			parent = view.preview,
 			size = UDim2.fromScale(1, 1),
 			spin = true,
-		})
+		}, species, pet.m)
 	end
 	view.title.Text = Names.pet(pet.s, pet.z, pet.m)
 	view.rarity.Text = Loc.t("r_" .. species.rarity)
@@ -202,11 +202,11 @@ local function makeCard(pet: Types.Pet, id: number): Card
 		AutoButtonColor = true,
 		BackgroundColor3 = Ui.lighter(Ui.RARITY[species.rarity], 0.55),
 	}, { Ui.corner(0.12), Ui.stroke(2.5, if Pen.rare(pet) then Ui.YELLOW else Ui.INK) })
-	Preview.new(AnimalArt.pieces(species, pet.m), {
+	Specials.preview({
 		parent = root,
 		size = UDim2.fromScale(0.96, 0.56),
 		position = UDim2.fromScale(0.02, 0),
-	})
+	}, species, pet.m)
 	Ui.text({
 		Text = Names.pet(pet.s, pet.z, pet.m),
 		Size = UDim2.fromScale(0.94, 0.24),

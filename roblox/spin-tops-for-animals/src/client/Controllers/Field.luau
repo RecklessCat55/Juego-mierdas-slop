@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
 local AnimalArt = require(Shared.Art.AnimalArt)
+local Aura = require(Shared.Util.Aura)
 local Config = require(Shared.Config)
 local Contact = require(Shared.Util.Contact)
 local Fmt = require(Shared.Kit.Fmt)
@@ -34,6 +35,7 @@ local Sfx = require(Kit.Sfx)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
+local Specials = require(script.Parent.Specials)
 local Stage = require(script.Parent.Stage)
 
 --- Una pieza de un animal con lo necesario para aplastarla y devolverla a su sitio.
@@ -78,6 +80,10 @@ type View = {
 	shell: { BasePart },
 	spark: BasePart?,
 	beam: BasePart?,
+	--- lo que lo hace especial (Controllers/Specials), si tiene algo
+	aura: Specials.Handle?,
+	--- el aplastamiento en curso es un bote de gelatina
+	jelly: boolean,
 }
 
 type Fall = {
@@ -92,6 +98,8 @@ type Fall = {
 	height: number,
 	radius: number,
 	dust: number,
+	--- se deshace donde estaba en vez de salir despedido
+	sinks: boolean,
 }
 
 local Field = {}
@@ -122,6 +130,8 @@ local falls: { Fall } = {}
 local cracked: { [number]: boolean } = {}
 --- dónde va la peonza propia (nil = no hay tirada)
 local runAt: Vector3? = nil
+--- animales que ya han hecho su entrada con columna de luz
+local entered: { [number]: boolean } = {}
 local folder: Folder
 local ring: Part
 local roots: { BasePart } = {}
@@ -303,19 +313,6 @@ local function buildView(animal: Types.Animal): View
 		BackgroundColor3 = Ui.GREEN,
 		Parent = bar,
 	}, { Ui.corner(0.5) })
-	if animal.mutation > 1 then
-		local spark: ParticleEmitter = Ui.new("ParticleEmitter", {
-			Rate = 5,
-			Lifetime = NumberRange.new(0.6, 1.1),
-			Speed = NumberRange.new(3, 6),
-			SpreadAngle = Vector2.new(180, 180),
-			LightEmission = 0.8,
-			Size = NumberSequence.new(0.7 * size.scale, 0),
-			Color = ColorSequence.new(Species.MUTATIONS[animal.mutation].color or Ui.WHITE),
-			Parent = root,
-		})
-		spark.LockedToPart = true
-	end
 	model.Parent = folder
 	local view: View = {
 		model = model,
@@ -343,6 +340,7 @@ local function buildView(animal: Types.Animal): View
 		jump = 0,
 		shell = {},
 		spark = nil,
+		jelly = false,
 	}
 	if Cheer.rare(animal) then
 		-- columna de luz: se ve desde donde se tira
@@ -359,6 +357,18 @@ local function buildView(animal: Types.Animal): View
 		})
 	end
 	dress(view, animal.id)
+	view.aura = Specials.attach(model, view.root, {
+		species = species,
+		mutation = animal.mutation,
+		size = animal.size,
+		scale = scale,
+		radius = radius,
+		walks = true,
+	})
+	if view.beam and view.aura and view.aura.star and not entered[animal.id] then
+		entered[animal.id] = true
+		Specials.entrance(view.beam)
+	end
 	return view
 end
 
@@ -366,6 +376,7 @@ local function dropView(id: number)
 	local view = views[id]
 	if view then
 		views[id] = nil
+		Specials.detach(view.model)
 		view.model:Destroy()
 	end
 end
@@ -450,7 +461,13 @@ local function limbsOf(view: View): { Limb }
 	local made: { Limb } = {}
 	for _, child in view.model:GetChildren() do
 		local weld = child:FindFirstChildOfClass("Weld")
-		if weld and child:IsA("BasePart") then
+		-- las que mueve Specials (gestos y rayos) van por libre
+		if
+			weld
+			and child:IsA("BasePart")
+			and not string.find(child.Name, "^gest:")
+			and not string.find(child.Name, "~b$")
+		then
 			local r, u, l = weld.C0.RightVector, weld.C0.UpVector, weld.C0.LookVector
 			table.insert(made, {
 				part = child,
@@ -483,6 +500,7 @@ local function squash(view: View, dx: number, dz: number, power: number)
 	view.lx, view.lz = local_.X, local_.Z
 	view.amp = power
 	view.squash = 0
+	view.jelly = false
 end
 
 --- ¿Tiene algo detrás que le impida seguir? (valla, muro u otro animal)
@@ -608,6 +626,7 @@ function Field.drop(id: number)
 	if animal then
 		local view = forget(animal)
 		if view then
+			Specials.detach(view.model)
 			view.model:Destroy()
 		end
 	end
@@ -640,6 +659,7 @@ function Field.knock(id: number, mine: boolean, dx: number, dz: number): Vector3
 			if mine then 18 else 8,
 			view.scale
 		)
+		local style = Specials.faint(view.model, position, Traits.of(animal.species) == "heavy")
 		table.insert(falls, {
 			id = id,
 			model = view.model,
@@ -652,6 +672,7 @@ function Field.knock(id: number, mine: boolean, dx: number, dz: number): Vector3
 			height = view.height,
 			radius = view.radius,
 			dust = 0,
+			sinks = style == "sink",
 		})
 	end
 	return position
@@ -689,6 +710,8 @@ local function stepFalls(dt: number)
 				fall.dust = 0.07
 				Fx.burst(Vector3.new(x, 0.5, z), DUST, 5, 1.1)
 			end
+		elseif fall.sinks then
+			fall.root.CFrame = (from - Vector3.new(0, fall.height * 0.8 * t, 0)) * CFrame.Angles(0, t * 4, 0)
 		else
 			local y = 26 * t - 24 * t * t
 			fall.root.CFrame = (from + Vector3.new(fall.dx * 16 * t, y, fall.dz * 16 * t))
@@ -749,6 +772,7 @@ end
 
 local function step(dt: number)
 	local now = workspace:GetServerTimeNow()
+	local calm = Fx.isCalm()
 	table.clear(roots)
 	table.clear(frames)
 	for id, view in views do
@@ -778,19 +802,37 @@ local function step(dt: number)
 				yaw += u * math.pi * 2
 			end
 			view.yaw = yaw
+			-- los especiales completos, además, se mueven a su manera
+			local aura = view.aura
+			local lurch = 0
+			if aura and aura.full and aura.mutation > 1 and view.skid <= 0 and not calm then
+				local move = Aura.KINDS[aura.mutation].move
+				if move == "jerk" then
+					-- da tirones
+					if (now + seed) % 1.3 < 0.12 then
+						lurch = 0.4 * view.scale
+						yaw += 0.18
+					end
+				elseif move == "jelly" and view.amp <= 0 and (now + seed) % 1.7 < dt then
+					-- bota como gelatina
+					view.amp, view.squash, view.jelly = 0.6, 0, true
+					view.lx, view.lz = 0.71, 0.71
+				end
+			end
 			if view.amp > 0 then
-				local time = if trait == "bouncy" then JELLY_TIME else SQUASH_TIME
+				local bouncy = trait == "bouncy" or view.jelly
+				local time = if bouncy then JELLY_TIME else SQUASH_TIME
 				view.squash += dt
 				local u = view.squash / time
 				if u >= 1 then
 					view.amp = 0
 					deform(view, 0)
 				else
-					local waves = if trait == "bouncy" then 5 else 3
+					local waves = if bouncy then 5 else 3
 					deform(view, view.amp * (1 - u) ^ 2 * math.cos(u * math.pi * waves))
 				end
 			end
-			local frame = CFrame.new(x, y, z)
+			local frame = CFrame.new(x + lurch, y, z)
 			if view.skid > 0 then
 				view.skid = math.max(0, view.skid - dt * 3.4)
 				-- echado hacia atrás mientras las patas resbalan
@@ -802,6 +844,10 @@ local function step(dt: number)
 			end
 			if view.spark then
 				view.spark.Color = if (now * 7 + seed) % 2 < 1 then Ui.YELLOW else Ui.ORANGE
+			end
+			if aura and aura.ring then
+				table.insert(roots, aura.ring)
+				table.insert(frames, CFrame.new(x, 0.15, z))
 			end
 			if view.beam then
 				table.insert(roots, view.beam)
@@ -847,6 +893,7 @@ function Field.start()
 		end
 		table.clear(Field.animals)
 		table.clear(cracked)
+		table.clear(entered)
 		for _, row in rows do
 			Field.animals[row[1]] = toAnimal(row)
 		end

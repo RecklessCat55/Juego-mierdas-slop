@@ -52,6 +52,7 @@ Guide.start()
 local ORDER = {
 	"CameraRig",
 	"Stage",
+	"Specials",
 	"Field",
 	"Walls",
 	"PickupsView",

@@ -7,7 +7,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
-local AnimalArt = require(Shared.Art.AnimalArt)
 local Config = require(Shared.Config)
 local Fmt = require(Shared.Kit.Fmt)
 local Loc = require(Shared.Kit.Loc)
@@ -17,11 +16,12 @@ local Species = require(Shared.Species)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
-local Preview = require(Kit.Preview)
 local Sfx = require(Kit.Sfx)
 local Tally = require(Kit.Tally)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
+
+local Specials = require(script.Parent.Specials)
 
 local Hud = require(script.Parent.Hud)
 local RunView = require(script.Parent.RunView)
@@ -135,13 +135,13 @@ local function reveal(catch: Catch)
 			Parent = card,
 		})
 	end
-	Preview.new(AnimalArt.pieces(catch.species, catch.mutation), {
+	Specials.preview({
 		parent = card,
 		size = UDim2.fromScale(0.96, 0.6),
 		position = UDim2.fromScale(0.5, 0.13),
 		anchor = Vector2.new(0.5, 0),
 		spin = true,
-	})
+	}, catch.species, catch.mutation)
 	Ui.text({
 		Text = Names.pet(catch.species.id, catch.size, catch.mutation),
 		Size = UDim2.fromScale(0.94, 0.13),

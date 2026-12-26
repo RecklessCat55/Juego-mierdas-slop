@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local AnimalArt = require(Shared.Art.AnimalArt)
 local Config = require(Shared.Config)
+local Contact = require(Shared.Util.Contact)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
 local Layout = require(Shared.Util.Layout)
@@ -31,6 +32,7 @@ local CameraRig = require(script.Parent.CameraRig)
 local Field = require(script.Parent.Field)
 local Launcher = require(script.Parent.Launcher)
 local PenView = require(script.Parent.PenView)
+local Specials = require(script.Parent.Specials)
 
 type Pet = {
 	root: BasePart,
@@ -97,6 +99,19 @@ local function makePet(id: string, size: number, mutation: number, fav: boolean,
 		Ui.text({ Text = "❤️", stroke = false, maxText = 100, Parent = gui })
 	end
 	model.Parent = folder
+	local aura = Specials.attach(model, root, {
+		species = species,
+		mutation = mutation,
+		size = size,
+		scale = scale,
+		radius = Contact.animalRadius(Species.indexOf[id], size)
+			* scale
+			/ (Species.SIZES[size].scale * Contact.ANIMAL_SCALE),
+		walks = false,
+	})
+	if aura and aura.ring then
+		aura.ring.CFrame = CFrame.new(home.Position + Vector3.new(0, 0.15, 0))
+	end
 	return {
 		root = root,
 		model = model,
@@ -122,6 +137,7 @@ local function sync(index: number, plot: Instance)
 	local pets = plots[index] or {}
 	plots[index] = pets
 	for slot = #pets, limit + 1, -1 do
+		Specials.detach(pets[slot].model)
 		pets[slot].model:Destroy()
 		table.remove(pets, slot)
 	end
@@ -138,6 +154,7 @@ local function sync(index: number, plot: Instance)
 		local old = pets[slot]
 		if (not old or old.key ~= key) and Species.byId[row[1]] then
 			if old then
+				Specials.detach(old.model)
 				old.model:Destroy()
 			end
 			old = makePet(row[1], row[2], row[3], fav, Layout.pen(index, slot), slot)

@@ -1645,4 +1645,335 @@ return function(t)
 		t.igual(p:modulo(a, "Kit.Panels").current(), nil, "se abre una ventana sola")
 	end)
 
+	-- ── Animales especiales (docs/ESPECIALES.md) ──
+	local SIGUIENTE = 9000
+	--- Pone animales a la vista de todos, por el mismo mensaje que usa el servidor.
+	--- `lista`: { especie, tamaño, mutación }. Devuelve sus números.
+	local function suelta(p, a, lista)
+		local Net = p:modulo(a.servidor, "Shared.Kit.Net")
+		local Species = p:modulo(a, "Shared.Species")
+		local numeros = {}
+		p:como(a.servidor, function()
+			for _, animal in lista do
+				SIGUIENTE += 1
+				table.insert(numeros, SIGUIENTE)
+				local especie = Species.indexOf[animal[1]]
+				Net.sendAll("Spawn", { SIGUIENTE, 1, especie, animal[2], animal[3], SIGUIENTE * 7, 50, 50, 0 })
+			end
+		end)
+		return numeros
+	end
+	local function hay(c, clase, nombre)
+		local n = 0
+		for _, d in c.servicios.Workspace:GetDescendants() do
+			if d.ClassName == clase and (not nombre or string.find(d.Name, nombre)) then
+				n += 1
+			end
+		end
+		return n
+	end
+	local function vaciaCampo(p, a)
+		local Net = p:modulo(a.servidor, "Shared.Kit.Net")
+		p:como(a.servidor, function()
+			Net.sendAll("Herd", {})
+		end)
+	end
+	--- La primera pieza de un animal del campo cuyo nombre casa con `patron`.
+	local function pieza(c, patron)
+		for _, d in c.servicios.Workspace.Animals:GetDescendants() do
+			if d:IsA("BasePart") and string.find(d.Name, patron) then
+				return d
+			end
+		end
+		return nil
+	end
+	-- el peor caso: cuarenta legendarios y secretos, de todas las mutaciones y tamaños
+	local ESTRELLAS = { "disco_cow", "taco_cat", "banana_duck", "king_capybara", "robo_rex", "galaxy_cat", "cow", "bear" }
+	local CUARENTA = {}
+	for i = 1, 40 do
+		table.insert(CUARENTA, { ESTRELLAS[1 + i % #ESTRELLAS], 1 + i % 4, 1 + i % 7 })
+	end
+	local function luces(c)
+		local n = 0
+		for _, d in c.servicios.Workspace:GetDescendants() do
+			if d.ClassName == "PointLight" and d.Parent.Name == "AuraLight" then
+				n += 1
+			end
+		end
+		return n
+	end
+
+	t.caso("especiales: con 40 en pantalla, 12 completos y 4 luces; al irse no queda nada", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Specials = p:modulo(a, "Controllers.Specials")
+		vaciaCampo(p, a)
+		suelta(p, a, CUARENTA)
+		p:corre(5)
+		local cuenta = Specials.stats()
+		t.vale(cuenta.tracked >= 40, `especiales cuidados: {cuenta.tracked}`)
+		t.igual(cuenta.full, 12, "completos")
+		t.igual(cuenta.lights, 4, "luces")
+		t.igual(luces(a), 4, "luces de verdad en el mundo")
+		local particulas = hay(a, "ParticleEmitter", "^Aura$")
+		t.vale(particulas > 0 and particulas <= 12, `emisores de especiales: {particulas}`)
+		-- los legendarios y secretos llevan aro en el suelo (uno cada uno)
+		t.igual(hay(a, "Model", "^Aro$"), cuenta.tracked, "aros")
+		-- unos caen, otros se van sin más: no puede quedar nada de nadie
+		local Field = p:modulo(a, "Controllers.Field")
+		local caidos = 0
+		for id in Field.animals do
+			if id > 9000 and caidos < 10 then
+				caidos += 1
+				p:como(a, function()
+					Field.knock(id, true, 0, 1)
+				end)
+			end
+		end
+		p:corre(0.5)
+		vaciaCampo(p, a)
+		p:corre(5)
+		local al_final = Specials.stats()
+		t.igual(al_final.tracked, 0, "quedan animales cuidados")
+		t.igual(al_final.full, 0, "quedan completos")
+		t.igual(al_final.lights, 0, "quedan luces")
+		t.igual(al_final.bits, 0, "quedan trocitos")
+		t.igual(luces(a), 0, "queda una luz suelta")
+		t.igual(hay(a, "ParticleEmitter", "^Aura$"), 0, "queda un emisor suelto")
+		t.igual(hay(a, "Model", "^Aro$"), 0, "queda un aro suelto")
+		t.igual(#a.servicios.Workspace.Specials:GetChildren(), 0, "queda un trocito en el mundo")
+	end)
+
+	t.caso("especiales: menos efectos sin partículas ni luces; menos movimiento sin parpadeos", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(1)
+		local quieto = table.clone(t.DISPOSITIVOS.escritorio)
+		quieto.calma = true
+		local b = p:entra({ nombre = "Leo", id = 1002, dispositivo = quieto })
+		p:corre(4)
+		vaciaCampo(p, a)
+		suelta(p, a, { { "king_capybara", 1, 6 }, { "cow", 1, 4 }, { "chick", 1, 2 }, { "disco_cow", 1, 1 } })
+		p:corre(3)
+		--- cuánto cambian en un segundo el tono del arcoíris y las rayas que parpadean
+		local function cambios(c)
+			local ola, raya = pieza(c, "~w$"), pieza(c, "~k$")
+			if not ola or not raya then
+				t.vale(false, `{c.nombre} no ve al arcoíris o al eléctrico`)
+				return 0, 0, 0
+			end
+			local tono, parpadeos, cambiados = ola.Color:ToHSV(), 0, 0
+			local antes, color = raya.Color, ola.Color
+			for _ = 1, 20 do
+				p:corre(0.1)
+				parpadeos += if raya.Color ~= antes then 1 else 0
+				cambiados += if ola.Color ~= color then 1 else 0
+				antes, color = raya.Color, ola.Color
+			end
+			local salto = math.abs(ola.Color:ToHSV() - tono)
+			return math.min(salto, 1 - salto), parpadeos, cambiados
+		end
+		local normal, parpadea, veces = cambios(a)
+		t.vale(normal > 0.3, `el arcoíris casi no cambia en 2 s: {normal}`)
+		t.vale(veces >= 17 and veces <= 20, `el color cambia {veces} veces en 2 s (10 por segundo)`)
+		t.vale(parpadea >= 3 and parpadea <= 12, `la raya cambia {parpadea} veces en 2 s`)
+		local lento, fijo = cambios(b)
+		t.vale(lento > 0 and lento < 0.1, `con menos movimiento el color cambia {lento} en 2 s`)
+		t.igual(fijo, 0, "con menos movimiento algo parpadea")
+		t.vale(luces(a) > 0 and hay(a, "ParticleEmitter", "^Aura$") > 0, "Ana no ve luces ni partículas")
+		-- «menos efectos», el ajuste del juego: sin partículas ni luces, pero con su cuerpo y color
+		pide(p, a, "SetSetting", "low", true)
+		p:corre(1)
+		t.igual(luces(a), 0, "con menos efectos queda una luz")
+		t.igual(hay(a, "ParticleEmitter", "^Aura$"), 0, "con menos efectos quedan partículas")
+		t.vale(pieza(a, "~w$") ~= nil and pieza(a, "~k$") ~= nil, "con menos efectos pierden el cuerpo")
+		local Field = p:modulo(a, "Controllers.Field")
+		for id in Field.animals do
+			if id > 9000 then
+				p:como(a, function()
+					Field.knock(id, true, 0, 1)
+				end)
+			end
+		end
+		p:corre(0.3)
+		t.igual(#a.servicios.Workspace.Specials:GetChildren(), 0, "con menos efectos caen con adornos")
+		pide(p, a, "SetSetting", "low", false)
+		suelta(p, a, { { "disco_cow", 1, 1 } })
+		p:corre(2)
+		t.vale(luces(a) > 0, "al quitar el ajuste no vuelven las luces")
+	end)
+
+	t.caso("especiales: cada uno cae a su manera y suena, de uno en uno", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Aura = p:modulo(a, "Shared.Util.Aura")
+		local Sfx = p:modulo(a, "Kit.Sfx")
+		local Field = p:modulo(a, "Controllers.Field")
+		local oidos, original = {}, Sfx.play
+		Sfx.play = function(nombre, tono, volumen)
+			for mutacion, clase in Aura.KINDS do
+				if clase.sound.name == nombre and clase.sound.pitch == tono then
+					table.insert(oidos, { mutacion = mutacion, en = p:ahora() })
+				end
+			end
+			return original(nombre, tono, volumen)
+		end
+		local Specials = p:modulo(a, "Controllers.Specials")
+		for mutacion = 2, 7 do
+			-- solo en el campo: lo que se cuente es suyo
+			vaciaCampo(p, a)
+			p:corre(3)
+			local numero = suelta(p, a, { { "chick", 1, mutacion } })[1]
+			p:corre(4.5)
+			local vaca = a.servicios.Workspace.Animals:FindFirstChild("chick")
+			local modelo = vaca and vaca:FindFirstChildOfClass("Part")
+			for _, d in if vaca then vaca:GetChildren() else {} do
+				if d:IsA("BasePart") and d.Name ~= "Root" and d.Transparency < 0.3 then
+					modelo = d
+					break
+				end
+			end
+			local raiz = vaca and vaca.Root
+			local desde = raiz and raiz.Position
+			p:como(a, function()
+				Field.knock(numero, true, 0, 1)
+			end)
+			p:corre(0.15)
+			local nombre = Aura.KINDS[mutacion].fall
+			local trocitos = #a.servicios.Workspace.Specials:GetChildren()
+			t.vale(trocitos > 0, `{nombre}: no suelta nada al caer`)
+			if nombre == "shatter" or nombre == "candies" then
+				t.igual(modelo and modelo.Transparency, 1, `{nombre}: el animal no se hace añicos`)
+			elseif nombre == "sink" then
+				p:corre(0.3)
+				t.vale(raiz ~= nil and raiz.Position.Y < desde.Y - 0.5, "la sombra no vuelve al suelo")
+				t.vale(modelo ~= nil and modelo.Transparency > 0.3, "la sombra no se deshace")
+			else
+				t.vale(raiz ~= nil and raiz.Position.Y > desde.Y + 1, `{nombre}: no sale despedido`)
+			end
+			p:corre(4)
+			t.igual(Specials.stats().bits, 0, `{nombre}: quedan trocitos`)
+		end
+		local sonados = {}
+		for i, oido in oidos do
+			sonados[oido.mutacion] = true
+			local antes = oidos[i - 1]
+			-- el arpa del arcoíris son dos notas de un mismo sonido
+			if antes and antes.mutacion ~= oido.mutacion then
+				t.vale(oido.en - antes.en >= Aura.SOUND_GAP - 0.1, `dos sonidos especiales en {oido.en - antes.en} s`)
+			end
+		end
+		for mutacion = 2, 7 do
+			t.vale(sonados[mutacion], `la mutación {mutacion} no suena`)
+		end
+		Sfx.play = original
+	end)
+
+	t.caso("especiales: corral y ventana; el arcoíris de las miniaturas sólo cambia a la vista", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Specials = p:modulo(a, "Controllers.Specials")
+		vaciaCampo(p, a)
+		dame(p, a, "king_capybara/1/6", "chick/1/1")
+		p:corre(2)
+		local cuenta = Specials.stats()
+		t.igual(cuenta.tracked, 1, "el corral no cuida a su especial")
+		t.igual(cuenta.full, 1, "el del corral no va completo")
+		t.igual(hay(a, "Model", "^Aro$"), 1, "sin aro en el corral")
+		local PenView = p:modulo(a, "Controllers.PenView")
+		p:como(a, function()
+			PenView.open(nil)
+		end)
+		p:corre(1.5)
+		local function miniatura()
+			for _, d in a.guiJugador:GetDescendants() do
+				if d:IsA("BasePart") and string.find(d.Name, "~w$") then
+					t.vale(d.Material.Name ~= "Neon", "neón brillante en una miniatura")
+					return d
+				end
+			end
+			return nil
+		end
+		local en = miniatura()
+		if not t.vale(en ~= nil, "la tarjeta no enseña el arcoíris") then
+			return
+		end
+		local antes = en.Color
+		p:corre(0.5)
+		t.vale(en.Color ~= antes, "el arcoíris de la tarjeta no cambia de color")
+		t.igual(Specials.stats().windows, 1, "miniaturas animadas")
+		p:como(a, function()
+			p:modulo(a, "Kit.Panels").close()
+		end)
+		p:corre(1)
+		antes = en.Color
+		p:corre(0.7)
+		t.igual(en.Color, antes, "con la ventana cerrada sigue cambiando")
+		local id = t.datos(p, a).pets[1].id
+		pide(p, a, "PetSell", id)
+		p:corre(2)
+		t.igual(Specials.stats().tracked, 0, "vendido y aún cuidado")
+		-- la ventana cerrada guarda sus tarjetas; al volver a abrirla la del vendido se tira
+		p:como(a, function()
+			PenView.open(nil)
+		end)
+		p:corre(1.5)
+		t.igual(Specials.stats().windows, 0, "la tarjeta vendida sigue animada")
+		t.igual(luces(a), 0, "queda su luz")
+		t.igual(hay(a, "ParticleEmitter", "^Aura$"), 0, "quedan sus partículas")
+	end)
+
+	t.caso("especiales: cada secreto hace su gesto y el aro le sigue", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		vaciaCampo(p, a)
+		local secretos = { "disco_cow", "taco_cat", "banana_duck", "king_capybara", "robo_rex", "galaxy_cat" }
+		local lista = {}
+		for i, especie in secretos do
+			lista[i] = { especie, 1, 1 }
+		end
+		suelta(p, a, lista)
+		p:corre(3)
+		-- cada pieza de gesto, con dónde estaba respecto a su animal
+		local piezas, movidas = {}, {}
+		for _, modelo in a.servicios.Workspace.Animals:GetChildren() do
+			for _, d in modelo:GetChildren() do
+				local gesto = string.match(d.Name, "^gest:%w+")
+				if gesto then
+					local weld = d:FindFirstChildOfClass("Weld")
+					table.insert(piezas, { clave = modelo.Name .. " " .. gesto, weld = weld, antes = weld.C0 })
+				end
+			end
+		end
+		for _ = 1, 45 do
+			p:corre(0.1)
+			for _, pieza_ in piezas do
+				local c0, antes = pieza_.weld.C0, pieza_.antes
+				if (c0.Position - antes.Position).Magnitude > 0.2 or (c0.UpVector - antes.UpVector).Magnitude > 0.3 then
+					movidas[pieza_.clave] = true
+				elseif movidas[pieza_.clave] == nil then
+					movidas[pieza_.clave] = false
+				end
+			end
+		end
+		local animales = {}
+		for clave, se_mueve in movidas do
+			t.vale(se_mueve, `el gesto no se mueve: {clave}`)
+			animales[string.match(clave, "^%S+")] = true
+		end
+		for _, especie in secretos do
+			t.vale(animales[especie], `{especie} no tiene gesto`)
+		end
+		for _, modelo in a.servicios.Workspace.Animals:GetChildren() do
+			local aro, raiz = modelo:FindFirstChild("Aro"), modelo:FindFirstChild("Root")
+			if aro and raiz then
+				local lejos = (aro.Root.Position - raiz.Position) * require("@lune/roblox").Vector3.new(1, 0, 1)
+				t.vale(lejos.Magnitude < 0.5, `el aro de {modelo.Name} no le sigue`)
+			end
+		end
+	end)
 end

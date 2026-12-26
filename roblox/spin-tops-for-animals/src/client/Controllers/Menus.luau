@@ -31,6 +31,8 @@ local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
+local Specials = require(script.Parent.Specials)
+
 local Hud = require(script.Parent.Hud)
 
 local Menus = {}
@@ -438,11 +440,11 @@ local function buildStay(body: Frame)
 				LayoutOrder = index,
 				Parent = row,
 			}, { Ui.corner(0.14), Ui.stroke(2) })
-			Preview.new(AnimalArt.pieces(species, pet.m), {
+			Specials.preview({
 				parent = card,
 				size = UDim2.fromScale(0.96, 0.68),
 				position = UDim2.fromScale(0.02, 0),
-			})
+			}, species, pet.m)
 			Ui.text({
 				Text = Names.pet(pet.s, pet.z, pet.m),
 				Size = UDim2.fromScale(0.94, 0.32),
