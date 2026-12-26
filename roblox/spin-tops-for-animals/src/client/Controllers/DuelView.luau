@@ -101,7 +101,6 @@ type Actor = {
 	x: number,
 	goal: number,
 	dizzy: number,
-	ring: BasePart?,
 }
 type Anim = {
 	clock: number,
@@ -243,7 +242,7 @@ local function makeActor(side: number, look: Look, x: number): Actor
 	local center = Layout.duel()
 	root.CFrame = CFrame.new(center.X + x, high * topScale, center.Z)
 	topRoot.CFrame = CFrame.new(center.X + x, 0, center.Z)
-	local aura = Specials.attach(model, root, {
+	Specials.attach(model, root, {
 		species = species,
 		mutation = look.m,
 		size = look.z,
@@ -264,7 +263,6 @@ local function makeActor(side: number, look: Look, x: number): Actor
 		x = x,
 		goal = spot(side, look.dizzy),
 		dizzy = look.dizzy,
-		ring = if aura then aura.ring else nil,
 	}
 end
 
@@ -356,7 +354,6 @@ local function step(dt: number)
 	end
 	local calm = Fx.isCalm()
 	local now = os.clock()
-	local center = Layout.duel()
 	table.clear(roots)
 	table.clear(frames)
 	for side = 1, 2 do
@@ -383,10 +380,6 @@ local function step(dt: number)
 		local seat = base * CFrame.new(0, actor.height, 0) * CFrame.Angles(0, face + sway, 0)
 		table.insert(roots, actor.root)
 		table.insert(frames, seat)
-		local ring = actor.ring
-		if ring then
-			ring.CFrame = CFrame.new(center.X + actor.x, Layout.duelHeight(math.abs(actor.x)) + 0.2, center.Z)
-		end
 	end
 	Make.move(roots, frames)
 end
@@ -1016,6 +1009,11 @@ local function onEnd(info: any)
 		end
 		resultNote.Text = table.concat(lines, " · ")
 		Ui.pop(resultTitle, 1.6)
+		-- quien gana lo celebra con las partículas de su aura
+		local winner = actors[if info.result == "win" then 1 elseif info.result == "lose" then 2 else 0]
+		if winner then
+			Specials.burst(winner.model)
+		end
 		if info.result == "win" then
 			Sfx.play("jackpot")
 			if not Fx.isCalm() then

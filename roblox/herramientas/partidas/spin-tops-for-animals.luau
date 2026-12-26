@@ -1719,8 +1719,24 @@ return function(t)
 		t.igual(luces(a), 4, "luces de verdad en el mundo")
 		local particulas = hay(a, "ParticleEmitter", "^Aura$")
 		t.vale(particulas > 0 and particulas <= 12, `emisores de especiales: {particulas}`)
-		-- los legendarios y secretos llevan aro en el suelo (uno cada uno)
-		t.igual(hay(a, "Model", "^Aro$"), cuenta.tracked, "aros")
+		-- anillos, alas y cintas, dentro de sus topes; el aro de piezas ya no está
+		local beams, alas = hay(a, "Beam", "^AuraRing$") + hay(a, "Beam", "^AuraWing$"), hay(a, "Beam", "^AuraWing$")
+		t.vale(beams > 0 and beams <= 60, `Beam: {beams}`)
+		t.igual(alas, 24, "alas en los 4 más cercanos")
+		t.igual(hay(a, "Trail", "^AuraRibbon$"), 6, "cintas")
+		t.igual(hay(a, "Model", "^Aro$"), 0, "queda el aro de piezas")
+		-- ni un emisor pasa de su ritmo, y entre todos, ni con la explosión, de 80 por segundo
+		local ritmo = 0
+		for _, d in a.servicios.Workspace:GetDescendants() do
+			if d.ClassName == "ParticleEmitter" and d.Name == "Aura" then
+				ritmo += d.Rate
+				t.vale(d.Enabled, "un aura apagada")
+				t.vale(d.Size.Keypoints[1].Value == 0, "las partículas aparecen de golpe")
+				t.vale(d.Transparency.Keypoints[1].Value == 1, "las partículas aparecen opacas")
+			end
+		end
+		t.vale(ritmo <= 60, `partículas por segundo: {ritmo}`)
+		t.vale(cuenta.bursts >= 1 and cuenta.bursts <= 6, `explosiones en 5 s: {cuenta.bursts}`)
 		-- unos caen, otros se van sin más: no puede quedar nada de nadie
 		local Field = p:modulo(a, "Controllers.Field")
 		local caidos = 0
@@ -1742,7 +1758,9 @@ return function(t)
 		t.igual(al_final.bits, 0, "quedan trocitos")
 		t.igual(luces(a), 0, "queda una luz suelta")
 		t.igual(hay(a, "ParticleEmitter", "^Aura$"), 0, "queda un emisor suelto")
-		t.igual(hay(a, "Model", "^Aro$"), 0, "queda un aro suelto")
+		t.igual(hay(a, "Beam", "^Aura"), 0, "queda un Beam suelto")
+		t.igual(hay(a, "Trail"), 0, "queda una cinta suelta")
+		t.igual(hay(a, "Attachment", "^Aura"), 0, "queda un Attachment suelto")
 		t.igual(#a.servicios.Workspace.Specials:GetChildren(), 0, "queda un trocito en el mundo")
 	end)
 
@@ -1883,7 +1901,8 @@ return function(t)
 		local cuenta = Specials.stats()
 		t.igual(cuenta.tracked, 1, "el corral no cuida a su especial")
 		t.igual(cuenta.full, 1, "el del corral no va completo")
-		t.igual(hay(a, "Model", "^Aro$"), 1, "sin aro en el corral")
+		t.igual(hay(a, "Beam", "^AuraRing$"), 4, "sin los dos anillos en el corral")
+		t.igual(hay(a, "Trail"), 0, "en el corral no hay cinta")
 		local PenView = p:modulo(a, "Controllers.PenView")
 		p:como(a, function()
 			PenView.open(nil)
@@ -1917,6 +1936,7 @@ return function(t)
 		pide(p, a, "PetSell", id)
 		p:corre(2)
 		t.igual(Specials.stats().tracked, 0, "vendido y aún cuidado")
+		t.igual(hay(a, "Beam", "^Aura") + hay(a, "Attachment", "^Aura"), 0, "vendido y con anillo")
 		-- la ventana cerrada guarda sus tarjetas; al volver a abrirla la del vendido se tira
 		p:como(a, function()
 			PenView.open(nil)
@@ -1927,7 +1947,7 @@ return function(t)
 		t.igual(hay(a, "ParticleEmitter", "^Aura$"), 0, "quedan sus partículas")
 	end)
 
-	t.caso("especiales: cada secreto hace su gesto y el aro le sigue", function()
+	t.caso("especiales: cada secreto hace su gesto", function()
 		local p = t.nueva({ creador = 1001 })
 		local a = p:entra({ nombre = "Ana", id = 1001 })
 		p:corre(4)
@@ -1969,13 +1989,117 @@ return function(t)
 		for _, especie in secretos do
 			t.vale(animales[especie], `{especie} no tiene gesto`)
 		end
-		for _, modelo in a.servicios.Workspace.Animals:GetChildren() do
-			local aro, raiz = modelo:FindFirstChild("Aro"), modelo:FindFirstChild("Root")
-			if aro and raiz then
-				local lejos = (aro.Root.Position - raiz.Position) * require("@lune/roblox").Vector3.new(1, 0, 1)
-				t.vale(lejos.Magnitude < 0.5, `el aro de {modelo.Name} no le sigue`)
+	end)
+
+	--- Los Attachment de un nombre que cuelgan de la raíz de un modelo.
+	local function puntos(raiz, nombre)
+		local lista = {}
+		for _, d in raiz:GetChildren() do
+			if d.ClassName == "Attachment" and d.Name == nombre then
+				table.insert(lista, d)
 			end
 		end
+		return lista
+	end
+
+	t.caso("especiales: anillos, alas y cinta van con el animal, y en calma casi quietos", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(1)
+		local quieto = table.clone(t.DISPOSITIVOS.escritorio)
+		quieto.calma = true
+		local b = p:entra({ nombre = "Leo", id = 1002, dispositivo = quieto })
+		p:corre(4)
+		vaciaCampo(p, a)
+		suelta(p, a, { { "galaxy_cat", 1, 1 } })
+		p:corre(2)
+		--- el anillo, las alas y la cinta del gato, y cuánto se mueven en medio segundo
+		local function mira(c)
+			local raiz = c.servicios.Workspace.Animals:FindFirstChild("galaxy_cat").Root
+			local anillo, alas = puntos(raiz, "AuraRing"), puntos(raiz, "AuraWing")
+			t.igual(#anillo, 4, `{c.nombre}: puntos de dos anillos`)
+			t.igual(#alas, 8, `{c.nombre}: puntos de las alas`)
+			t.igual(#puntos(raiz, "AuraRibbon"), 2, `{c.nombre}: puntos de la cinta`)
+			local antes, punta = anillo[1].Position, alas[2].Position
+			local sitio = raiz.Position
+			local giro, aleteo = 0, 0
+			for _ = 1, 20 do
+				p:corre(0.05)
+				giro += (anillo[1].Position - antes).Magnitude
+				aleteo += (alas[2].Position - punta).Magnitude
+				antes, punta = anillo[1].Position, alas[2].Position
+			end
+			t.vale((raiz.Position - sitio).Magnitude > 0.1, "el gato no anda")
+			-- los dos extremos, enfrentados alrededor del animal: cuelgan de su raíz
+			local centro = (anillo[1].Position + anillo[2].Position) / 2
+			t.vale(math.abs(centro.X) < 0.01 and math.abs(centro.Z) < 0.01, "el anillo no rodea al animal")
+			-- las alas nacen en el lomo y no bajan de él
+			for i = 1, 8 do
+				t.vale(alas[i].Position.Y >= alas[1].Position.Y - 0.01, "un ala baja del lomo")
+			end
+			return giro, aleteo
+		end
+		local giro, aleteo = mira(a)
+		local lento, suave = mira(b)
+		t.vale(giro > 0.5 and aleteo > 0.1, `no se mueven: {giro} {aleteo}`)
+		t.vale(lento < giro / 5 and suave < aleteo / 2, `en calma se mueven mucho: {lento} {suave}`)
+		-- «menos efectos»: sin aura, alas ni cinta, y el anillo quieto
+		pide(p, a, "SetSetting", "low", true)
+		p:corre(1)
+		t.igual(hay(a, "ParticleEmitter", "^Aura$"), 0, "con menos efectos hay aura")
+		t.igual(hay(a, "Beam", "^AuraWing$"), 0, "con menos efectos hay alas")
+		t.igual(hay(a, "Trail"), 0, "con menos efectos hay cinta")
+		t.igual(hay(a, "Beam", "^AuraRing$"), 4, "con menos efectos no hay anillo")
+		local raiz = a.servicios.Workspace.Animals:FindFirstChild("galaxy_cat").Root
+		local antes = puntos(raiz, "AuraRing")[1].CFrame
+		p:corre(1)
+		t.igual(puntos(raiz, "AuraRing")[1].CFrame, antes, "con menos efectos el anillo gira")
+	end)
+
+	t.caso("especiales: una explosión al aparecer, al llegar al corral y al fijarlo", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local Specials = p:modulo(a, "Controllers.Specials")
+		vaciaCampo(p, a)
+		p:corre(2)
+		local function explosiones(hacer)
+			local antes = Specials.stats().bursts
+			hacer()
+			p:corre(3)
+			return Specials.stats().bursts - antes
+		end
+		t.igual(
+			explosiones(function()
+				suelta(p, a, { { "cow", 1, 2 } })
+			end),
+			1,
+			"al aparecer en el campo"
+		)
+		vaciaCampo(p, a)
+		p:corre(2)
+		t.igual(
+			explosiones(function()
+				dame(p, a, "king_capybara/1/6", "chick/1/1")
+			end),
+			1,
+			"al llegar al corral"
+		)
+		local id = t.datos(p, a).pets[1].id
+		t.igual(
+			explosiones(function()
+				pide(p, a, "PetFav", id, true)
+			end),
+			1,
+			"al fijarlo"
+		)
+		t.igual(
+			explosiones(function()
+				pide(p, a, "PetFav", id, false)
+			end),
+			0,
+			"al soltarlo"
+		)
 	end)
 
 	-- ────────────────────── duelos de animales (docs/DUELOS.md) ──────────────────────
@@ -2328,6 +2452,58 @@ return function(t)
 		end)
 		t.igual(a.camara.CameraType.Name, "Custom", "la cámara no vuelve")
 		t.vale(listo(p, a, 8), "no puede lanzar después")
+	end)
+
+	t.caso("duelo: los especiales se ven en el cuenco y el que gana estalla una vez", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, { "king_capybara/1/6", "disco_cow/1/1", "galaxy_cat/1/1" })
+		local oa, ob = escucha(p, a), escucha(p, b)
+		empareja(p, a, b, oa, ob)
+		alEquipo(p, a, b, oa, ob)
+		t.vale(espera(p, oa, "round", 8), "sin choques")
+		p:corre(1)
+		local cuenco = {}
+		for _, d in a.servicios.Workspace:GetDescendants() do
+			if d.ClassName == "Model" and string.find(d.Name, "^DuelPet") then
+				table.insert(cuenco, d)
+			end
+		end
+		t.igual(#cuenco, 2, "animales en el cuenco")
+		for _, modelo in cuenco do
+			t.igual(hay(a, "Trail"), 0, "en el cuenco no hay cinta")
+			local raiz = modelo.Root
+			t.vale(raiz:FindFirstChild("AuraRing") ~= nil, `{modelo.Name} sin anillo`)
+			t.vale(raiz:FindFirstChild("AuraWing") ~= nil, `{modelo.Name} sin alas`)
+			t.vale(raiz:FindFirstChild("Aura") ~= nil, `{modelo.Name} sin aura`)
+		end
+		local Specials = p:modulo(a, "Controllers.Specials")
+		-- en el campo siguen naciendo animales con su explosión: sólo se cuentan las del cuenco
+		local pedidas, original = 0, Specials.burst
+		Specials.burst = function(modelo)
+			if string.find(modelo.Name, "^DuelPet") then
+				pedidas += 1
+				t.igual(modelo.Name, "DuelPet1", "celebra quien no ha ganado")
+			end
+			return original(modelo)
+		end
+		local antes = Specials.stats().bursts
+		p:sale(b)
+		p:corre(5)
+		t.igual(pedidas, 1, "explosiones pedidas al ganar")
+		t.vale(Specials.stats().bursts > antes, "quien gana no estalla")
+		Specials.burst = original
+		p:como(a, function()
+			p:modulo(a, "Controllers.DuelView").leave()
+		end)
+		p:corre(1)
+		local sueltos = 0
+		for _, d in a.servicios.Workspace:GetDescendants() do
+			local modelo = d.Parent and d.Parent.Parent
+			if d.ClassName == "Attachment" and modelo and string.find(modelo.Name, "^DuelPet") then
+				sueltos += 1
+			end
+		end
+		t.igual(sueltos, 0, "quedan efectos del duelo")
 	end)
 
 	t.caso("duelo: irse antes de empezar lo deshace sin premio; rendirse no cobra", function()

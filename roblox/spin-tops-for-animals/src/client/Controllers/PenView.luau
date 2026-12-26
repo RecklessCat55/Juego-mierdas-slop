@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local Aura = require(Shared.Util.Aura)
 local Config = require(Shared.Config)
 local DuelBook = require(Shared.Util.DuelBook)
 local Economy = require(Shared.Util.Economy)
@@ -146,7 +147,8 @@ local function paintDetail()
 	local wins = pet.wins or 0
 	view.wins.Visible = wins > 0
 	view.wins.Text = `{Loc.t("duel_wins", { n = wins })} {DuelBook.MEDAL_ICONS[DuelBook.medal(wins)] or ""}`
-	view.rarity.Text = Loc.t("r_" .. species.rarity)
+	-- la insignia: aquí no se ven el aura, los anillos ni las alas
+	view.rarity.Text = `{Loc.t("r_" .. species.rarity)} {Aura.badges(Aura.wear(species.rarity, pet.m, pet.z))}`
 	view.rarity.TextColor3 = if species.rarity == "Secret" then Ui.PINK else Ui.RARITY[species.rarity]
 	local shown, mult = earnings()
 	view.income.Text = if at

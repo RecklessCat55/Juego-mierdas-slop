@@ -1,14 +1,16 @@
 --!strict
 --[[
 	Lo que hace único a cada animal especial: la ola del arcoíris, el brillo del
-	dorado, los rayos, los gestos de los secretos, los aros, las caídas y sus
-	sonidos. Todo en el cliente y en UN solo bucle: quien pinta un animal llama a
+	dorado, los rayos, los gestos de los secretos, el aura, los anillos, las alas, la
+	cinta, las explosiones de partículas, las caídas y sus sonidos. Todo en el cliente y en UN solo bucle: quien pinta un animal llama a
 	`attach` y, antes de soltar el modelo, a `detach` (o a `faint` si cae). No hay
 	bucles ni conexiones por animal. Las cuentas están en Util/Aura.
 
-	Con efecto completo, los 12 más cercanos; el resto conserva cuerpo y color.
-	«Menos efectos» (gama baja): sin partículas ni luces. «Menos movimiento»: el
-	color cambia muy despacio y nada parpadea.
+	Con efecto completo, los 12 más cercanos; el resto conserva cuerpo y color. Las
+	alas, sólo los 4 más cercanos. Anillos y alas son Beam sin dibujo.
+	«Menos efectos» (gama baja): sin partículas, alas, cinta ni luces, y el anillo
+	quieto. «Menos movimiento»: el color cambia muy despacio, nada parpadea y el
+	anillo y las alas casi no se mueven.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -42,6 +44,21 @@ type Tracked = {
 	u: number,
 }
 
+--- Un anillo: dos medios círculos entre dos puntos opuestos.
+type Ring = { a: Attachment, b: Attachment, beams: { Beam } }
+type Feather = {
+	tip: Attachment,
+	beam: Beam,
+	side: number,
+	--- dónde está la punta respecto al nacimiento, en envergaduras
+	at: Vector3,
+	--- 0 = la primera, 1 = la última (la ola del arcoíris)
+	u: number,
+	width: number,
+	tail: number,
+}
+type Wings = { points: { Attachment }, feathers: { Feather }, roots: { Vector3 }, span: number }
+
 export type Handle = {
 	model: Model,
 	root: BasePart,
@@ -62,11 +79,22 @@ export type Handle = {
 	bolt: { Tracked },
 	veil: { Tracked },
 	gest: { [string]: { Tracked } },
-	--- aro de legendarios y secretos: quien mueve el animal mueve su raíz
-	ring: BasePart?,
+	wear: Aura.Wear,
+	--- color de anillos, alas y cinta: el de la mutación, o el de su rareza
+	tint: Color3,
+	--- el lomo, ya a escala: alto, dónde empieza, dónde acaba y ancho
+	back: { number },
 	full: boolean,
 	lit: boolean,
-	emitters: { Instance },
+	aura: Attachment?,
+	emitter: ParticleEmitter?,
+	rings: { Ring },
+	wings: Wings?,
+	ribbon: { Attachment },
+	--- entrada suave de anillos y alas (0 a 1)
+	grown: number,
+	--- hasta cuándo espera su explosión de partículas
+	burst: number,
 	light: Instance?,
 	trailAt: number,
 	stepAt: number,
@@ -116,6 +144,11 @@ local RAINBOW = { "FF3B3B", "FF9A2E", "FFE13B", "4DDB5A", "35C8FF", "5A6BFF", "C
 local SWEETS = { "FF4FA8", "FFFFFF", "7CE8FF", "FFE13B", "8CF27A" }
 --- cuerpos que no se velan ni se apagan: los ojos y las estrellas siguen ahí
 local CALM_GESTURE = 0.2
+--- lo mismo para anillos y alas
+local CALM_FLOAT = 0.1
+--- segundos de entrada de anillos y alas, y lo que aguarda una explosión a que haya aura
+local GROW_TIME, BURST_WAIT = 0.4, 1.5
+local TINTS = { Shadow = Color3.fromHex("9B4DFF") }
 
 local handles: { [Model]: Handle } = {}
 local owners: { [Aura.Candidate]: Handle } = {}
@@ -130,6 +163,7 @@ local moved: { BasePart } = {}
 local places: { CFrame } = {}
 local acc = 0
 local lastSound, lastStrike, lastArc, lastShake = -math.huge, -math.huge, -math.huge, -math.huge
+local lastBurst, bursts = -math.huge, 0
 
 local function low(): boolean
 	local settings = Store.get("settings")
@@ -261,7 +295,7 @@ end
 local FLAT = CFrame.Angles(0, 0, math.pi / 2)
 
 --- Lo que va dejando en el suelo mientras anda.
-local function trail(handle: Handle, now: number)
+local function leave(handle: Handle, now: number)
 	local name = if handle.mutation > 1 then Aura.KINDS[handle.mutation].trail else ""
 	local every = if name == "coins" then 0.55 elseif name == "frost" then 0.45 elseif name == "sprinkles" then 0.3 else 0
 	if every == 0 or not handle.walks or now - handle.trailAt < every then
@@ -282,6 +316,17 @@ local function trail(handle: Handle, now: number)
 			life = 1.4,
 		})
 	elseif name == "frost" then
+		-- y vaho por el morro
+		local ahead = handle.root.CFrame.LookVector
+		bit({
+			at = at + ahead * (handle.radius + 0.6) + Vector3.yAxis * handle.height * 0.45,
+			size = Vector3.one * 0.8 * scale,
+			color = Color3.fromHex("EAFBFF"),
+			shape = "ball",
+			transparency = 0.55,
+			velocity = ahead * 3,
+			life = 0.6,
+		})
 		bit({
 			at = where,
 			size = Vector3.new(0.08, 2.2, 2.2) * scale * between(0.7, 1.2),
@@ -471,150 +516,359 @@ local function colors(list: { string }): ColorSequence
 	return ColorSequence.new(points)
 end
 
-local function anchor(handle: Handle, at: Vector3): Attachment
-	local point = Instance.new("Attachment")
-	point.Name = "Aura"
-	point.Position = at
-	point.Parent = handle.root
-	table.insert(handle.emitters, point)
-	return point
+local function point(handle: Handle, name: string, at: CFrame): Attachment
+	local made = Instance.new("Attachment")
+	made.Name = name
+	made.CFrame = at
+	made.Parent = handle.root
+	return made
 end
 
---- Las partículas de su mutación (sólo con efecto completo y sin «menos efectos»).
+--- Un Attachment con su eje X hacia `way`: por ahí sale la curva del Beam.
+local function aimed(at: Vector3, way: Vector3): CFrame
+	local right = way.Unit
+	return CFrame.fromMatrix(at, right, Vector3.zAxis:Cross(right).Unit)
+end
+
+local function curve(from: Attachment, to: Attachment, name: string, props: { [string]: any }): Beam
+	props.Name = name
+	props.Attachment0, props.Attachment1 = from, to
+	props.FaceCamera = true
+	props.Segments = 10
+	props.LightInfluence = 0
+	props.Parent = from
+	return Ui.new("Beam", props)
+end
+
+local function tintOf(handle: Handle): ColorSequence
+	if handle.mutation == Species.MUTATION_INDEX.Rainbow then
+		return colors(RAINBOW)
+	end
+	return ColorSequence.new(handle.tint)
+end
+
+--- Las partículas de su aura: un solo emisor, que da la vuelta alrededor del animal.
+--- Motas, copos y chispas van pegados a él; humo y virutas se quedan atrás.
 local function emit(handle: Handle)
-	if handle.mutation <= 1 then
+	local name = if handle.mutation > 1 then Aura.KINDS[handle.mutation].trail else "rare"
+	local s = handle.scale
+	-- tamaño y transparencia entran y salen poco a poco
+	local function puff(size: number, see: number?): (NumberSequence, NumberSequence)
+		return NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.3, size * s),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+			NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.25, see or 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+	end
+	local size, see = puff(0.6)
+	local props: { [string]: any } = {
+		Name = "Aura",
+		Texture = SPARKLES,
+		Rate = Aura.RATE,
+		Lifetime = NumberRange.new(1.2, 1.7),
+		Speed = NumberRange.new(0.8, 1.6),
+		SpreadAngle = Vector2.new(12, 12),
+		LightEmission = 0.7,
+		LockedToPart = true,
+		Size = size,
+		Transparency = see,
+		Color = tintOf(handle),
+	}
+	if name == "frost" then
+		props.EmissionDirection = Enum.NormalId.Bottom
+		props.Color = ColorSequence.new(WHITE, handle.tint)
+	elseif name == "sparks" then
+		props.Lifetime = NumberRange.new(0.2, 0.35)
+		props.Speed = NumberRange.new(7, 10)
+		props.SpreadAngle = Vector2.new(180, 180)
+		props.Color = ColorSequence.new(handle.tint, WHITE)
+	elseif name == "sprinkles" then
+		props.LockedToPart = false
+		props.Speed = NumberRange.new(0.3, 1)
+		props.SpreadAngle = Vector2.new(60, 60)
+		props.Rotation = NumberRange.new(0, 360)
+		props.RotSpeed = NumberRange.new(-120, 120)
+		props.LightEmission = 0.3
+		props.Color = colors(SWEETS)
+	elseif name == "smoke" then
+		props.Texture = SMOKE
+		props.LockedToPart = false
+		props.Acceleration = Vector3.new(0, 1.5, 0)
+		props.LightEmission = 0
+		props.LightInfluence = 0
+		props.Size, props.Transparency = puff(1.8, 0.4)
+		props.Color = ColorSequence.new(Color3.fromHex("8A3FE0"), Color3.fromHex("2A1045"))
+	end
+	-- con «menos movimiento», la mitad
+	if Fx.isCalm() then
+		props.Rate *= 0.5
+	end
+	local high = if name == "frost" then 0.85 elseif name == "smoke" then 0.05 else 0.25
+	handle.aura = point(handle, "Aura", CFrame.new(handle.radius + 0.6, handle.height * high, 0))
+	props.Parent = handle.aura
+	handle.emitter = Ui.new("ParticleEmitter", props)
+end
+
+local function ringRadius(handle: Handle, index: number): number
+	return handle.radius + (if index == 1 then 0.5 else 0.9)
+end
+
+--- Un anillo de energía a la altura del cuerpo (sustituye al aro del suelo).
+local function ringOf(handle: Handle, index: number): Ring
+	local a, b = point(handle, "AuraRing", CFrame.identity), point(handle, "AuraRing", CFrame.identity)
+	local beams: { Beam } = {}
+	-- un Beam por cada medio círculo: con esta curva se desvía un 1,8 % del círculo
+	local bow = ringRadius(handle, index) * 4 / 3
+	for i = 1, Aura.RING_BEAMS do
+		beams[i] = curve(a, b, "AuraRing", {
+			Color = tintOf(handle),
+			LightEmission = 1,
+			CurveSize0 = if i == 1 then bow else -bow,
+			CurveSize1 = if i == 1 then bow else -bow,
+			Width0 = 0,
+			Width1 = 0,
+		})
+	end
+	return { a = a, b = b, beams = beams }
+end
+
+--- Cada forma de ala: dónde acaba cada una de sus tres plumas (en envergaduras, hacia
+--- fuera, arriba y atrás), su grosor, su curva y cómo aletea.
+local WINGS: { [string]: { tips: { Vector3 }, wide: number, tail: number, bow: number, see: number } } = {
+	feathers = {
+		tips = { Vector3.new(1, 0.75, 0.15), Vector3.new(0.95, 0.4, 0.3), Vector3.new(0.65, 0.12, 0.45) },
+		wide = 0.28,
+		tail = 0,
+		bow = 0.45,
+		see = 0.1,
+	},
+	shards = {
+		tips = { Vector3.new(0.6, 0.9, 0.15), Vector3.new(0.95, 0.5, 0.25), Vector3.new(0.85, 0.08, 0.35) },
+		wide = 0.2,
+		tail = 0,
+		bow = 0,
+		see = 0.25,
+	},
+	zigzag = {
+		tips = { Vector3.new(0.4, 0.65, 0.1), Vector3.new(0.65, 0.2, 0.2), Vector3.new(1.1, 0.75, 0.3) },
+		wide = 0.2,
+		tail = 0,
+		bow = 0,
+		see = 0,
+	},
+	fairy = {
+		tips = { Vector3.new(0.85, 0.6, 0.2), Vector3.new(0.8, 0.12, 0.3), Vector3.new(0.4, 0.05, 0.45) },
+		wide = 0.22,
+		tail = 0.18,
+		bow = 0.6,
+		see = 0.2,
+	},
+	bat = {
+		tips = { Vector3.new(1.15, 0.65, 0.2), Vector3.new(0.9, 0.25, 0.35), Vector3.new(0.5, 0.05, 0.45) },
+		wide = 0.4,
+		tail = 0,
+		bow = 0.35,
+		see = 0.5,
+	},
+}
+WINGS.rainbow = WINGS.feathers
+
+--- Tres Beam por lado que nacen en el lomo, detrás de la cabeza, y no bajan de él.
+local function wingsOf(handle: Handle): Wings
+	local style = if handle.mutation > 1 then Aura.KINDS[handle.mutation].wings else "feathers"
+	local shape = WINGS[style]
+	local back, span = handle.back, handle.height * 0.7
+	local wings: Wings = { points = {}, feathers = {}, roots = {}, span = span }
+	for index, side in { -1, 1 } do
+		local from = Vector3.new(side * back[4] * 0.3, back[1], back[2])
+		wings.roots[index] = from
+		local base = point(handle, "AuraWing", aimed(from, Vector3.new(side * 0.4, 1, 0)))
+		table.insert(wings.points, base)
+		local last = base
+		for i, at in shape.tips do
+			local tip = point(handle, "AuraWing", aimed(from, Vector3.new(side, -0.8, 0)))
+			table.insert(wings.points, tip)
+			local wide, tail = shape.wide * span, shape.tail * span
+			-- el zigzag va de punta en punta, cada tramo más fino
+			local start = base
+			if style == "zigzag" then
+				wide, tail = wide * (1 - (i - 1) / 4), wide * (1 - i / 3)
+				start = last
+			end
+			local beam = curve(start, tip, "AuraWing", {
+				Color = ColorSequence.new(handle.tint),
+				Transparency = NumberSequence.new(shape.see),
+				LightEmission = if style == "bat" then 0 else 0.3,
+				CurveSize0 = shape.bow * span,
+				CurveSize1 = shape.bow * span * 0.6,
+				Width0 = 0,
+				Width1 = 0,
+			})
+			table.insert(wings.feathers, {
+				tip = tip,
+				beam = beam,
+				side = side,
+				at = at,
+				u = (i - 1) / 2,
+				width = wide,
+				tail = tail,
+			})
+			last = tip
+		end
+	end
+	return wings
+end
+
+--- La cinta que deja al andar: dos puntos en el lomo, uno arriba y otro abajo.
+local function ribbonOf(handle: Handle): { Attachment }
+	local back = handle.back
+	local at = Vector3.new(0, back[1], back[3])
+	local top = point(handle, "AuraRibbon", CFrame.new(at))
+	local bottom = point(handle, "AuraRibbon", CFrame.new(at - Vector3.new(0, back[1] * 0.45, 0)))
+	Ui.new("Trail", {
+		Name = "AuraRibbon",
+		Attachment0 = top,
+		Attachment1 = bottom,
+		Lifetime = if handle.mutation == Species.MUTATION_INDEX.Rainbow then 0.5 else 0.35,
+		Color = tintOf(handle),
+		Transparency = NumberSequence.new(0.35, 1),
+		WidthScale = NumberSequence.new(1, 0.2),
+		LightEmission = 0.5,
+		FaceCamera = true,
+		Parent = top,
+	})
+	return { top, bottom }
+end
+
+local function clear(points: { Attachment })
+	for _, item in points do
+		item:Destroy()
+	end
+	table.clear(points)
+end
+
+--- Gira los anillos y aletea las alas (cada fotograma, sólo los completos).
+local function float(handle: Handle, now: number, dt: number, calm: boolean, quiet: boolean)
+	local wings = handle.wings
+	if not wings and #handle.rings == 0 then
 		return
 	end
-	local name = Aura.KINDS[handle.mutation].trail
-	local s, high, long = handle.scale, handle.height, handle.radius
-	local function emitter(at: Vector3, props: { [string]: any })
-		props.Name = "Aura"
-		props.Parent = anchor(handle, at)
-		-- con «menos movimiento», la mitad
-		if Fx.isCalm() then
-			props.Rate *= 0.5
+	local growing = handle.grown < 1
+	handle.grown = math.min(1, handle.grown + dt / GROW_TIME)
+	local grown = handle.grown
+	-- «menos efectos»: el anillo, quieto
+	local t = if quiet then handle.seed else now * (if calm then CALM_FLOAT else 1) + handle.seed
+	for index, ring in handle.rings do
+		-- el segundo, más ancho, más inclinado y girando al revés
+		local turn = if index == 1 then t * 1.6 else -t * 1.6 + math.pi / 2
+		local tilt = if index == 1 then 0.4 else -0.7
+		local radius = ringRadius(handle, index)
+		local frame = CFrame.new(0, handle.height * 0.38, 0) * CFrame.Angles(0, turn, 0) * CFrame.Angles(tilt, 0, 0)
+		ring.a.CFrame = frame * CFrame.new(radius, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0)
+		ring.b.CFrame = frame * CFrame.new(-radius, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)
+		if growing then
+			for _, beam in ring.beams do
+				local wide = 0.3 * math.max(0.7, handle.scale) * grown
+				beam.Width0, beam.Width1 = wide, wide
+				beam.Transparency = NumberSequence.new(1 - 0.85 * grown)
+			end
 		end
-		Ui.new("ParticleEmitter", props)
 	end
-	local function twinkle(rate: number, size: number, color: ColorSequence)
-		emitter(Vector3.new(0, high * 0.6, 0), {
-			Texture = SPARKLES,
-			Rate = rate,
-			Lifetime = NumberRange.new(0.5, 0.9),
-			Speed = NumberRange.new(2, 5),
-			SpreadAngle = Vector2.new(180, 180),
-			LightEmission = 0.8,
-			Size = NumberSequence.new(size * s, 0),
-			Color = color,
-		})
+	if not wings then
+		return
 	end
-	if name == "coins" then
-		twinkle(4, 0.8, ColorSequence.new(Color3.fromHex("FFE66B")))
-	elseif name == "frost" then
-		emitter(Vector3.new(0, high * 0.45, -long - 0.8), {
-			Texture = SMOKE,
-			Rate = 4,
-			Lifetime = NumberRange.new(0.8, 1.3),
-			Speed = NumberRange.new(2, 4),
-			SpreadAngle = Vector2.new(18, 18),
-			EmissionDirection = Enum.NormalId.Front,
-			Size = NumberSequence.new(0.6 * s, 2 * s),
-			Transparency = NumberSequence.new(0.45, 1),
-			Color = ColorSequence.new(Color3.fromHex("EAFBFF")),
-		})
-	elseif name == "sparks" then
-		twinkle(6, 0.6, ColorSequence.new(Color3.fromHex("FFF04C"), WHITE))
-	elseif name == "sprinkles" then
-		twinkle(4, 0.5, ColorSequence.new(WHITE, Color3.fromHex("FFB8DC")))
-	elseif name == "spectrum" then
-		emitter(Vector3.new(0, high * 0.45, long), {
-			Texture = SPARKLES,
-			Rate = 16,
-			Lifetime = NumberRange.new(0.9, 1.1),
-			Speed = NumberRange.new(0, 0.6),
-			SpreadAngle = Vector2.new(30, 30),
-			LightEmission = 0.6,
-			Size = NumberSequence.new(1.3 * s, 0.4 * s),
-			Transparency = NumberSequence.new(0.15, 1),
-			Color = colors(RAINBOW),
-		})
-	elseif name == "smoke" then
-		emitter(Vector3.new(0, high * 0.35, 0), {
-			Texture = SMOKE,
-			Rate = 7,
-			Lifetime = NumberRange.new(1, 1.6),
-			Speed = NumberRange.new(1, 2.5),
-			SpreadAngle = Vector2.new(35, 35),
-			Acceleration = Vector3.new(0, 3, 0),
-			LightInfluence = 0,
-			Size = NumberSequence.new(1.2 * s, 2.6 * s),
-			Transparency = NumberSequence.new(0.35, 1),
-			Color = ColorSequence.new(Color3.fromHex("3A2160"), Color3.fromHex("0D0817")),
-		})
+	local style = if handle.mutation > 1 then Aura.KINDS[handle.mutation].wings else "feathers"
+	local flap = math.sin(t * 2.2) * 0.2
+	if style == "shards" then
+		flap = math.sin(t * 1.3) * 0.03
+	elseif style == "zigzag" then
+		-- da tirones
+		flap = if not calm and t % 0.9 < 0.15 then 0.18 else 0
+	elseif style == "fairy" then
+		flap = math.sin(t * 12) * 0.14
+	end
+	if calm then
+		flap *= 0.3
+	end
+	for index, feather in wings.feathers do
+		local from = wings.roots[if feather.side < 0 then 1 else 2]
+		local at = feather.at
+		-- nunca por debajo del lomo
+		local out = Vector3.new(
+			feather.side * at.X * (1 - math.abs(flap) * 0.3),
+			math.max(0.04, at.Y + flap * (1.2 - (index - 1) % 3 * 0.25)),
+			at.Z
+		)
+		feather.tip.Position = from + out * wings.span
+		if growing then
+			feather.beam.Width0 = feather.width * grown
+			feather.beam.Width1 = feather.tail * grown
+		end
 	end
 end
 
 --- Enciende o apaga lo que sólo llevan los que se ven completos.
-local function dress(handle: Handle, full: boolean, lit: boolean)
-	local wanted = full and not low()
-	if handle.full ~= full then
-		handle.full = full
-		if not full then
+local function dress(handle: Handle)
+	local rank = handle.rank
+	local quiet = low()
+	if handle.full ~= rank.full then
+		handle.full = rank.full
+		if not rank.full then
 			rest(handle)
 		end
 	end
-	if wanted and #handle.emitters == 0 then
+	local wanted = rank.full and handle.wear.aura and not quiet
+	if wanted and not handle.aura then
 		emit(handle)
-	elseif not wanted then
-		for _, item in handle.emitters do
-			item:Destroy()
-		end
-		table.clear(handle.emitters)
+	elseif not wanted and handle.aura then
+		handle.aura:Destroy()
+		handle.aura, handle.emitter = nil, nil
 	end
-	local light = lit and not low()
+	local loops = rank.loops or 0
+	while #handle.rings > loops do
+		local ring = table.remove(handle.rings) :: Ring
+		ring.a:Destroy()
+		ring.b:Destroy()
+	end
+	while #handle.rings < loops do
+		table.insert(handle.rings, ringOf(handle, #handle.rings + 1))
+		handle.grown = 0
+	end
+	local winged = rank.winged == true and not quiet
+	local wings = handle.wings
+	if winged and not wings then
+		handle.wings = wingsOf(handle)
+		handle.grown = 0
+	elseif not winged and wings then
+		clear(wings.points)
+		handle.wings = nil
+	end
+	local ribboned = rank.ribboned == true and not quiet
+	if ribboned and #handle.ribbon == 0 then
+		handle.ribbon = ribbonOf(handle)
+	elseif not ribboned then
+		clear(handle.ribbon)
+	end
+	local light = rank.lit and not quiet
 	handle.lit = light
 	if light and not handle.light then
-		local point = Instance.new("Attachment")
-		point.Name = "AuraLight"
-		point.Position = Vector3.new(0, handle.height * 0.8, 0)
+		local made = point(handle, "AuraLight", CFrame.new(0, handle.height * 0.8, 0))
 		Ui.new("PointLight", {
 			Color = handle.color,
 			Range = 9 + handle.radius * 2,
 			Brightness = 1.4,
-			Parent = point,
+			Parent = made,
 		})
-		point.Parent = handle.root
-		handle.light = point
+		handle.light = made
 	elseif not light and handle.light then
 		handle.light:Destroy()
 		handle.light = nil
 	end
-end
-
---- Aro en el suelo: uno los legendarios, dos (con picos) los secretos.
-local function ringOf(handle: Handle, secret: boolean): BasePart
-	local pieces: { Make.Piece } = {}
-	local function circle(radius: number, count: number, wide: number, turn: number)
-		for i = 1, count do
-			local a = (i + turn) / count * math.pi * 2
-			table.insert(pieces, {
-				z = Vector3.new(math.pi * 2 * radius / count * 0.78, 0.14, wide),
-				p = Vector3.new(math.sin(a) * radius, 0, math.cos(a) * radius),
-				r = Vector3.new(0, math.deg(a), 0),
-				c = handle.color,
-				m = Enum.Material.Neon,
-				shadow = false,
-			})
-		end
-	end
-	local radius = handle.radius + 0.5
-	circle(radius, 16, 0.4, 0)
-	if secret then
-		circle(radius + 0.85, 10, 0.4, 0.5)
-	end
-	local ring, root = Make.rig("Aro", pieces)
-	ring.Parent = handle.model
-	return root
 end
 
 --- Empieza a cuidar un animal especial (nil si no tiene nada de especial).
@@ -625,7 +879,13 @@ function Specials.attach(model: Model, root: BasePart, info: Info): Handle?
 		return nil
 	end
 	local color = if rarity == "Secret" then Ui.PINK elseif star then Ui.RARITY[rarity] else WHITE
-	local rank: Aura.Candidate = { distance = 0, star = star, full = false, lit = false }
+	local wear = Aura.wear(rarity, info.mutation, info.size)
+	-- en el corral y en el cuenco no andan: sin cinta
+	wear.ribbon = wear.ribbon and info.walks
+	local rank: Aura.Candidate = { distance = 0, star = star, full = false, lit = false, wear = wear }
+	local mutated = Species.MUTATIONS[info.mutation]
+	local tint = if info.mutation > 1 then TINTS[mutated.id] or mutated.color or WHITE else color
+	local high, nape, rear, wide = AnimalArt.back(info.species)
 	local handle: Handle = {
 		model = model,
 		root = root,
@@ -644,10 +904,18 @@ function Specials.attach(model: Model, root: BasePart, info: Info): Handle?
 		bolt = {},
 		veil = {},
 		gest = {},
-		ring = nil,
+		wear = wear,
+		tint = tint,
+		back = { high * info.scale, nape * info.scale, rear * info.scale, wide * info.scale },
 		full = false,
 		lit = false,
-		emitters = {},
+		aura = nil,
+		emitter = nil,
+		rings = {},
+		wings = nil,
+		ribbon = {},
+		grown = 0,
+		burst = 0,
 		light = nil,
 		trailAt = 0,
 		stepAt = 0,
@@ -655,12 +923,6 @@ function Specials.attach(model: Model, root: BasePart, info: Info): Handle?
 		rank = rank,
 	}
 	sortParts(handle)
-	if star then
-		handle.color = color
-		local ring = ringOf(handle, rarity == "Secret")
-		ring.CFrame = CFrame.new(root.Position.X, root.Position.Y + 0.1, root.Position.Z)
-		handle.ring = ring
-	end
 	handles[model] = handle
 	owners[rank] = handle
 	table.insert(queue, rank)
@@ -679,11 +941,17 @@ function Specials.detach(model: Model)
 	if index then
 		table.remove(queue, index)
 	end
-	dress(handle, false, false)
-	local ring = handle.ring
-	if ring and ring.Parent then
-		ring.Parent:Destroy()
-		handle.ring = nil
+	local rank = handle.rank
+	rank.full, rank.lit, rank.loops, rank.winged, rank.ribboned = false, false, 0, false, false
+	dress(handle)
+end
+
+--- Una explosión de partículas de su aura: al aparecer en el campo, al llegar al corral,
+--- al fijarlo y al ganar un duelo. Si no le toca aura, no hay.
+function Specials.burst(model: Model)
+	local handle = handles[model]
+	if handle then
+		handle.burst = os.clock() + BURST_WAIT
 	end
 end
 
@@ -871,6 +1139,21 @@ end
 local function animate(handle: Handle, now: number, calm: boolean)
 	local seed = handle.seed
 	paintWave(handle.wave, now, calm)
+	local aura = handle.aura
+	if aura then
+		-- el emisor da la vuelta: así el aura rodea al animal (y los copos bajan en espiral)
+		local speed = if handle.mutation == Species.MUTATION_INDEX.Frozen then 4 else 2.4
+		local turn = (now + seed) * speed * (if calm then 0.3 else 1)
+		local out = handle.radius + 0.6
+		aura.Position = Vector3.new(math.cos(turn) * out, aura.Position.Y, math.sin(turn) * out)
+	end
+	local wings = handle.wings
+	if wings and handle.mutation == Species.MUTATION_INDEX.Rainbow then
+		-- cada pluma de un color, con la misma ola del cuerpo
+		for _, feather in wings.feathers do
+			feather.beam.Color = ColorSequence.new(Color3.fromHSV(Aura.hue(now, feather.u, calm), 0.7, 1))
+		end
+	end
 	if #handle.glint > 0 then
 		-- un brillo lo recorre cada 3 s
 		local sweep = if calm then -1 else (now + seed) % 3 / 0.6
@@ -992,15 +1275,25 @@ local function share(eye: Vector3)
 	end
 	Aura.pick(queue)
 	for _, rank in queue do
-		dress(owners[rank], rank.full, rank.lit)
+		dress(owners[rank])
 	end
 end
 
 local function tick(now: number)
 	local calm, quiet = Fx.isCalm(), low()
 	local camera = workspace.CurrentCamera.CFrame.Position
-	share(camera)
 	local clock = os.clock()
+	-- antes de repartir: un emisor recién puesto espera al turno siguiente
+	for _, rank in queue do
+		local handle = owners[rank]
+		local emitter = handle.emitter
+		if emitter and handle.burst > clock and clock - lastBurst >= Aura.BURST_GAP then
+			lastBurst, handle.burst = clock, 0
+			bursts += 1
+			emitter:Emit(Aura.BURST)
+		end
+	end
+	share(camera)
 	for _, rank in queue do
 		local handle = owners[rank]
 		if not handle.full then
@@ -1008,7 +1301,7 @@ local function tick(now: number)
 		end
 		animate(handle, now, calm)
 		if not quiet then
-			trail(handle, now)
+			leave(handle, now)
 		end
 		if handle.walks and handle.size >= 3 and now - handle.stepAt >= 0.6 then
 			handle.stepAt = now
@@ -1072,11 +1365,14 @@ local function step(dt: number)
 		acc = math.min(acc - Aura.STEP, Aura.STEP)
 		tick(now)
 	end
-	local calm = Fx.isCalm()
+	local calm, quiet = Fx.isCalm(), low()
 	for _, rank in queue do
 		local handle = owners[rank]
-		if handle.full and next(handle.gest) then
-			gesture(handle, now, calm)
+		if handle.full then
+			if next(handle.gest) then
+				gesture(handle, now, calm)
+			end
+			float(handle, now, dt, calm, quiet)
 		end
 	end
 	stepBits(dt)
@@ -1108,13 +1404,20 @@ local function step(dt: number)
 end
 
 --- Cuánto hay en marcha (para las pruebas y para medir).
-function Specials.stats(): { tracked: number, full: number, lights: number, windows: number, bits: number }
+function Specials.stats(): {
+	tracked: number,
+	full: number,
+	lights: number,
+	windows: number,
+	bits: number,
+	bursts: number,
+}
 	local full, lights = 0, 0
 	for _, handle in handles do
 		full += if handle.full then 1 else 0
 		lights += if handle.light then 1 else 0
 	end
-	return { tracked = #queue, full = full, lights = lights, windows = #windows, bits = #bits }
+	return { tracked = #queue, full = full, lights = lights, windows = #windows, bits = #bits, bursts = bursts }
 end
 
 function Specials.start()

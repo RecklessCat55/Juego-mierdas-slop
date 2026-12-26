@@ -55,6 +55,8 @@ local REACH = 110
 local PlotView = {}
 
 local plots: { [number]: { Pet } } = {}
+--- lo que había en cada corral (número -> fijado) y de quién era
+local seen: { [number]: { owner: any, favs: { [number]: boolean } } } = {}
 local folder: Folder
 local roots: { BasePart } = {}
 local frames: { CFrame } = {}
@@ -110,7 +112,7 @@ local function makePet(
 		Ui.text({ Text = "❤️", stroke = false, maxText = 100, Parent = gui })
 	end
 	model.Parent = folder
-	local aura = Specials.attach(model, root, {
+	Specials.attach(model, root, {
 		species = species,
 		mutation = mutation,
 		size = size,
@@ -120,9 +122,6 @@ local function makePet(
 			/ (Species.SIZES[size].scale * Contact.ANIMAL_SCALE),
 		walks = false,
 	})
-	if aura and aura.ring then
-		aura.ring.CFrame = CFrame.new(home.Position + Vector3.new(0, 0.15, 0))
-	end
 	return {
 		root = root,
 		model = model,
@@ -158,6 +157,16 @@ local function sync(index: number, plot: Instance)
 		all[slot] = { s = row[1], z = row[2], m = row[3], fav = row[4] == 1 }
 	end
 	local incomes = Economy.penIncomes(all)
+	-- quién acaba de llegar o de ser fijado (no lo que ya estaba al entrar tú)
+	local owner = plot:GetAttribute("Owner")
+	local before = seen[index]
+	local favs: { [number]: boolean } = {}
+	for _, row in rows do
+		if row[5] then
+			favs[row[5]] = row[4] == 1
+		end
+	end
+	seen[index] = { owner = owner, favs = favs }
 	for slot = 1, limit do
 		local row = rows[slot]
 		local fav = row[4] == 1
@@ -174,6 +183,12 @@ local function sync(index: number, plot: Instance)
 		end
 		if old then
 			old.income, old.id = incomes[slot], row[5] or 0
+			if before and before.owner == owner then
+				local was = before.favs[old.id]
+				if was == nil or (fav and not was) then
+					Specials.burst(old.model)
+				end
+			end
 		end
 	end
 end

@@ -47,8 +47,8 @@ al irse un animal no queda nada suelto · gama baja y «menos movimiento» se re
 
 ## Segunda parte: auras, anillos y alas
 
-Pedido de quien encarga el juego: auras flotantes (ParticleEmitter) y anillos de energía o alas (Beam). Estado: **diseñado, sin programar**.
-Va después de los duelos.
+Pedido de quien encarga el juego: auras flotantes (ParticleEmitter) y anillos de energía o alas (Beam). Estado: **programado** (sin
+probar en Roblox de verdad).
 
 **Cuanto más raro, más lleva encima.** Así se sabe de lejos cuál vale más, y las alas siguen impresionando.
 
@@ -85,6 +85,18 @@ El anillo sustituye al aro de piezas del suelo (menos piezas). Si coinciden vari
 - **Encendido suave:** tamaño y transparencia entran y salen poco a poco, nada aparece de golpe. Motas, copos y chispas pegadas al animal
   (`LockedToPart`); humo y virutas, sueltos, para que se queden atrás.
 - Todo dentro de `Specials` y de su único bucle. `Aura.luau` decide quién lleva qué, puro y con pruebas.
+
+### Lo que quedó distinto al programarlo
+
+- **Anillo:** no hay un `Attachment` padre; cada fotograma se colocan sus dos extremos, que cuelgan de la raíz del animal.
+- **Vaho del hielo:** como solo hay un emisor y ahora es el aura (copos), el vaho son nubecitas sueltas y solo sale al andar.
+- **Alas:** «los 4 más cercanos» son los 4 más cercanos **que llevan alas**. Sin mutación (secretos) son plumas rosas.
+- **Anillos:** con muchos secretos juntos, para no pasar de 60 `Beam` todos conservan un anillo y los más lejanos pierden el segundo.
+  Los que no están entre los 12 completos ya no llevan aro.
+- **Explosión:** como mucho una por segundo entre todos (así no se pasan las 80 partículas); la que no sale en 1,5 s se pierde. La de
+  ganar un duelo la ve quien pelea (sobre el animal que queda en pie), no quien mira desde la plaza.
+- **Encendido suave:** entran poco a poco (partículas en tamaño y transparencia; anillos y alas creciendo de grosor). Al perder el turno
+  entre los 12 se quitan de golpe.
 
 ### Dibujos propios (tercera parte, planificada)
 

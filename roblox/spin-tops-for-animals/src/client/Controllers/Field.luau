@@ -132,6 +132,8 @@ local cracked: { [number]: boolean } = {}
 local runAt: Vector3? = nil
 --- animales que ya han hecho su entrada con columna de luz
 local entered: { [number]: boolean } = {}
+--- y los que ya han aparecido con su explosión de partículas
+local popped: { [number]: boolean } = {}
 local folder: Folder
 local ring: Part
 local roots: { BasePart } = {}
@@ -365,6 +367,10 @@ local function buildView(animal: Types.Animal): View
 		radius = radius,
 		walks = true,
 	})
+	if view.aura and not popped[animal.id] then
+		popped[animal.id] = true
+		Specials.burst(model)
+	end
 	if view.beam and view.aura and view.aura.star and not entered[animal.id] then
 		entered[animal.id] = true
 		Specials.entrance(view.beam)
@@ -845,10 +851,6 @@ local function step(dt: number)
 			if view.spark then
 				view.spark.Color = if (now * 7 + seed) % 2 < 1 then Ui.YELLOW else Ui.ORANGE
 			end
-			if aura and aura.ring then
-				table.insert(roots, aura.ring)
-				table.insert(frames, CFrame.new(x, 0.15, z))
-			end
 			if view.beam then
 				table.insert(roots, view.beam)
 				table.insert(frames, CFrame.new(x, 30, z) * CFrame.Angles(0, 0, math.pi / 2))
@@ -894,6 +896,7 @@ function Field.start()
 		table.clear(Field.animals)
 		table.clear(cracked)
 		table.clear(entered)
+		table.clear(popped)
 		for _, row in rows do
 			Field.animals[row[1]] = toAnimal(row)
 		end

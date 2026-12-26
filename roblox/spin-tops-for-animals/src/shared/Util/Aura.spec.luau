@@ -28,7 +28,7 @@ return function()
 		return n
 	end
 
-	it("cada mutación tiene cuerpo, estela, movimiento, caída y sonido, y no hay dos iguales", function()
+	it("cada mutación tiene cuerpo, aura, alas, movimiento, caída y sonido, y no hay dos iguales", function()
 		local seen: { [string]: boolean } = {}
 		local total = 0
 		for mutation = 2, #Species.MUTATIONS do
@@ -37,6 +37,7 @@ return function()
 			for _, value in
 				{
 					"trail " .. kind.trail,
+					"wings " .. kind.wings,
 					"fall " .. kind.fall,
 					"move " .. kind.move,
 					`{kind.sound.name} {kind.sound.pitch}`,
@@ -195,5 +196,58 @@ return function()
 		expect(Aura.maySound(10, 10 - Aura.SOUND_GAP, false)).to.equal(true)
 		expect(Aura.maySound(10, 10 - Aura.SOUND_GAP, true)).to.equal(false)
 		expect(Aura.SOUND_GAP >= 3).to.equal(true)
+	end)
+
+	it("quién lleva qué: cuanto más raro, más encima", function()
+		local rainbow = Species.MUTATION_INDEX.Rainbow
+		--- aura, anillos, alas y cinta
+		local function of(rarity: string, mutation: number, size: number): string
+			local wear = Aura.wear(rarity, mutation, size)
+			return `{wear.aura} {wear.rings} {wear.wings} {wear.ribbon}`
+		end
+		for _, rarity in { "Common", "Rare", "Epic" } do
+			expect(of(rarity, 1, 1)).to.equal("false 0 false false")
+			expect(of(rarity, 1, 4)).to.equal("false 0 false false")
+			expect(of(rarity, 2, 3)).to.equal("true 0 false false")
+			expect(of(rarity, 2, 4)).to.equal("true 1 true true")
+			expect(of(rarity, rainbow, 1)).to.equal("true 0 false true")
+		end
+		expect(of("Legendary", 1, 4)).to.equal("true 1 false false")
+		expect(of("Legendary", 2, 1)).to.equal("true 1 false false")
+		expect(of("Legendary", rainbow, 1)).to.equal("true 1 false true")
+		expect(of("Legendary", 2, 4)).to.equal("true 1 true true")
+		for mutation = 1, #Species.MUTATIONS do
+			for size = 1, 4 do
+				expect(of("Secret", mutation, size)).to.equal("true 2 true true")
+			end
+		end
+		expect(Aura.badges(Aura.wear("Common", 1, 1))).to.equal("")
+		expect(Aura.badges(Aura.wear("Common", 2, 1))).to.equal("✨")
+		expect(Aura.badges(Aura.wear("Legendary", 1, 1))).to.equal("✨💫")
+		expect(Aura.badges(Aura.wear("Secret", 1, 1))).to.equal("✨💫🪽")
+	end)
+
+	it("con 40 secretos no se pasa de 60 Beam, 4 alas, 6 cintas ni 80 partículas por segundo", function()
+		local list: { Aura.Candidate } = {}
+		for i = 1, 40 do
+			local wear = Aura.wear("Secret", 1, 1)
+			table.insert(list, { distance = i, star = true, full = false, lit = false, wear = wear })
+		end
+		Aura.pick(list)
+		local beams, wings, ribbons = 0, 0, 0
+		for index, candidate in list do
+			local loops = candidate.loops or 0
+			-- todos los completos conservan al menos un anillo; los demás, nada
+			expect(loops >= 1).to.equal(index <= Aura.FULL)
+			beams += loops * Aura.RING_BEAMS + (if candidate.winged then Aura.WING_BEAMS else 0)
+			wings += if candidate.winged then 1 else 0
+			ribbons += if candidate.ribboned then 1 else 0
+			expect(candidate.winged == true).to.equal(index <= Aura.WINGS)
+		end
+		expect(beams).to.equal(Aura.BEAMS)
+		expect(Aura.BEAMS).to.equal(60)
+		expect(wings).to.equal(4)
+		expect(ribbons).to.equal(6)
+		expect(Aura.FULL * Aura.RATE + Aura.BURST / Aura.BURST_GAP <= Aura.PARTICLES).to.equal(true)
 	end)
 end

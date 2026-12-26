@@ -782,6 +782,17 @@ local function mutate(pieces: { Piece }, mutation: number, anatomy: Anatomy): { 
 	return out
 end
 
+--- El lomo libre, de donde salen las alas y la cinta (docs/ESPECIALES.md): su alto, dónde
+--- empieza (tras la cabeza), dónde acaba y lo ancho, a escala 1.
+function AnimalArt.back(species: Species.Species): (number, number, number, number)
+	local _, anatomy = build(species.look)
+	local trunk, head = anatomy.trunk, anatomy.head
+	local size = species.look.size or 1
+	local rear = trunk.z + trunk.d / 2
+	local nape = math.min(head.z + head.d / 2 + 0.25, rear - 1.4)
+	return (trunk.y + trunk.h / 2) * size, nape * size, rear * size, trunk.w * size
+end
+
 --- Piezas de una especie con su mutación (en caché: se describen una sola vez).
 function AnimalArt.pieces(species: Species.Species, mutation: number): { Piece }
 	local key = `{species.id}/{mutation}`
