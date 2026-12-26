@@ -77,11 +77,23 @@ El anillo sustituye al aro de piezas del suelo (menos piezas). Si coinciden vari
 - **Alas:** 3 `Beam` curvos por lado que salen del lomo, anchos en la base y en punta al final. Aletean moviendo las puntas. Nacen detrás de la cabeza y
   no bajan del lomo: ni tapan la cara ni esconden a otro animal.
 - **Aura:** un solo emisor por animal, el que ya existe rehecho; no se añade otro. Dibujos internos de Roblox (`sparkles_main`, `smoke_main`).
+- **Cinta (`Trail`):** al andar en el campo, dos `Attachment` en el lomo (uno arriba y otro abajo) y vida de 0,3-0,5 s. Arcoíris: los siete colores,
+  y sustituye a su emisor de estela, que era el más caro (16 por segundo). Secretos y TITÁN con mutación: de su color. Los demás, sin cinta.
+  En el corral no hay: están quietos.
+- **Explosión (`Emit`, con `Enabled` apagado):** 20 partículas del aura al aparecer en el campo, al llegar al corral, al fijarlo con el corazón y al
+  ganar un duelo. Usa el emisor del aura; si no lo tiene encendido por el tope, no hay explosión.
+- **Encendido suave:** tamaño y transparencia entran y salen poco a poco, nada aparece de golpe. Motas, copos y chispas pegadas al animal
+  (`LockedToPart`); humo y virutas, sueltos, para que se queden atrás.
 - Todo dentro de `Specials` y de su único bucle. `Aura.luau` decide quién lleva qué, puro y con pruebas.
+
+### Dibujos propios (solo si el dueño lo aprueba)
+
+Un resplandor suave, una pluma y una banda de energía dibujados por nosotros harían que las bandas fluyeran (`TextureSpeed`), cosa que sin dibujo no se
+puede. Hay que subirlos a su cuenta de Roblox. La primera versión sale sin ellos y con un único sitio donde poner sus números.
 
 ### Límites
 
-- Solo en los 12 con efecto completo. Alas en los 4 más cercanos; el resto conserva el anillo. Como mucho 60 `Beam` y 80 partículas por segundo entre todos.
+- Solo en los 12 con efecto completo. Alas en los 4 más cercanos; el resto conserva el anillo. Como mucho 60 `Beam`, 6 `Trail` y 80 partículas por segundo entre todos.
 - Gama baja: sin aura ni alas, con anillo quieto. «Menos movimiento»: anillo y alas casi quietos.
 - En las ventanas no se ven: la ficha pone una insignia (✨ aura, 💫 anillo, 🪽 alas) para que se sepa lo que lleva.
 - El color de cada especie sigue leyéndose: `LightEmission` 1 solo en líneas finas.
@@ -89,5 +101,5 @@ El anillo sustituye al aro de piezas del suelo (menos piezas). Si coinciden vari
 
 ### Pruebas
 
-Tabla de quién lleva qué, entera · 40 raros juntos no pasan los topes · al irse no queda ningún `Beam` ni `Attachment` · gama baja y «menos movimiento» ·
+Tabla de quién lleva qué, entera · 40 raros juntos no pasan los topes · al irse no queda ningún `Beam`, `Trail` ni `Attachment` · una explosión por suceso, no varias · gama baja y «menos movimiento» ·
 el anillo sigue al animal al andar, al botar y en el corral · los contactos no cambian.
