@@ -2,7 +2,7 @@
 
 Escrito el 26 de diciembre de 2026. Todo lo que hace falta está en la rama `claude/lucid-ptolemy-9g4f5g`.
 A la rama principal (`main`) le faltan los últimos commits: la curva nueva de renaceres, la herramienta de la prueba
-de diversión, su veredicto, los arreglos a medias y este documento.
+de diversión, su veredicto, la ronda 1 y este documento.
 
 ## Qué se está haciendo
 
@@ -19,24 +19,15 @@ divertidos posible, para publicarlos a nombre de quien los encarga. Lo que ha pe
 
 ## Dónde se quedó
 
-**Arreglos de diversión de las peonzas, ronda 1: a medias.** El commit «A medias: arreglos de diversión…» pasa
-tipos, lint y formato en los dos juegos. No se ha pasado la batería ni se han repetido las partidas. El motivo de
-cada arreglo está en [VEREDICTO.md](VEREDICTO.md). Lo encargado, que hay que contrastar con el código:
+**Peonzas, ronda 1: programada y medida, sin cerrar.** Los seis arreglos están en el código. Los resultados y lo que
+sigue mal están al final de [VEREDICTO.md](VEREDICTO.md).
 
-1. Golpe mínimo: cada golpe quita una parte de la vida máxima (~10 % normal, ~30 % embestida; ni muros ni Nyx),
-   igual en cliente y servidor. Meta: al menos 85 % de tiradas con algún animal tumbado y 2–5 de media, del minuto
-   0 al 120, yendo siempre a la zona más nueva. Después, recolocar `Config.Rebirth.costs`: primer renacer a los
-   22–27 min jugando, los siguientes entre 12 y 40, y el automático cerca del doble.
-2. Quien empieza: menús de uno en uno (se veían los ocho en el segundo 1), con prueba; la tienda, desde el primer
-   muro; primera Fiebre antes de 90 s aunque se juegue mal.
-3. En automático, comprar solo cada 6 s, con interruptor «Auto-compra» encendido de serie, y elegir la zona donde
-   más tumba.
-4. Ninguna ventana se abre sola (el botón de Nyx late) y las ayudas duran 4 s como mucho, sin tapar el centro.
-5. `Config.Offline.rate` de 0,5 a 0,15 en los dos juegos.
-6. Sanear NaN e infinito en `kit/server/Data.luau` al cargar y guardar, con prueba.
+- Peonzas: 80 pruebas y 54 de 55 partidas bien. Falla el ritmo: 364 s sin un momento enorme, con tope de 360.
+- Coches: todo bien. El tutorial fallaba solo en la prueba, que leía el globo; ahora sigue la mano.
+- La versión 5 **no** se ha subido a Roblox.
 
-**Para cerrarla:** `todo.sh` de las peonzas, partidas de toy-car-loop, repetir `partida.sh` y comparar con la tabla
-de VEREDICTO.md, commit, subir la versión privada (sería la 5) y apuntar el resultado. Tres rondas como máximo.
+**Lo siguiente, ronda 2 (de tres como máximo):** los puntos 1, 2, 3 y 5 de la lista de VEREDICTO.md. Después, `todo.sh`,
+`partida.sh`, comparar, commit y subir la versión privada (sería la 5).
 
 ## Qué viene después
 
@@ -66,7 +57,9 @@ Toy Car Loop no tiene experiencia todavía. Ninguna persona ha confirmado cómo 
 ## Preparar la máquina
 
 - El entorno `juego-mierdas-slop` ya guarda la clave de Roblox. El aviso «ROBLOX_API_KEY está vacía» es normal.
-- Programas: `rokit install` dentro de un juego (versiones en `rokit.toml`).
+- Programas: versiones en `rokit.toml`. `rokit install` falla en la nube (no llega a la API de GitHub): se bajan los zip
+  de `github.com/<repo>/releases/download/…` a `~/.local/bin`.
+- Tipos: `scripts/globalTypes.d.luau` del repositorio de luau-lsp (etiqueta 1.71.0), y `RBX_TYPES=<ruta>`.
 - Las skills de Roblox de GitHub se instalaron en la máquina, no en el repositorio. Si hacen falta, están en
   `tabooharmony/roblox-brain` y `gamedev-skills/awesome-gamedev-agent-skills`; se revisan antes de instalarlas.
 - Fotos de `partida.sh`: `npm i three@0.170 @fontsource/fredoka @fontsource/fredoka-one @fontsource/luckiest-guy`

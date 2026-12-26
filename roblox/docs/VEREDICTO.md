@@ -20,3 +20,27 @@ lo de varias horas de juego.
 
 Qué se cambia en esta ronda: golpe mínimo según la vida del animal, menús que aparecen de uno en uno, primera Fiebre garantizada también para quien
 juega mal, compra automática en el modo automático y lo ganado sin estar rebajado.
+
+## Peonzas · 26-12-2026 · después de la ronda 1
+
+**Mejor: ya se tumba algo casi siempre. Aún no se cierra.** Mismos jugadores simulados; nadie de carne y hueso.
+
+| Tiradas con algún vencido (media) | Antes | Ahora |
+|---|---|---|
+| Metida, minutos 0-10 | 78 % (0-5) | 81 % (1,5) |
+| Metida, minutos 10-15 | 36 % en el 12 | **58 % (1,1)** |
+| Metida, minutos 15-25 | 14 % en el 15 | 90 % (2,2) |
+| Metida, minutos 25-33 | 0 % (24-30) | 90 % (16) |
+| De fondo, 0-33 | — | 97 % (2,0) |
+
+En las cuentas (`tests/balance 125 semillas=1`): 86-100 % por tramo y 2-4,6 de media. Renaceres conduciendo a los 29, 43, 63, 90 y 105 min;
+en automático, 49 y 91.
+
+Lo que sigue mal:
+
+1. **El automático gana 10 veces menos en los 10 primeros minutos y 44 menos en el 25-33** (debe ser la mitad).
+2. **Bajón del minuto 10 al 15** (zona 7): 58 %, y la meta es 85 %. El primer renacer sale a los 29 min y la meta es 22-27.
+3. **Quien empieza** sigue con 2,8 decisiones por minuto (meta 5), 60 de 177 toques sin efecto y sin salir de la zona 1. La Fiebre sí llega.
+4. Demasiados carteles a la vez: 13-22 (meta 5).
+5. Falla una prueba: 364 s sin un momento enorme (tope 360).
+6. Las tiradas se parecen entre el 63 y el 80 % (antes 87 %; meta, menos de 60 %).

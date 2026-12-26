@@ -98,13 +98,20 @@ return function(t)
 
 	--- Lo que dice ahora la mano del tutorial (nil = nada).
 	local function consejo(c)
+		-- el globo se quita a los pocos segundos y la mano se queda: mientras señale,
+		-- el paso es el mismo aunque ya no se lea
 		local guia = c.guiJugador:FindFirstChild("Guide")
+		local texto, mano, leido = nil, false, false
 		for _, d in if guia then guia:GetDescendants() else {} do
-			if d:IsA("TextLabel") and d.Text ~= "👆" and Interfaz.seVe(d) then
-				return d.Text
+			if d:IsA("TextLabel") then
+				if d.Text == "👆" then
+					mano = Interfaz.seVe(d)
+				else
+					texto, leido = d.Text, Interfaz.seVe(d)
+				end
 			end
 		end
-		return nil
+		return if mano or leido then texto else nil
 	end
 
 	t.caso("primera sesión: siguiendo la mano, con los botones de verdad", function()
