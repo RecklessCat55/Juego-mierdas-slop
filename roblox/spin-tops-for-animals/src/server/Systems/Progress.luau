@@ -115,6 +115,9 @@ function Progress.runStats(player: Player): Types.RunStats?
 	if (data.stats.launches or 0) < Config.Run.rookieRuns then
 		stats.magnet = math.max(stats.magnet, Config.Run.rookieMagnet)
 	end
+	if (data.stats.launches or 0) < Config.Run.guideRuns then
+		stats.guide = true
+	end
 	return stats
 end
 

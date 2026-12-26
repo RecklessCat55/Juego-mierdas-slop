@@ -110,8 +110,10 @@ local DUST = Color3.fromRGB(235, 222, 200)
 local SHELL = Color3.fromRGB(150, 225, 255)
 local SQUASH_TIME, JELLY_TIME, JUMP_TIME = 0.26, 0.5, 0.55
 local FALL_TIME, ROLL_TIME = 0.9, 0.65
---- durante la tirada, hasta dónde se lee el nombre (cualquiera / sólo los especiales)
-local NAMES = 4
+--- nombres a la vez: paseando, y durante la tirada (sólo raros y el apuntado, y cerca)
+local NAMES = 3
+local NAMES_RUN = 2
+local NAMES_RUN_REACH = 70
 local SIGN_WALK = UDim2.fromScale(9, 3.4)
 local SIGN_RUN = UDim2.new(4, 90, 1.5, 36)
 
@@ -368,30 +370,38 @@ local function dropView(id: number)
 	end
 end
 
---- Nombres: sólo los más cercanos a la peonza (o a donde se apunta) y siempre los
---- épicos o mejores; el resto se amontonaba.
+--- Nombres: el del apuntado, los raros y (paseando) los más cercanos, con un tope; con
+--- todos a la vez se amontonaban y no se leía ninguno. En la tirada, sólo dos.
 local function paintSigns()
 	local eye = runAt
 	local camera = workspace.CurrentCamera.CFrame.Position
 	local aim = eye or Field.positionOf(Field.focus) or camera
-	type Near = { id: number, distance: number }
+	type Near = { id: number, rank: number, distance: number }
 	local near: { Near } = {}
 	for id, view in views do
 		local position = view.root.Position
-		if Field.animals[id] and (not eye or position.Z > eye.Z - 6) then
-			table.insert(near, { id = id, distance = (position - aim).Magnitude })
+		local animal = Field.animals[id]
+		if animal and (not eye or position.Z > eye.Z - 6) then
+			local distance = (position - aim).Magnitude
+			local rank = if id == Field.focus then 0 elseif view.epic or Cheer.rare(animal) then 1 else 2
+			if not eye or (rank < 2 and distance < NAMES_RUN_REACH) then
+				table.insert(near, { id = id, rank = rank, distance = distance })
+			end
 		end
 	end
 	table.sort(near, function(a: Near, b: Near)
+		if a.rank ~= b.rank then
+			return a.rank < b.rank
+		end
 		return a.distance < b.distance
 	end)
 	local named: { [number]: boolean } = {}
-	for index = 1, math.min(NAMES, #near) do
+	for index = 1, math.min(if eye then NAMES_RUN else NAMES, #near) do
 		named[near[index].id] = true
 	end
 	for id, view in views do
 		if Field.animals[id] then
-			local shown = view.epic or named[id] == true
+			local shown = named[id] == true
 			view.title.Visible = shown
 			if view.icon then
 				view.icon.Visible = shown

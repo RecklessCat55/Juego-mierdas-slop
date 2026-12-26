@@ -45,6 +45,9 @@ Config.Run = {
 	--- en los primeros lanzamientos el imán es generoso: siempre hay premio
 	rookieRuns = 4,
 	rookieMagnet = 46,
+	--- lanzamientos en los que (además de siempre en la zona 1) la embestida ayuda:
+	--- corrige la mala puntería y vence al primero que toca (`Dash.guidedHit`)
+	guideRuns = 30,
 	--- lanzamientos necesarios para desbloquear el lanzamiento automático (gratis)
 	autoAfter = 12,
 	autoPower = 0.3,
@@ -115,6 +118,9 @@ Config.Dash = {
 	damage = 2,
 	--- la embestida quita al menos esta parte de la vida máxima (ver Run.minHit)
 	minHit = 0.38,
+	--- lo mismo para quien empieza: con el 38 % atravesaba, lo dejaba herido atrás y
+	--- embestir era tirar el lanzamiento
+	guidedHit = 1,
 	shell = 3,
 	wall = 3,
 	--- animales caídos con una sola embestida para que cuente como «strike»
@@ -207,8 +213,8 @@ Config.Rebirth = {
 	cashStep = 0.5,
 	powerStep = 0.3,
 	--- precio de cada renacer, medido con tests/balance conduciendo: el primero a los
-	--- 22-27 min y los siguientes entre 12 y 35. Luego ×costGrowth
-	costs = { 2.2e8, 3.2e9, 4e10, 4.5e11, 1.4e12, 1.5e12, 2.5e12, 3.5e12, 4.5e12, 6.2e12 },
+	--- 22-27 min jugando (en automático, más tarde) y los siguientes entre 12 y 40.
+	costs = { 4e8, 8e9, 4e10, 4.5e11, 1.5e12, 2.4e12, 3.5e12, 4.8e12, 6.2e12, 8e12 },
 	costGrowth = 1.8,
 	--- animales que conservas
 	keep = 3,

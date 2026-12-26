@@ -226,6 +226,12 @@ function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scal
 	return true
 end
 
+--- ¿Se ayuda a quien embiste? En la zona 1 y en las primeras tiradas (`stats.guide`,
+--- que pone el servidor y viaja con la tirada: cliente y servidor calculan lo mismo).
+function RunBlows.guided(state: State): boolean
+	return state.zone == 1 or state.input.stats.guide == true
+end
+
 --- El golpazo de la embestida: no se esquiva y parte caparazones de una vez.
 --- `tackle` = ¡PLACAJE!, la embestida dada justo antes de tocar.
 function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackle: boolean)
@@ -244,7 +250,7 @@ function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackl
 		state.power * times * (1 + (state.mods.dashDamage or 0)) * strength(state) * state.input.rng:range(0.92, 1.08)
 			+ 0.5
 	)
-	amount = atLeast(animal, amount, Config.Dash.minHit)
+	amount = atLeast(animal, amount, if RunBlows.guided(state) then Config.Dash.guidedHit else Config.Dash.minHit)
 	if cracked then
 		state.cracks += 1
 		RunState.emit(state, KIND.Crack, animal.id, 0)

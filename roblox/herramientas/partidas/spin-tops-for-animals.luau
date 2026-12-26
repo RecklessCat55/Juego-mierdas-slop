@@ -10,7 +10,7 @@ return function(t)
 		return c:botones(p:modulo(c, "Shared.Kit.Loc").t(clave))[1]
 	end
 	local function aguja(c)
-		for _, hijo in c.guiJugador.Launch.Meter:GetChildren() do
+		for _, hijo in c.guiJugador.Aim.Meter:GetChildren() do
 			if hijo.Name == "Frame" and hijo.ZIndex == 4 then
 				return hijo.Position.X.Scale
 			end
@@ -175,7 +175,7 @@ return function(t)
 		for _, linea in { "zone 4", "give cow/3/1", "give bear/2/1", "give fox/1/1", "give chick/1/1", "top saw" } do
 			t.orden(p, a, linea)
 		end
-		t.orden(p, a, "cash 230000000")
+		t.orden(p, a, `cash {p:modulo(a, "Shared.Util.Economy").rebirthCost(0)}`)
 		-- se abren varias cosas de golpe y salen de una en una
 		p:corre(12)
 		local gemas = t.datos(p, a).gems
@@ -723,6 +723,143 @@ return function(t)
 		Servicios.ajuste(p.nube, "cash_mult", 2)
 		p:corre(2)
 		t.cerca(t.publico(p, a, "cps"), antes * 2, 0.01, "ingresos con dinero x2")
+	end)
+
+	--- ¿Pinta algo este objeto? (los marcos vacíos que sólo colocan no tapan nada)
+	local function pinta(o)
+		local actual = o
+		while actual and actual.ClassName ~= "ScreenGui" do
+			if actual.ClassName == "CanvasGroup" and actual.GroupTransparency > 0.9 then
+				return false
+			end
+			actual = actual.Parent
+		end
+		if o.BackgroundTransparency < 0.9 or o.ClassName == "ViewportFrame" then
+			return true
+		end
+		if o.ClassName == "TextLabel" or o.ClassName == "TextButton" then
+			return o.Text ~= "" and o.TextTransparency < 0.9
+		end
+		if o.ClassName == "ImageLabel" or o.ClassName == "ImageButton" then
+			return o.Image ~= "" and o.ImageTransparency < 0.9
+		end
+		return false
+	end
+	--- Lo que ocupa el medidor entero (con la aguja en cualquiera de sus extremos).
+	local function cajaMedidor(meter)
+		local k = Interfaz.caja(meter)
+		local x0, y0, x1, y1 = k.x, k.y, k.x + k.w, k.y + k.h
+		local medio = 0
+		for _, o in meter:GetDescendants() do
+			if o:IsA("GuiObject") and o.Visible then
+				local c = Interfaz.caja(o)
+				y0, y1 = math.min(y0, c.y), math.max(y1, c.y + c.h)
+				if o.ZIndex == 4 then
+					medio = c.w / 2
+				end
+			end
+		end
+		return x0 - medio, y0, x1 + medio, y1
+	end
+	--- Todo lo que se ve encima (o debajo) del medidor mientras carga.
+	local function tapa(c, encontrados)
+		local meter = c.guiJugador:FindFirstChild("Meter", true)
+		local x0, y0, x1, y1 = cajaMedidor(meter)
+		local suya = meter:FindFirstAncestorOfClass("ScreenGui")
+		local lienzo = Interfaz.lienzo(suya)
+		if x0 < 0 or y0 < 0 or x1 > lienzo.w or y1 > lienzo.h then
+			encontrados["el medidor se sale de la pantalla"] = true
+		end
+		for _, o in c.guiJugador:GetDescendants() do
+			if o:IsA("GuiObject") and o ~= meter and not o:IsDescendantOf(meter) and Interfaz.seVe(o) and pinta(o) then
+				local k = Interfaz.caja(o)
+				-- los velos de pantalla entera por debajo no tapan
+				local velo = k.w * k.h >= lienzo.w * lienzo.h * 0.9
+					and o:FindFirstAncestorOfClass("ScreenGui").DisplayOrder < suya.DisplayOrder
+				-- el confeti y las monedas que vuelan, si pasan por debajo, no lo tapan
+				local chispa = k.w <= 24
+					and k.h <= 24
+					and o:FindFirstAncestorOfClass("ScreenGui").DisplayOrder < suya.DisplayOrder
+				if not velo and not chispa and k.x < x1 - 1 and k.x + k.w > x0 + 1 and k.y < y1 - 1 and k.y + k.h > y0 + 1 then
+					local texto = if o:IsA("TextLabel") or o:IsA("TextButton") then o.Text else ""
+					encontrados[`{o:GetFullName()} «{texto}»`] = true
+				end
+			end
+		end
+		for _, g in c.guiJugador:GetChildren() do
+			if g:IsA("ScreenGui") and g ~= suya and g.Enabled and g.DisplayOrder >= suya.DisplayOrder then
+				encontrados[`la pantalla {g.Name} va por encima del medidor`] = true
+			end
+		end
+	end
+	--- Carga un tiro, mira dos segundos y lo suelta.
+	local function cargaYMira(p, c, cuando, extra)
+		local Launcher = p:modulo(c, "Controllers.Launcher")
+		local grande = boton(p, c, "launch")
+		if not t.vale(grande and c:pulsa(grande), `{cuando}: no se puede lanzar`) then
+			return
+		end
+		local encontrados = {}
+		for vuelta = 1, 20 do
+			p:corre(0.1)
+			if vuelta == 2 and extra then
+				extra()
+			end
+			if not Launcher.isCharging() then
+				t.vale(false, `{cuando}: la carga se corta sola`)
+				break
+			end
+			tapa(c, encontrados)
+		end
+		local lista = {}
+		for nombre in encontrados do
+			table.insert(lista, nombre)
+		end
+		table.sort(lista)
+		t.vale(#lista == 0, `{cuando}, sobre el medidor: {table.concat(lista, "; ")}`)
+		local para = boton(p, c, "stop")
+		if para then
+			c:pulsa(para)
+		end
+	end
+	for _, dispositivo in { "movil", "movilPequeno", "tableta", "escritorio" } do
+		t.caso(`el medidor del tiro se ve entero y sin nada encima ({dispositivo})`, function()
+			local p = t.nueva({ creador = 1001 })
+			local c = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es", dispositivo = t.DISPOSITIVOS[dispositivo] })
+			p:corre(5)
+			cargaYMira(p, c, "primer lanzamiento")
+			-- más adelante: con menús, muro, mejoras y un aviso en pantalla
+			t.vale(listo(p, c), "la primera tirada no acaba")
+			for _, linea in { "zone 3", "cash 5e6" } do
+				t.orden(p, c, linea)
+			end
+			p:corre(2)
+			p:como(c, p:modulo(c, "Kit.Panels").close)
+			p:corre(0.5)
+			for _ = 1, 2 do
+				lanza(p, c, 0.87)
+				t.vale(listo(p, c), "la tirada no acaba")
+			end
+			cargaYMira(p, c, "más adelante", function()
+				p:como(c, function()
+					p:modulo(c, "Kit.Toast").show("Un aviso cualquiera", "info", "🌧️")
+				end)
+			end)
+		end)
+	end
+
+	t.caso("si caen dos muros de golpe, se sigue jugando en la zona nueva", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		-- como al renacer con mucha fuerza: de la 1 a la 3 sin pasar por lanzar en la 2
+		t.orden(p, a, "zone 2")
+		t.orden(p, a, "zone 3")
+		p:corre(1)
+		t.vale(lanza(p, a, 0.87), "no se puede lanzar")
+		t.vale(listo(p, a), "la tirada no acaba")
+		p:corre(1)
+		t.igual(t.publico(p, a, "start"), t.publico(p, a, "zone"), "se queda lanzando desde atrás")
 	end)
 
 	t.caso("la pantalla no tapa los controles del móvil", function()

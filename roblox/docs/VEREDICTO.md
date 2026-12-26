@@ -70,3 +70,26 @@ Para la ronda 3 (la última):
 2. Carteles a la vez: 15-21 (meta 5).
 3. Quien empieza: 57 % de tiradas con premio, 159 s sin nada nuevo y 405 s sin un momento enorme.
 4. En las cuentas, el automático renace por primera vez casi a la vez que quien juega.
+
+## Peonzas · 26-12-2026 · después de la ronda 3 (la última)
+
+**Cerrado: entretiene de principio a fin y ya no se vuelve un paseo.** Jugadores simulados. Subida como versión 7, privada.
+
+| Medida | Ronda 2 | Ronda 3 |
+|---|---|---|
+| Vencidos por tirada, 15-33 min | 22,4 | 4,4 |
+| Duración de la tirada, 15-33 min | 14,4 s | 7,4 s |
+| Tiradas con algún vencido, por tramo | 89-100 % | 91-100 % |
+| Tiempo en Fiebre | 41 % | 28 % |
+| Primer renacer jugando (partida) | 19:26 | 25:23 |
+| Carteles a la vez, p95 (meta 5) | 15-25 | 6-8 |
+| Quien empieza: tiradas con premio | 62 % | 90 % |
+| Quien empieza: máximo sin nada nuevo | 159 s | 89 s |
+
+Causas: tras renacer caían varios muros de golpe y se seguía lanzando desde la zona 1; nombres, números y avisos salían todos a la vez; y la
+embestida de quien empieza hería y pasaba de largo.
+
+Primer fallo visto por una persona: el globo de ayuda tapaba el medidor del tiro perfecto. Arreglado, con prueba en cuatro pantallas.
+
+Sin resolver, porque pide contenido nuevo y no más ajustes: en el 25-33, 228 s sin nada nuevo y 457 s sin un momento enorme; quien empieza, 403 s sin
+uno enorme; y al principio jugar da 5,6 veces lo del automático (meta 2). Lo cubren el corral, los duelos y las fases de variedad.

@@ -97,6 +97,8 @@ export type RunStats = {
 	splash: number,
 	--- fracción del giro que recupera una vez al caer
 	revive: number,
+	--- la embestida ayuda también fuera de la zona 1 (primeras tiradas)
+	guide: boolean?,
 }
 
 --- Un suceso de la tirada (números en RunSim.KIND). (t, x, z) es SIEMPRE dónde está

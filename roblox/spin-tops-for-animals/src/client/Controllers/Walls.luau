@@ -36,10 +36,15 @@ local shownZone = 1
 local running = false
 local signUntil: { [number]: number } = {}
 
+--- Sólo el muro que toca lleva cartel: los de detrás se amontonaban a lo lejos.
 local function showSigns()
 	local now = os.clock()
+	local nearest = math.huge
+	for zone in walls do
+		nearest = math.min(nearest, zone)
+	end
 	for zone, wall in walls do
-		wall.gui.Enabled = not running or (signUntil[zone] or 0) > now
+		wall.gui.Enabled = (not running and zone == nearest) or (signUntil[zone] or 0) > now
 	end
 end
 
@@ -103,7 +108,7 @@ local function build(zone: number): Wall
 	)
 	local label =
 		Ui.text({ Size = UDim2.fromScale(1, 0.9), Position = UDim2.fromScale(0, 0.05), ZIndex = 3, Parent = bar })
-	gui.Enabled = not running
+	gui.Enabled = false
 	model.Parent = folder
 	return { model = model, bricks = bricks, home = home, fill = fill, label = label, gui = gui }
 end
@@ -216,6 +221,7 @@ local function sync()
 	shownZone = zone
 	shownHp = Store.number("wall")
 	paint(zone, shownHp)
+	showSigns()
 end
 
 function Walls.start()

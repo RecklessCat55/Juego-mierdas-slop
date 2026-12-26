@@ -349,7 +349,7 @@ local function cerrarVentana(P)
 	return false
 end
 local function aguja(c)
-	for _, hijo in c.guiJugador.Launch.Meter:GetChildren() do
+	for _, hijo in c.guiJugador.Aim.Meter:GetChildren() do
 		if hijo.Name == "Frame" and hijo.ZIndex == 4 then
 			return hijo.Position.X.Scale
 		end

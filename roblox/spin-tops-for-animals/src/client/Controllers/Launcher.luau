@@ -18,6 +18,7 @@ local Signal = require(Shared.Kit.Signal)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
+local Guide = require(Kit.Guide)
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
@@ -340,6 +341,8 @@ local function build()
 		}, { Ui.corner(0.5), Ui.stroke(3, Ui.WHITE) })
 	end
 
+	-- el medidor lleva pantalla propia, por encima de todo: nada (ni la guía, ni un
+	-- aviso, ni un cartel) puede tapar dónde está el tiro perfecto
 	meter = Ui.frame({
 		Name = "Meter",
 		Size = UDim2.fromScale(0.34, 0.06),
@@ -347,8 +350,9 @@ local function build()
 		AnchorPoint = Vector2.new(0.5, 1),
 		BackgroundColor3 = Ui.INK,
 		Visible = false,
-		Parent = gui,
+		Parent = Ui.screen("Aim", 90),
 	}, { Ui.corner(0.4), Ui.stroke(3) })
+	Guide.reserve(meter)
 	local colors = Ui.frame({
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Ui.WHITE,
@@ -548,6 +552,8 @@ function Launcher.start()
 			idleFor, beat = 0, 0
 		end
 		if state == "charging" then
+			-- va por encima de todo: con una ventana abierta se aparta ella
+			meter.Visible = not Panels.current()
 			chargeClock += dt
 			power = wave(chargeClock)
 			needle.Position = UDim2.fromScale(power, 0.5)

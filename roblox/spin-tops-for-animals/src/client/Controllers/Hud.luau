@@ -571,17 +571,27 @@ function Hud.start()
 		Sfx.play("upgrade", 1.2, 0.35)
 	end)
 	-- al abrir una zona nueva se juega en ella: menos pasos para quien empieza
+	--- la última zona que se ha pedido sola (su `start` puede no haber llegado aún)
+	local asked = 0
 	RunView.Ended:Connect(function()
 		-- se gasta al usarla: después se puede volver a una zona anterior
 		local follow = Hud.followFrontier
 		Hud.followFrontier = false
 		local zone, start = Store.number("zone"), Store.number("start")
 		if follow and zone > start then
+			asked = zone
 			Net.fire("SetStart", zone)
 		end
 	end)
+	-- quien jugaba en la última zona la sigue aunque en una tirada caigan varios muros
+	-- (tras renacer): si no, se quedaba lanzando desde la primera y todo caía de un golpe
 	Store.on("zone", function(zone: number, old: number?)
-		Hud.followFrontier = old ~= nil and Store.number("start") == old and zone == old + 1
+		if old == nil or zone <= old then
+			Hud.followFrontier, asked = false, 0
+			return
+		end
+		local start = Store.number("start")
+		Hud.followFrontier = Hud.followFrontier or start == old or asked == old
 	end)
 	task.spawn(function()
 		while true do

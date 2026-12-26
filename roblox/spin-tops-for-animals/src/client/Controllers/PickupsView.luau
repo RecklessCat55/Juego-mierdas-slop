@@ -33,9 +33,13 @@ type Item = {
 	--- champiñón: rebote que queda (1 → 0) y sus piezas de sombrero
 	bounce: number,
 	caps: { Cap },
+	--- cartel con su dibujo (sólo las recargas)
+	sign: BillboardGui?,
 }
 
 local PickupsView = {}
+
+local runAt: Vector3? = nil
 
 local R = Contact.PICKUP_RADIUS
 local B = Contact.BUMPER_RADIUS
@@ -246,6 +250,7 @@ local function ramp(): { Make.Piece }
 end
 
 local function build(kind: string): Item
+	local sign: BillboardGui? = nil
 	local bumper = kind == "bumper"
 	local ground = kind == "mud" or kind == "ramp"
 	local shape = if bumper
@@ -297,6 +302,7 @@ local function build(kind: string): Item
 		beam.Parent = model
 		Ui.new("PointLight", { Color = color, Range = 14, Brightness = 2.5, Parent = root })
 		local gui: BillboardGui = Ui.new("BillboardGui", {
+			Enabled = false,
 			Size = UDim2.fromOffset(34, 34),
 			StudsOffsetWorldSpace = Vector3.new(0, 8, 0),
 			AlwaysOnTop = true,
@@ -306,9 +312,11 @@ local function build(kind: string): Item
 			Parent = model,
 		})
 		Ui.text({ Text = ICONS[kind], stroke = false, maxText = 34, Parent = gui })
+		sign = gui
 	end
 	model.Parent = folder
 	return {
+		sign = sign,
 		kind = kind,
 		model = model,
 		root = root,
@@ -394,6 +402,32 @@ local function refresh()
 	end
 end
 
+--- La peonza propia va por aquí (nil = no hay tirada).
+function PickupsView.setRun(position: Vector3?)
+	runAt = position
+end
+
+--- Sólo lleva dibujo encima la recarga más cercana por delante: todas a la vez
+--- tapaban lo que hay debajo. La forma y el color ya las distinguen.
+local function paintSigns()
+	local at = runAt or workspace.CurrentCamera.CFrame.Position + Vector3.new(0, 0, 45)
+	local best: BillboardGui? = nil
+	local near = math.huge
+	for _, item in shown do
+		local sign = item.sign
+		if sign then
+			sign.Enabled = false
+			local distance = (item.at - at).Magnitude
+			if item.at.Z > at.Z - 6 and distance < near then
+				best, near = sign, distance
+			end
+		end
+	end
+	if best then
+		best.Enabled = true
+	end
+end
+
 --- La carta Dorada añade una recarga de monedas por zona.
 function PickupsView.setExtra(on: boolean)
 	extra = on
@@ -446,6 +480,7 @@ local function step(dt: number)
 		end
 	end
 	Make.move(roots, frames)
+	paintSigns()
 end
 
 function PickupsView.start()

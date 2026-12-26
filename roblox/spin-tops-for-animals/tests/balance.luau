@@ -209,9 +209,11 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			autoBuy()
 			return
 		end
+		-- compra todo lo que alcanza, pero con renacer a mano ahorra como cualquiera
+		-- (la misma regla que el automático: Economy.autoBuy)
 		for _ = 1, 60 do
-			local kind, id, cost = Economy.bestBuy(p)
-			if not kind or cost > p.cash then
+			local kind, id, cost = Economy.autoBuy(p, p.cash)
+			if not kind then
 				return
 			end
 			pay(kind, id, cost)

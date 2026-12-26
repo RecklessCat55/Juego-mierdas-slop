@@ -20,6 +20,8 @@ local hand: TextLabel
 local bubble: Frame
 local bubbleText: TextLabel
 local target: GuiObject? = nil
+--- lo que el globo no puede tapar mientras se ve (el medidor del tiro, por ejemplo)
+local reserved: GuiObject? = nil
 local connection: RBXScriptConnection? = nil
 local gui: ScreenGui
 --- hay un consejo en marcha (aunque ahora se esconda porque pasa un protagonista)
@@ -28,6 +30,27 @@ local busy = false
 local talking = false
 local token = 0
 
+--- Frase sin flecha: encima del botón de acción.
+local function rest()
+	bubble.Size = WIDE
+	bubble.AnchorPoint = Vector2.new(0.5, 1)
+	bubble.Position = UDim2.fromScale(0.5, 0.83)
+end
+
+--- Con lo reservado a la vista, el globo se pone a su izquierda, a la misma altura.
+local function aside(): boolean
+	local keep = reserved
+	if not keep or not keep.Visible then
+		return false
+	end
+	local at = keep.AbsolutePosition - gui.AbsolutePosition
+	local size = keep.AbsoluteSize
+	bubble.Size = SIDE
+	bubble.AnchorPoint = Vector2.new(1, 0.5)
+	bubble.Position = UDim2.fromOffset(at.X - size.X * 0.04 - 6, at.Y + size.Y / 2)
+	return true
+end
+
 local function follow()
 	-- nunca a la vez que un cartel protagonista
 	local quiet = not Pop.busy()
@@ -35,6 +58,9 @@ local function follow()
 	hand.Visible = quiet and target ~= nil
 	local object = target
 	if not object or not object.Parent then
+		if not aside() and not object then
+			rest()
+		end
 		return
 	end
 	local at = object.AbsolutePosition - gui.AbsolutePosition
@@ -61,6 +87,12 @@ local function follow()
 		local over = math.min(at.Y - 8, screen.Y * 0.83)
 		bubble.Position = UDim2.fromOffset(center.X, if above then over else at.Y + size.Y + 8)
 	end
+	aside()
+end
+
+--- Reserva un sitio: mientras ese objeto se vea, el globo no lo pisa.
+function Guide.reserve(object: GuiObject?)
+	reserved = object
 end
 
 --- ¿Hay algo señalado ahora mismo?
@@ -99,9 +131,7 @@ end
 function Guide.say(text: string)
 	target = nil
 	bubbleText.Text = text
-	bubble.Size = WIDE
-	bubble.AnchorPoint = Vector2.new(0.5, 1)
-	bubble.Position = UDim2.fromScale(0.5, 0.83)
+	rest()
 	begin()
 end
 

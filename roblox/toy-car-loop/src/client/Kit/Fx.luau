@@ -6,8 +6,10 @@
 ]]
 
 local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Fmt = require(ReplicatedStorage.Shared.Kit.Fmt)
 local Ui = require(script.Parent.Ui)
 
 local Fx = {}
@@ -19,6 +21,8 @@ local BURSTS = 14
 local NEAR, HIDE = 26, 8
 --- a partir de este tamaño es un golpe crítico: más grande, torcido y con estallido
 local CRIT = 1.45
+--- un daño que llega antes de estos segundos se suma al número que aún se ve
+local MERGE = 0.45
 --- huecos (en studs de cámara) para que varios números juntos se abran en abanico
 local CELLS = {
 	Vector2.new(0, 0),
@@ -46,6 +50,8 @@ type NumberSlot = {
 	crit: boolean,
 	tilt: number,
 	cell: number,
+	--- daño acumulado (nil = no es un número de daño)
+	amount: number?,
 	--- cuánto se abre el abanico: más si hay un crítico (grande) en medio
 	spread: number,
 	live: boolean,
@@ -129,6 +135,7 @@ local function newNumber(): NumberSlot
 		crit = false,
 		tilt = 0,
 		cell = 1,
+		amount = nil,
 		spread = 1,
 		live = false,
 	}
@@ -187,8 +194,30 @@ local function pose(slot: NumberSlot): boolean
 end
 
 --- Número flotante en el mundo. `size` 1 = normal; de 1.45 en adelante es un crítico
---- (mucho más grande, torcido y con estallido detrás).
-function Fx.number(position: Vector3, text: string, color: Color3, size: number?)
+--- (mucho más grande, torcido y con estallido detrás). Con `amount` es daño: los golpes
+--- seguidos se funden en un solo total que crece (como mucho uno normal y uno crítico),
+--- en vez de llenar la pantalla de cifras.
+function Fx.number(position: Vector3, text: string, color: Color3, size: number?, amount: number?)
+	if amount then
+		local big = (size or 1) >= CRIT
+		for _, other in numbers do
+			local sum = other.amount
+			if sum and other.live and other.crit == big and other.age < MERGE then
+				local total = sum + amount
+				local shown = Fmt.short(total) .. (if big then "!" else "")
+				other.amount = total
+				other.label.Text = shown
+				other.back.Text = shown
+				other.shade.Color = ColorSequence.new(Ui.lighter(color, 0.6), color)
+				other.anchor.WorldPosition = position + Vector3.new(0, 1, 0)
+				-- otro golpe de entrada, sin volver a nacer pequeño
+				other.age = 0.09
+				other.live = pose(other)
+				other.gui.Enabled = other.live
+				return
+			end
+		end
+	end
 	numberAt = numberAt % NUMBERS + 1
 	local slot = numbers[numberAt]
 	if not slot then
@@ -213,6 +242,7 @@ function Fx.number(position: Vector3, text: string, color: Color3, size: number?
 		cell += 1
 	end
 	slot.cell = cell
+	slot.amount = amount
 	slot.age = 0
 	slot.live = true
 	slot.crit = crit

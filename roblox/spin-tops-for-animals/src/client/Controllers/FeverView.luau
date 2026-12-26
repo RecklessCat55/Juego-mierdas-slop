@@ -48,7 +48,7 @@ for index = 0, 11 do
 	RAINBOW[index + 1] =
 		ColorSequence.new(Color3.fromHSV(index / 12, 0.85, 1), Color3.fromHSV((index / 12 + 0.3) % 1, 0.85, 1))
 end
-local DOTS, STRIPES, GLOWS, SCARED, LINES = 12, 12, 12, 4, 10
+local DOTS, STRIPES, GLOWS, SCARED, LINES = 12, 12, 12, 1, 10
 local DRIVE_EVERY = 300
 
 local state = Hype.new()

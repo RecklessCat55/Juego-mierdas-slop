@@ -37,7 +37,8 @@ type Catch = {
 
 local Feed = {}
 
-local LINES = 4
+-- un aviso a la vez: el mismo bicho suma en su línea y otro la sustituye
+local LINES = 1
 --- segundos que se queda una línea desde la última captura que suma
 local KEEP = 3.5
 type Line = { label: TextLabel, key: string, count: number, cash: number, dies: number }
@@ -99,6 +100,8 @@ local counting = false
 --- Tarjeta 3D: entra botando, brilla y se va sola.
 local function reveal(catch: Catch)
 	showing = true
+	-- un aviso a la vez: con la ficha en pantalla, la línea espera
+	holder.Visible = false
 	local color = colorOf(catch.species, catch.mutation)
 	-- con la peonza en marcha, la tarjeta se aparta: que no tape la jugada
 	local aside = RunView.isPlaying()
@@ -108,7 +111,7 @@ local function reveal(catch: Catch)
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
 		Size = if aside then UDim2.fromScale(0.17, 0.34) else UDim2.fromScale(0.24, 0.5),
 		-- durante la tirada, pequeña abajo a la izquierda
-		Position = if aside then UDim2.fromScale(0.012, 0.985) else UDim2.fromScale(0.5, 0.45),
+		Position = if aside then UDim2.fromScale(0.012, 0.985) else UDim2.fromScale(0.5, 0.42),
 		AnchorPoint = if aside then Vector2.new(0, 1) else Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.lighter(color, 0.35),
 		GroupTransparency = 1,
@@ -168,6 +171,7 @@ local function reveal(catch: Catch)
 	Ui.tween(card, Ui.SMOOTH, { GroupTransparency = 1, Position = card.Position - UDim2.fromScale(0, 0.15) })
 	task.wait(0.25)
 	card:Destroy()
+	holder.Visible = true
 	showing = false
 end
 
