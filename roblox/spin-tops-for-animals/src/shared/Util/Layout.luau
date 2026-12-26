@@ -56,6 +56,27 @@ function Layout.board(which: number): CFrame
 	return CFrame.lookAt(Vector3.new(x, 11, -14), Vector3.new(x, 11, 40))
 end
 
+--- El cuenco de los duelos (docs/DUELOS.md), su campana y el tablero de copas: en la
+--- plaza, entre los tableros y el estadio.
+Layout.DUEL_RADIUS = 13
+
+function Layout.duel(): Vector3
+	return Vector3.new(0, 0, -60)
+end
+
+--- Altura del suelo del cuenco de duelos a una distancia de su centro.
+function Layout.duelHeight(radius: number): number
+	return 0.6 + 1.8 * (radius / Layout.DUEL_RADIUS) ^ 2
+end
+
+function Layout.bell(): Vector3
+	return Vector3.new(-20, 0, -48)
+end
+
+function Layout.cupBoard(): CFrame
+	return CFrame.lookAt(Vector3.new(30, 11, -52), Vector3.new(16, 11, 20))
+end
+
 --- Altura del cuenco del estadio a una distancia del centro.
 function Layout.bowlHeight(radius: number): number
 	return 1.2 + 8 * (radius / W.bowlRadius) ^ 2

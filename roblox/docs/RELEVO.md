@@ -26,14 +26,15 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 
 **Animales especiales únicos: hechos y subidos** (versión 9).
 
-**Lo siguiente:** los duelos de animales (paso 0 de la lista de abajo).
+**Duelos de animales entre jugadores: hechos y subidos** (versión 10).
+
+**Lo siguiente:** auras, anillos y alas, sin texturas (paso 0 de la lista de abajo).
 
 ## Qué viene después
 
 Un paso cada vez, por este orden:
 
-0. Pedidos directos de quien encarga el juego, antes que lo demás: duelos
-   de animales entre jugadores (`spin-tops-for-animals/docs/DUELOS.md`) y, después, auras,
+0. Pedidos directos de quien encarga el juego, antes que lo demás: auras,
    anillos y alas (segunda parte de `spin-tops-for-animals/docs/ESPECIALES.md`) y animales voladores
    que se cazan saltando por la rampa (`spin-tops-for-animals/docs/VOLADORES.md`) y las texturas propias
    (tercera parte de ESPECIALES.md; no se suben a la cuenta sin enseñarlas y preguntar).
@@ -53,7 +54,7 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 9 (con las tres rondas, el corral nuevo y los especiales):
+Peonzas, **privada**, versión 10 (con las tres rondas, el corral nuevo, los especiales y los duelos):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
 Toy Car Loop no tiene experiencia todavía. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las
 últimas versiones; las pruebas son con jugadores simulados. Detalles en [PUBLICAR.md](PUBLICAR.md).

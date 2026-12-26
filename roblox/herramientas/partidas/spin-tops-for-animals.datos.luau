@@ -11,6 +11,7 @@ return {
 		"rebirth",
 		"perks",
 		"daily",
+		"duel",
 		"settings",
 		"zones",
 		"offline",

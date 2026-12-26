@@ -75,8 +75,9 @@ export type Animal = {
 }
 
 --- Un animal ya mareado, en el corral o en la casita. `id` lo pone siempre el servidor
---- (único en su perfil); `fav` es el corazón: sólo lo llevan los del corral.
-export type Pet = { s: string, z: number, m: number, id: number?, fav: boolean? }
+--- (único en su perfil); `fav` es el corazón: sólo lo llevan los del corral. `wins` son
+--- sus duelos ganados con premio (sólo si tiene alguno).
+export type Pet = { s: string, z: number, m: number, id: number?, fav: boolean?, wins: number? }
 
 --- Lo que define una tirada: sale de mejoras, peonza, renaceres y potenciadores.
 export type RunStats = {

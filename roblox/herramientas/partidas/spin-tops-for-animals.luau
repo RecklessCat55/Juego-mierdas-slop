@@ -3,6 +3,7 @@
 local Interfaz = require("../mundo/interfaz")
 local Reloj = require("../mundo/reloj")
 local Servicios = require("../mundo/servicios")
+local CFrame = require("@lune/roblox").CFrame
 
 return function(t)
 	--- Texto del botón grande según el idioma de cada cual.
@@ -1975,5 +1976,721 @@ return function(t)
 				t.vale(lejos.Magnitude < 0.5, `el aro de {modelo.Name} no le sigue`)
 			end
 		end
+	end)
+
+	-- ────────────────────── duelos de animales (docs/DUELOS.md) ──────────────────────
+	local tipos = require("../mundo/instancia").roblox
+	local CFrame, Vector3 = tipos.CFrame, tipos.Vector3
+
+	--- Animales para cualquiera (las órdenes de prueba sólo las acepta del creador).
+	local function dar(p, c, ...)
+		local Rewards = p:modulo(c.servidor, "Kit.Rewards")
+		for _, animal in { ... } do
+			p:como(c.servidor, function()
+				Rewards.grant(c.jugadorServidor, { kind = "pet", id = animal }, "GM")
+			end)
+		end
+		p:corre(0.5)
+	end
+	local function sid(c)
+		return c.jugadorServidor.UserId
+	end
+	--- Tres personas... o las que hagan falta, cada una con sus animales.
+	local function duelistas(p, animales, extra)
+		local a = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es" })
+		local b = p:entra({ nombre = "Leo", id = 1002, dispositivo = t.DISPOSITIVOS.movil })
+		p:corre(4)
+		for _, c in { a, b } do
+			if animales then
+				dar(p, c, table.unpack(animales))
+			end
+		end
+		return a, b
+	end
+	--- Apunta lo que le llega del duelo a un cliente.
+	local function escucha(p, c)
+		local llegados = {}
+		local Net = p:modulo(c, "Shared.Kit.Net")
+		p:como(c, function()
+			Net.on("Duel", function(que, info)
+				table.insert(llegados, { que = que, info = info, t = p:ahora() })
+			end)
+		end)
+		return llegados
+	end
+	local function ultimo(llegados, que)
+		for i = #llegados, 1, -1 do
+			if llegados[i].que == que then
+				return llegados[i].info, i
+			end
+		end
+		return nil
+	end
+	local function espera(p, llegados, que, limite, desde)
+		return p:hasta(limite or 30, function()
+			for i = (desde or 0) + 1, #llegados do
+				if llegados[i].que == que then
+					return true
+				end
+			end
+			return false
+		end)
+	end
+	--- Reta y acepta por los remotos, y deja a los dos peleando.
+	local function empareja(p, a, b, oa, ob)
+		pide(p, a, "DuelAsk", "player", sid(b))
+		t.vale(espera(p, ob, "invite", 5), "no le llega el reto")
+		pide(p, b, "DuelAnswer", true)
+		t.vale(espera(p, oa, "team", 5) and espera(p, ob, "team", 5), "no se abre la elección de equipo")
+	end
+	local function alEquipo(p, a, b, oa, ob)
+		for c, oido in { [a] = oa, [b] = ob } do
+			local info = ultimo(oido, "team")
+			pide(p, c, "DuelTeam", table.unpack(info.ids))
+			p:corre(0.3)
+		end
+		t.vale(espera(p, oa, "start", 20), "no empieza la pelea")
+	end
+	--- Juega hasta el final. `ja` y `jb` dan la jugada de cada choque (nil = no elige).
+	local function pelea(p, a, b, oa, ob, ja, jb)
+		local antes = #oa
+		local vistas = 0
+		while true do
+			if not espera(p, oa, "round", 8, antes) then
+				break
+			end
+			local info, i = ultimo(oa, "round")
+			antes = i
+			vistas += 1
+			p:corre(0.2)
+			local x, y = ja and ja(vistas), jb and jb(vistas)
+			if x then
+				pide(p, a, "DuelMove", info.n, x)
+			end
+			if y then
+				pide(p, b, "DuelMove", info.n, y)
+			end
+			if vistas > 60 then
+				break
+			end
+		end
+		t.vale(espera(p, oa, "end", 8), "el duelo no acaba")
+		return ultimo(oa, "end"), ultimo(ob, "end"), vistas
+	end
+	local function siempre(n)
+		return function()
+			return n
+		end
+	end
+	local function numeros(datos)
+		local lista = {}
+		for _, l in { datos.pets, datos.lodge } do
+			for _, animal in l do
+				table.insert(lista, `{animal.id}:{animal.s}`)
+			end
+		end
+		table.sort(lista)
+		return table.concat(lista, " ")
+	end
+	local TRES = { "cow/2/1", "fox/1/1", "chick/1/1" }
+
+	t.caso("duelo: dos personas lo juegan entero tocando los botones", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es" })
+		local b = p:entra({ nombre = "Leo", id = 1002, dispositivo = t.DISPOSITIVOS.movilPequeno })
+		p:corre(4)
+		local Hud = p:modulo(a, "Controllers.Hud")
+		t.vale(not Hud.menuButton("duel").Visible, "el botón de duelo sale sin animales")
+		dar(p, a, "cow/2/1", "fox/1/1")
+		p:corre(2)
+		t.vale(not Hud.menuButton("duel").Visible, "el botón de duelo sale con dos animales")
+		dar(p, a, "chick/1/1")
+		dar(p, b, table.unpack(TRES))
+		p:corre(5)
+		t.vale(Hud.menuButton("duel").Visible, "con tres animales no sale el botón de duelo")
+		local da, db = t.datos(p, a), t.datos(p, b)
+		local tiene, tenia = numeros(da), numeros(db)
+		local oa, ob = escucha(p, a), escucha(p, b)
+		p:como(a, p:modulo(a, "Kit.Panels").close)
+		t.vale(a:pulsa(Hud.menuButton("duel")), "no se puede abrir la ventana de duelos")
+		p:corre(0.8)
+		local retar = llamado(a, "Ask1002")
+		t.vale(retar ~= nil and a:pulsa(retar), "no se puede retar a Leo desde la ventana")
+		t.vale(espera(p, ob, "invite", 5), "a Leo no le llega el reto")
+		p:corre(0.5)
+		local si = llamado(b, "DuelYes")
+		t.vale(si ~= nil and b:pulsa(si), "Leo no puede aceptar")
+		t.vale(espera(p, oa, "team", 5), "no se elige equipo")
+		p:corre(1)
+		t.igual(t.publico(p, a, "dueling"), true, "Ana no consta en duelo")
+		-- Ana cambia el orden tocando; Leo deja el que sale puesto
+		local cartas = {}
+		for _, animal in da.pets do
+			cartas[animal.s] = llamado(a, "Pick" .. animal.id)
+			t.vale(cartas[animal.s] ~= nil, "falta la carta de " .. animal.s)
+		end
+		a:pulsa(cartas.cow)
+		a:pulsa(cartas.cow)
+		p:corre(0.3)
+		local listoA, listoB = llamado(a, "DuelReady"), llamado(b, "DuelReady")
+		t.vale(listoA ~= nil and a:pulsa(listoA), "Ana no puede darle a luchar")
+		p:corre(0.3)
+		t.vale(listoB ~= nil and b:pulsa(listoB), "Leo no puede darle a luchar")
+		t.vale(espera(p, oa, "start", 5), "no empieza la pelea")
+		t.igual(da.duels.team[3], (busca(da, "cow")).id, "no respeta el orden elegido")
+		p:corre(0.5)
+		t.igual(a.camara.CameraType.Name, "Scriptable", "la cámara no va al cuenco")
+		t.igual(a.guiJugador.Hud.Enabled, false, "siguen los botones del juego encima")
+		-- el duelo se ve en la plaza para quien mire
+		local cuenco = p.servidores[1].servicios.Workspace.Map.Duel
+		t.vale(cuenco:GetAttribute("Show") ~= "", "el cuenco de la plaza está vacío")
+
+		local jugadas = { 2, 1, 3, 2, 2, 1, 3, 1 }
+		local vistas, secretos = 0, 0
+		local desde = 0
+		while espera(p, oa, "round", 8, desde) and vistas < 60 do
+			local info
+			info, desde = ultimo(oa, "round")
+			vistas += 1
+			p:corre(0.3)
+			local antes = #ob
+			local enCuenco = cuenco:GetAttribute("Show")
+			local mia = jugadas[vistas % #jugadas + 1]
+			if vistas % 2 == 0 then
+				a:tecla(({ "One", "Two", "Three" })[mia])
+			else
+				local boton_ = llamado(a, "Move" .. mia)
+				t.vale(boton_ ~= nil and a:pulsa(boton_), "Ana no puede pulsar su jugada")
+			end
+			p:corre(0.6)
+			-- antes de que elija Leo sólo le puede llegar «ha elegido», sin cuál
+			for i = antes + 1, #ob do
+				t.igual(ob[i].que, "picked", "llega algo más que «ha elegido»")
+				t.vale(ob[i].info == nil, "«ha elegido» lleva datos")
+				secretos += 1
+			end
+			t.igual(cuenco:GetAttribute("Show"), enCuenco, "el cuenco cambia antes de que elijan los dos")
+			local suya = (vistas * 2) % 3 + 1
+			local de = llamado(b, "Move" .. suya)
+			t.vale(de ~= nil and b:pulsa(de), "Leo no puede pulsar su jugada")
+			p:corre(0.3)
+			local choque = ultimo(oa, "clash")
+			t.vale(choque and choque.n == info.n and choque.mine == mia and choque.theirs == suya, "el choque no es el elegido")
+		end
+		t.vale(vistas >= 5, `sólo {vistas} choques`)
+		t.vale(secretos >= 5, "nunca avisa de que el otro ha elegido")
+		t.vale(espera(p, oa, "end", 8), "el duelo no acaba")
+		local fa, fb = ultimo(oa, "end"), ultimo(ob, "end")
+		t.vale(fa and fb and (fa.result == "draw" or fa.result ~= fb.result), "los dos resultados no casan")
+		p:corre(2)
+		for c, fin in { [a] = fa, [b] = fb } do
+			local datos = t.datos(p, c)
+			t.vale(fin.paid, "el primer duelo del día no tiene premio")
+			local minutos = if fin.result == "win" then 3 else 1
+			local Rewards = p:modulo(c.servidor, "Kit.Rewards")
+			t.cerca(fin.cash, Rewards.cashFor(c.jugadorServidor, minutos), 2, "premio en monedas")
+			t.igual(datos.duels.paid, 1, "premios apuntados")
+			t.igual(datos.duels.cups, if fin.result == "win" then 1 else 0, "copas")
+			local resultado = llamado(c, "DuelOk")
+			t.vale(resultado ~= nil, `{c.nombre} no ve el resultado`)
+		end
+		local ganador = if fa.result == "win" then da else db
+		local victorias = 0
+		for _, lista in { ganador.pets, ganador.lodge } do
+			for _, animal in lista do
+				victorias += animal.wins or 0
+			end
+		end
+		if fa.result ~= "draw" then
+			t.vale(victorias >= 1, "nadie se apunta la victoria")
+		end
+		t.igual(numeros(da), tiene, "Ana pierde o cambia animales")
+		t.igual(numeros(db), tenia, "Leo pierde o cambia animales")
+		for _, c in { a, b } do
+			local ok = llamado(c, "DuelOk")
+			t.vale(ok ~= nil and c:pulsa(ok), `{c.nombre} no puede cerrar el resultado`)
+		end
+		p:corre(0.5)
+		for _, c in { a, b } do
+			t.igual(c.camara.CameraType.Name, "Custom", "la cámara no vuelve")
+			t.igual(c.guiJugador.Hud.Enabled, true, "los botones no vuelven")
+			t.igual(c.guiJugador.Launch.Enabled, true, "el botón de lanzar no vuelve")
+			t.igual(t.publico(p, c, "dueling"), false, "sigue en duelo")
+			t.vale(listo(p, c, 8), `{c.nombre} no puede lanzar después`)
+			t.vale(lanza(p, c, 0.8), `{c.nombre} no lanza después`)
+		end
+	end)
+
+	t.caso("duelo: sin nadie, a los 15 s el rival de la casa, que se anuncia y no mira", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es" })
+		p:corre(4)
+		dar(p, a, table.unpack(TRES))
+		local oa = escucha(p, a)
+		pide(p, a, "DuelAsk", "any")
+		p:corre(14)
+		t.vale(ultimo(oa, "team") == nil, "la casa llega antes de tiempo")
+		t.vale(espera(p, oa, "team", 3), "no aparece el rival de la casa")
+		local info = ultimo(oa, "team")
+		t.igual(info.house, true, "no se dice que es la casa")
+		local Loc = p:modulo(a, "Shared.Kit.Loc")
+		local visto = false
+		for _, d in a.guiJugador.Duel:GetDescendants() do
+			if d:IsA("TextLabel") and d.Text == Loc.t("duel_house_note") then
+				visto = true
+			end
+		end
+		t.vale(visto, "en la pantalla no pone que es el juego")
+		-- sin tocar nada: sale el equipo puesto
+		t.vale(espera(p, oa, "start", 18), "no empieza si no se toca nada")
+		-- la casa decide al abrir el choque: mismo azar, misma jugada, elija yo lo que elija
+		local Duels = p.servidores[1]
+		local suyas, mias = {}, 0
+		local desde = 0
+		while espera(p, oa, "round", 8, desde) and mias < 60 do
+			local r
+			r, desde = ultimo(oa, "round")
+			mias += 1
+			p:corre(0.3)
+			pide(p, a, "DuelMove", r.n, 1)
+			p:corre(0.3)
+			local choque = ultimo(oa, "clash")
+			table.insert(suyas, choque.theirs)
+		end
+		local distintas = {}
+		for _, m in suyas do
+			distintas[m] = true
+		end
+		t.vale(distintas[1] and distintas[2] and distintas[3], "la casa no varía su jugada contra quien repite")
+		t.vale(espera(p, oa, "end", 8), "no acaba contra la casa")
+		local fin = ultimo(oa, "end")
+		local datos = t.datos(p, a)
+		t.igual(fin.house, true, "el final no dice que era la casa")
+		t.igual(fin.cup, false, "copa contra la casa")
+		t.igual(datos.duels.cups, 0, "copas contra la casa")
+		local Rewards = p:modulo(a.servidor, "Kit.Rewards")
+		t.cerca(fin.cash, Rewards.cashFor(a.jugadorServidor, if fin.result == "win" then 1 else 1 / 3), 2, "un tercio del premio")
+		t.vale(next(datos.duels.vs) == nil, "la casa cuenta como persona")
+		t.vale(Duels ~= nil, "")
+	end)
+
+	t.caso("duelo: sin elegir juega al azar, y a los 2 minutos se acaba", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local oa, ob = escucha(p, a), escucha(p, b)
+		empareja(p, a, b, oa, ob)
+		alEquipo(p, a, b, oa, ob)
+		local inicio = p:ahora()
+		-- a quien está en un duelo no se le puede retar
+		local c = p:entra({ nombre = "Bia", id = 1003 })
+		p:corre(4)
+		dar(p, c, table.unpack(TRES))
+		local antes = #oa
+		pide(p, c, "DuelAsk", "player", sid(a))
+		p:corre(1)
+		t.igual(a.jugadorServidor:GetAttribute("Duel"), "busy", "no consta ocupado")
+		for i = antes + 1, #oa do
+			t.vale(oa[i].que ~= "invite", "se puede retar a quien está en un duelo")
+		end
+		pide(p, c, "DuelAsk", "cancel")
+		t.vale(espera(p, oa, "end", 140), "nunca acaba si nadie elige")
+		t.vale(p:ahora() - inicio <= 130, `dura {p:ahora() - inicio} s`)
+		local choque = ultimo(oa, "clash")
+		t.igual(choque.auto, true, "no dice que ha sido al azar")
+	end)
+
+	t.caso("duelo: irse a mitad da la victoria al otro, una sola vez", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local oa, ob = escucha(p, a), escucha(p, b)
+		empareja(p, a, b, oa, ob)
+		alEquipo(p, a, b, oa, ob)
+		t.vale(espera(p, oa, "round", 8), "sin choques")
+		local datos = t.datos(p, a)
+		local animales = numeros(datos)
+		p:sale(b)
+		p:corre(3)
+		local fin = ultimo(oa, "end")
+		t.vale(fin ~= nil and fin.result == "win" and fin.left == true, "no gana quien se queda")
+		t.igual(datos.duels.paid, 1, "premios cobrados")
+		t.igual(datos.duels.cups, 1, "copas")
+		p:corre(30)
+		local finales = 0
+		for _, m in oa do
+			finales += if m.que == "end" then 1 else 0
+		end
+		t.igual(finales, 1, "finales repetidos")
+		t.igual(datos.duels.paid, 1, "premio duplicado")
+		t.igual(numeros(datos), animales, "cambian los animales")
+		t.igual(t.publico(p, a, "dueling"), false, "sigue en duelo")
+		p:como(a, function()
+			p:modulo(a, "Controllers.DuelView").leave()
+		end)
+		t.igual(a.camara.CameraType.Name, "Custom", "la cámara no vuelve")
+		t.vale(listo(p, a, 8), "no puede lanzar después")
+	end)
+
+	t.caso("duelo: irse antes de empezar lo deshace sin premio; rendirse no cobra", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local oa, ob = escucha(p, a), escucha(p, b)
+		empareja(p, a, b, oa, ob)
+		p:sale(b)
+		p:corre(2)
+		t.vale(select(2, ultimo(oa, "cancel")) ~= nil, "no se deshace")
+		t.igual(t.datos(p, a).duels.paid, 0, "premio sin pelear")
+		t.igual(t.publico(p, a, "dueling"), false, "sigue en duelo")
+		t.igual(a.guiJugador.Hud.Enabled, true, "los botones no vuelven")
+		local c = p:entra({ nombre = "Bia", id = 1003 })
+		p:corre(4)
+		dar(p, c, table.unpack(TRES))
+		local oc = escucha(p, c)
+		empareja(p, a, c, oa, oc)
+		alEquipo(p, a, c, oa, oc)
+		p:corre(1)
+		pide(p, c, "DuelAsk", "quit")
+		p:corre(3)
+		local fin, finC = ultimo(oa, "end"), ultimo(oc, "end")
+		t.vale(fin and fin.result == "win" and finC and finC.result == "lose", "rendirse no da la victoria al otro")
+		t.igual(t.datos(p, c).duels.paid, 0, "quien se rinde cobra")
+		t.igual(finC.cash, 0, "quien se rinde cobra monedas")
+		t.igual(t.datos(p, a).duels.paid, 1, "quien se queda no cobra")
+	end)
+
+	t.caso("duelo: si el servidor se cierra a mitad, no hay premio ni se pierde nada", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local oa, ob = escucha(p, a), escucha(p, b)
+		empareja(p, a, b, oa, ob)
+		alEquipo(p, a, b, oa, ob)
+		p:corre(3)
+		local antes = numeros(t.datos(p, a))
+		p:cierra(p.servidores[1], true)
+		p:abre()
+		local otra = p:entra({ nombre = "Ana", id = 1001 })
+		local otro = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(8)
+		for _, c in { otra, otro } do
+			t.igual(t.datos(p, c).duels.paid, 0, "premio por un cierre")
+			t.igual(t.datos(p, c).duels.cups, 0, "copa por un cierre")
+			t.igual(t.publico(p, c, "dueling"), false, "entra en duelo")
+		end
+		t.igual(numeros(t.datos(p, otra)), antes, "se pierde algo al cerrar")
+	end)
+
+	t.caso("duelo: límites diarios guardados y 3 premios contra la misma persona", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, { "cow/2/1" })
+		local oa, ob = escucha(p, a), escucha(p, b)
+		local Config = p:modulo(a, "Shared.Config")
+		for vez = 1, Config.Duel.perRival + 1 do
+			local desde = #oa
+			empareja(p, a, b, oa, ob)
+			alEquipo(p, a, b, oa, ob)
+			local fin = pelea(p, a, b, oa, ob, siempre(1), siempre(3))
+			t.vale(#oa > desde and fin ~= nil, "no hay final")
+			t.igual(fin.result, "win", "embestir contra apuntar no gana")
+			t.igual(fin.paid, vez <= Config.Duel.perRival, `premio en el duelo {vez}`)
+			p:corre(Config.Duel.again)
+			table.clear(oa)
+			table.clear(ob)
+		end
+		local datos = t.datos(p, a)
+		t.igual(datos.duels.paid, Config.Duel.perRival, "premios apuntados")
+		t.igual(datos.duels.cups, Config.Duel.perRival, "copas")
+		t.igual((datos.pets[1].wins), Config.Duel.perRival, "victorias del animal")
+		-- guardado: al volver sigue igual; y con 10 cobrados ya no paga ni la casa
+		datos.duels.paid = Config.Duel.daily
+		p:sale(a)
+		p:corre(3)
+		a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(5)
+		t.igual(t.datos(p, a).duels.paid, Config.Duel.daily, "el límite no se guarda")
+		t.igual(t.datos(p, a).pets[1].wins, Config.Duel.perRival, "las victorias no se guardan")
+		oa = escucha(p, a)
+		pide(p, a, "DuelAsk", "any")
+		p:corre(0.5)
+		pide(p, b, "DuelAnswer", false)
+		t.vale(espera(p, oa, "team", 18), "sin rival")
+		t.vale(espera(p, oa, "end", 180), "no acaba")
+		local fin = ultimo(oa, "end")
+		t.igual(fin.paid, false, "paga pasado el límite")
+		t.igual(fin.cash, 0, "monedas pasado el límite")
+	end)
+
+	t.caso("duelo: órdenes falsas no valen y vender o renacer a mitad no rompe nada", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, { "cow/2/1", "fox/1/1", "chick/1/1", "piggy/1/1" })
+		local oa, ob = escucha(p, a), escucha(p, b)
+		local da, db = t.datos(p, a), t.datos(p, b)
+		empareja(p, a, b, oa, ob)
+		local ids = ultimo(oa, "team").ids
+		local ajeno = db.pets[1].id + 1000
+		pide(p, a, "DuelTeam", ajeno, ids[2], ids[3])
+		pide(p, a, "DuelTeam", ids[1], ids[1], ids[2])
+		pide(p, a, "DuelTeam", ids[1])
+		p:corre(3)
+		t.vale(select(2, ultimo(ob, "ready")) == nil, "vale un equipo con números falsos")
+		pide(p, a, "DuelTeam", ids[3], ids[2], ids[1])
+		p:corre(0.5)
+		t.vale(select(2, ultimo(ob, "ready")) ~= nil, "no vale un equipo bueno")
+		pide(p, b, "DuelTeam", table.unpack(ultimo(ob, "team").ids))
+		t.vale(espera(p, oa, "start", 5), "no empieza")
+		t.igual(da.duels.team[1], ids[3], "no respeta el orden pedido")
+		t.vale(espera(p, oa, "round", 8), "sin choques")
+		local n = ultimo(oa, "round").n
+		pide(p, a, "DuelMove", n + 1, 1)
+		pide(p, a, "DuelMove", n, 4)
+		pide(p, a, "DuelMove", n, 1.5)
+		p:corre(0.5)
+		t.vale(select(2, ultimo(ob, "picked")) == nil, "vale una jugada falsa")
+		-- la primera jugada es la que vale
+		pide(p, a, "DuelMove", n, 2)
+		pide(p, a, "DuelMove", n, 3)
+		p:corre(0.3)
+		pide(p, b, "DuelMove", n, 1)
+		p:corre(0.5)
+		t.igual(ultimo(oa, "clash").mine, 2, "se puede cambiar la jugada")
+		-- vender y renacer a mitad: el equipo ya está copiado
+		local vendido = ids[1]
+		for _, animal in da.pets do
+			if animal.id == vendido then
+				animal.fav = nil
+			end
+		end
+		pide(p, a, "PetSell", vendido)
+		t.orden(p, a, "zone 4")
+		t.orden(p, a, `cash {p:modulo(a, "Shared.Util.Economy").rebirthCost(0)}`)
+		p:corre(0.5)
+		pide(p, a, "Rebirth")
+		p:corre(1)
+		t.igual(da.rebirths, 1, "no se puede renacer en un duelo")
+		local quedan = numeros(da)
+		t.vale(not string.find(quedan, `{vendido}:`), "no se ha vendido")
+		local fin = pelea(p, a, b, oa, ob, siempre(1), siempre(3))
+		t.vale(fin ~= nil and fin.result == "win", "no acaba tras vender y renacer")
+		t.igual(numeros(da), quedan, "el duelo cambia los animales")
+		-- las victorias se conservan al moverlo y al renacer
+		local campeon = nil
+		for _, lista in { da.pets, da.lodge } do
+			for _, animal in lista do
+				if animal.wins then
+					campeon = animal
+				end
+			end
+		end
+		t.vale(campeon ~= nil, "nadie tiene victorias")
+		if campeon then
+			local _, donde = busca(da, campeon.s)
+			pide(p, a, "PetMove", campeon.id, if donde == da.pets then "lodge" else "pen")
+			p:corre(0.5)
+			local despues = busca(da, campeon.s)
+			t.igual(despues.wins, 1, "pierde las victorias al moverlo")
+			-- y al renacer (el segundo pide una zona más)
+			t.orden(p, a, "zone 5")
+			t.orden(p, a, `cash {p:modulo(a, "Shared.Util.Economy").rebirthCost(1)}`)
+			p:corre(0.5)
+			pide(p, a, "Rebirth")
+			p:corre(1)
+			t.igual(da.rebirths, 2, "no renace")
+			t.igual(busca(da, campeon.s).wins, 1, "pierde las victorias al renacer")
+		end
+	end)
+
+	t.caso("duelo: uno a la vez, caduca, no se molesta y «No molestar» se guarda", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local c = p:entra({ nombre = "Bia", id = 1003 })
+		p:corre(4)
+		dar(p, c, table.unpack(TRES))
+		local oa, ob, oc = escucha(p, a), escucha(p, b), escucha(p, c)
+		local function cuantos(oido, que)
+			local n = 0
+			for _, m in oido do
+				n += if m.que == que then 1 else 0
+			end
+			return n
+		end
+		pide(p, a, "DuelAsk", "player", sid(b))
+		pide(p, a, "DuelAsk", "player", sid(c))
+		pide(p, c, "DuelAsk", "player", sid(b))
+		p:corre(1)
+		t.igual(cuantos(ob, "invite"), 1, "le llegan dos retos a la vez")
+		t.igual(cuantos(oc, "invite"), 0, "se puede pedir dos cosas a la vez")
+		p:corre(10)
+		t.vale(cuantos(ob, "uninvite") >= 1, "el reto no caduca")
+		t.igual(llamado(b, "DuelYes"), nil, "la tarjeta sigue ahí")
+		pide(p, b, "DuelAnswer", true)
+		p:corre(0.5)
+		t.igual(cuantos(ob, "team"), 0, "se acepta un reto caducado")
+		pide(p, a, "DuelAsk", "cancel")
+		p:corre(12)
+		pide(p, a, "DuelAsk", "player", sid(b))
+		p:corre(1)
+		t.igual(cuantos(ob, "invite"), 1, "la misma persona puede insistir enseguida")
+		pide(p, b, "SetSetting", "noDuels", true)
+		p:corre(90)
+		t.igual(b.jugadorServidor:GetAttribute("Duel"), "off", "no consta que no quiere")
+		pide(p, a, "DuelAsk", "player", sid(b))
+		pide(p, c, "DuelAsk", "any")
+		p:corre(1)
+		t.igual(cuantos(ob, "invite"), 1, "se molesta a quien no quiere")
+		pide(p, c, "DuelAsk", "cancel")
+		pide(p, a, "DuelAsk", "cancel")
+		p:sale(b)
+		p:corre(3)
+		b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(5)
+		t.igual(t.datos(p, b).settings.noDuels, true, "«No molestar» no se guarda")
+		-- un no es un no; a los 15 s queda la casa
+		local n = cuantos(oc, "invite")
+		pide(p, a, "DuelAsk", "player", sid(c))
+		p:corre(1)
+		t.igual(cuantos(oc, "invite"), n + 1, "no llega el reto")
+		pide(p, c, "DuelAnswer", false)
+		p:corre(1)
+		t.igual(cuantos(oa, "team"), 0, "empieza pese al no")
+		t.vale(espera(p, oa, "team", 16), "sin rival de la casa")
+		t.igual(ultimo(oa, "team").house, true, "no es la casa")
+		t.igual(cuantos(oc, "team"), 0, "entra quien dijo que no")
+	end)
+
+	t.caso("duelo: en plena tirada o contra Nyx no; el automático se pausa y vuelve", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local oa, ob = escucha(p, a), escucha(p, b)
+		p:como(a, p:modulo(a, "Kit.Panels").close)
+		t.vale(listo(p, b) and lanza(p, b, 0.9), "Leo no lanza")
+		p:corre(0.5)
+		pide(p, a, "DuelAsk", "player", sid(b))
+		p:corre(0.5)
+		t.vale(ultimo(ob, "invite") == nil, "se puede retar a quien está en plena tirada")
+		pide(p, b, "DuelAsk", "any")
+		p:corre(0.5)
+		t.vale(ultimo(ob, "wait") == nil, "se puede retar en plena tirada")
+		listo(p, b)
+		-- Nyx
+		t.orden(p, a, "nyx")
+		p:corre(1)
+		pide(p, b, "JoinNyx", true)
+		p:corre(0.5)
+		pide(p, a, "DuelAsk", "player", sid(b))
+		p:corre(0.5)
+		t.vale(ultimo(ob, "invite") == nil, "se puede retar a quien pelea con Nyx")
+		pide(p, b, "JoinNyx", false)
+		p:hasta(120, function()
+			return #a.servicios.Workspace.Stadium:GetChildren() == 0
+		end)
+		p:corre(95)
+		-- automático: se pausa y vuelve solo
+		for _, c in { a, b } do
+			p:como(c, p:modulo(c, "Kit.Panels").close)
+			t.datos(p, c).stats.launches = 30
+			pide(p, c, "SetAuto", true)
+		end
+		p:corre(3)
+		empareja(p, a, b, oa, ob)
+		alEquipo(p, a, b, oa, ob)
+		local lanzadas = t.datos(p, a).stats.launches
+		t.vale(espera(p, oa, "round", 8), "sin choques")
+		-- Nyx llega a mitad: nadie sale del duelo
+		t.orden(p, a, "nyx")
+		p:corre(1)
+		pide(p, a, "JoinNyx", true)
+		pide(p, a, "Launch", 0.9, 0)
+		p:corre(8)
+		t.igual(t.publico(p, a, "fighting"), false, "entra a por Nyx en pleno duelo")
+		t.igual(t.datos(p, a).stats.launches, lanzadas, "el automático lanza en pleno duelo")
+		t.igual(a.camara.CameraType.Name, "Scriptable", "la cámara se va del duelo")
+		local fin = pelea(p, a, b, oa, ob, siempre(1), siempre(3))
+		t.vale(fin ~= nil, "no acaba")
+		t.igual(t.datos(p, a).auto, true, "se apaga el automático")
+		p:corre(12)
+		p:como(a, p:modulo(a, "Kit.Panels").close)
+		p:corre(10)
+		t.vale(t.datos(p, a).stats.launches > lanzadas, "el automático no vuelve solo")
+	end)
+
+	for _, dispositivo in { "movil", "movilPequeno" } do
+		t.caso(`duelo: la pantalla se toca bien y no tapa nada ({dispositivo})`, function()
+			local p = t.nueva({ creador = 1001 })
+			local a = p:entra({ nombre = "Ana", id = 1001 })
+			local b = p:entra({ nombre = "Leo", id = 1002, idioma = "es-es", dispositivo = t.DISPOSITIVOS[dispositivo] })
+			p:corre(4)
+			dar(p, a, table.unpack(TRES))
+			dar(p, b, table.unpack(TRES))
+			local oa, ob = escucha(p, a), escucha(p, b)
+			p:como(b, p:modulo(b, "Kit.Panels").close)
+			local vista = b.dispositivo.vista
+			local function revisa(nombres, cuando)
+				local cajas = {}
+				for _, nombre in nombres do
+					local boton_ = llamado(b, nombre)
+					if t.vale(boton_ ~= nil, `{cuando}: no se ve {nombre}`) then
+						local caja = Interfaz.caja(boton_)
+						t.vale(caja.w >= 43.5 and caja.h >= 43.5, `{cuando}: {nombre} mide {caja.w}×{caja.h}`)
+						t.vale(
+							not (caja.x + caja.w > vista.X - 75 and caja.y + caja.h > vista.Y - 44 - 75),
+							`{cuando}: {nombre} cae encima del botón de saltar`
+						)
+						for otro, o in cajas do
+							t.vale(
+								caja.x + caja.w <= o.x + 0.5 or o.x + o.w <= caja.x + 0.5 or caja.y + caja.h <= o.y + 0.5 or o.y + o.h <= caja.y + 0.5,
+								`{cuando}: {nombre} se monta sobre {otro}`
+							)
+						end
+						cajas[nombre] = caja
+					end
+				end
+				return cajas
+			end
+			-- el reto llega mientras carga el tiro: el medidor sigue entero y a la vista
+			t.vale(listo(p, b), "no puede lanzar")
+			t.vale(b:pulsa(boton(p, b, "launch")), "no carga")
+			pide(p, a, "DuelAsk", "player", sid(b))
+			t.vale(espera(p, ob, "invite", 5), "sin reto")
+			p:corre(0.3)
+			local cajas = revisa({ "DuelYes", "DuelNo" }, "reto")
+			local medidor = b.guiJugador.Aim.Meter
+			t.vale(medidor.Visible, "el reto apaga el medidor")
+			local m = Interfaz.caja(medidor)
+			local tarjeta = Interfaz.caja(b.guiJugador.Duel.Invite)
+			t.vale(tarjeta.y + tarjeta.h < m.y, "el reto tapa el medidor del tiro")
+			t.vale(cajas.DuelYes ~= nil and b:pulsa(llamado(b, "DuelYes")), "no se puede aceptar")
+			t.vale(espera(p, ob, "team", 5), "sin equipo")
+			p:corre(1)
+			t.vale(not medidor.Visible or not medidor:FindFirstAncestorOfClass("ScreenGui").Enabled, "el medidor sigue encima")
+			revisa({ "DuelReady" }, "equipo")
+			alEquipo(p, a, b, oa, ob)
+			t.vale(espera(p, ob, "round", 8), "sin choques")
+			p:corre(0.3)
+			revisa({ "Move1", "Move2", "Move3", "DuelQuit" }, "jugada")
+		end)
+	end
+
+	t.caso("duelo: tocar a otra persona o la campana abre los duelos sin lanzar", function()
+		local p = t.nueva({ creador = 1001 })
+		local a, b = duelistas(p, TRES)
+		local Layout = p:modulo(a, "Shared.Util.Layout")
+		local Panels = p:modulo(a, "Kit.Panels")
+		p:como(a, Panels.close)
+		listo(p, a)
+		local lanzados = t.datos(p, a).stats.launches or 0
+		a:ve(Layout.bell() + Vector3.new(0, 4, 22))
+		p:corre(1)
+		a.camara.CFrame = CFrame.lookAt(Layout.bell() + Vector3.new(0, 14, 30), Layout.bell() + Vector3.new(0, 5, 0))
+		t.vale(a:tocaMundo(Layout.bell() + Vector3.new(0, 5, 0)), "no se puede tocar la campana")
+		p:corre(0.8)
+		t.igual(Panels.current(), "duel", "la campana no abre los duelos")
+		p:como(a, Panels.close)
+		p:corre(0.5)
+		b:ve(Vector3.new(30, 3, -30))
+		p:corre(1)
+		local raiz = a.servicios.Players:GetPlayerByUserId(1002).Character.HumanoidRootPart
+		a.camara.CFrame = CFrame.lookAt(raiz.Position + Vector3.new(0, 6, 20), raiz.Position)
+		t.vale(a:tocaMundo(raiz.Position), "no se puede tocar a Leo")
+		p:corre(0.8)
+		t.igual(Panels.current(), "duel", "tocar a alguien no abre los duelos")
+		t.igual(t.datos(p, a).stats.launches or 0, lanzados, "ha lanzado la peonza al tocar")
 	end)
 end

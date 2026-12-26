@@ -109,6 +109,15 @@ local function publishPen(player: Player, data: Types.Profile)
 	Plots.publishPets(player, data.pets)
 end
 
+--- Ha cambiado algo de un animal sin moverlo (una victoria de duelo): se vuelve a mandar.
+function Progress.touchPets(player: Player)
+	local data = profileOf(player)
+	if data then
+		publishPen(player, data)
+		Pub.set(player, "lodge", data.lodge)
+	end
+end
+
 --- Lo que multiplica el dinero de un animal ahora mismo (al cazarlo o venderlo).
 local function cashBoost(player: Player, data: Types.Profile): number
 	return Economy.cashMultiplier(data) * Boosts.multiplier(player, "cash") * LiveConfig.number("cash_mult")

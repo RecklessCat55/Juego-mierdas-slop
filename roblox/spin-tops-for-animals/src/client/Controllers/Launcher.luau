@@ -165,6 +165,9 @@ local function begin()
 end
 
 local function press()
+	if Store.get("dueling") == true then
+		return
+	end
 	if state == "flying" and not nyx then
 		-- responde al apretar, no al soltar
 		Drive.dash()
@@ -506,6 +509,13 @@ function Launcher.start()
 	for _, key in { "launches", "step", "zone", "auto" } do
 		Store.on(key, paintSides)
 	end
+	-- un medidor a medias no sobrevive a un duelo
+	Store.on("dueling", function(on: boolean)
+		if on and state ~= "flying" then
+			tap = nil
+			setState("idle")
+		end
+	end)
 	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)
 		if handled or Panels.current() then
 			return
@@ -571,7 +581,12 @@ function Launcher.start()
 			if os.clock() - waitingSince > 1.2 then
 				setState("idle")
 			end
-		elseif state == "idle" and Store.get("auto") == true and Store.get("fighting") ~= true then
+		elseif
+			state == "idle"
+			and Store.get("auto") == true
+			and Store.get("fighting") ~= true
+			and Store.get("dueling") ~= true
+		then
 			autoIn -= dt
 			if autoIn <= 0 and not Panels.current() then
 				autoIn = 0.6

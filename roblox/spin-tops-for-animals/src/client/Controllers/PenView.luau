@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local DuelBook = require(Shared.Util.DuelBook)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
 local Loc = require(Shared.Kit.Loc)
@@ -43,6 +44,7 @@ type Card = {
 	income: TextLabel,
 	heart: TextLabel,
 	sleep: TextLabel,
+	medal: TextLabel,
 }
 type Detail = {
 	root: Frame,
@@ -53,6 +55,7 @@ type Detail = {
 	income: TextLabel,
 	where: TextLabel,
 	hint: TextLabel,
+	wins: TextLabel,
 	fav: Ui.Button,
 	move: Ui.Button,
 	sell: Ui.Button,
@@ -140,6 +143,9 @@ local function paintDetail()
 		}, species, pet.m)
 	end
 	view.title.Text = Names.pet(pet.s, pet.z, pet.m)
+	local wins = pet.wins or 0
+	view.wins.Visible = wins > 0
+	view.wins.Text = `{Loc.t("duel_wins", { n = wins })} {DuelBook.MEDAL_ICONS[DuelBook.medal(wins)] or ""}`
 	view.rarity.Text = Loc.t("r_" .. species.rarity)
 	view.rarity.TextColor3 = if species.rarity == "Secret" then Ui.PINK else Ui.RARITY[species.rarity]
 	local shown, mult = earnings()
@@ -192,6 +198,9 @@ local function dress(card: Card, pet: Types.Pet, income: number, zone: number, s
 	card.income.TextTransparency = if stored then 0.35 else 0
 	card.heart.Visible = pet.fav == true
 	card.sleep.Visible = stored and not Pen.awake(pet, zone)
+	local medal = DuelBook.medal(pet.wins)
+	card.medal.Visible = medal > 0
+	card.medal.Text = DuelBook.MEDAL_ICONS[medal] or ""
 end
 
 local function makeCard(pet: Types.Pet, id: number): Card
@@ -241,11 +250,19 @@ local function makeCard(pet: Types.Pet, id: number): Card
 		ZIndex = 4,
 		Parent = root,
 	})
+	local medal = Ui.text({
+		Name = "Medal",
+		stroke = false,
+		Size = UDim2.fromScale(0.3, 0.24),
+		Position = UDim2.fromScale(0.68, 0.3),
+		ZIndex = 4,
+		Parent = root,
+	})
 	root.Activated:Connect(function()
 		selected, sure = id, nil
 		paintDetail()
 	end)
-	return { root = root, look = lookOf(pet), income = income, heart = heart, sleep = sleep }
+	return { root = root, look = lookOf(pet), income = income, heart = heart, sleep = sleep, medal = medal }
 end
 
 --- Pone las tarjetas al día: sólo se crean las que faltan y por tandas.
@@ -444,6 +461,15 @@ local function buildDetail(body: Frame): Detail
 		income = line(0.33, 0.12, 30, Ui.GREEN),
 		where = line(0.47, 0.11, 24, Ui.INK, false),
 		hint = line(0.6, 0.12, 22, Ui.INK, false),
+		wins = Ui.text({
+			Name = "Wins",
+			stroke = false,
+			TextColor3 = Ui.INK,
+			Size = UDim2.fromScale(0.4, 0.07),
+			Position = UDim2.fromScale(0.02, 0.69),
+			maxText = 22,
+			Parent = root,
+		}),
 		fav = fav,
 		move = move,
 		sell = sell,

@@ -14,11 +14,13 @@ local Shared = ReplicatedStorage.Shared
 local AnimalArt = require(Shared.Art.AnimalArt)
 local Config = require(Shared.Config)
 local Contact = require(Shared.Util.Contact)
+local DuelBook = require(Shared.Util.DuelBook)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
 local Layout = require(Shared.Util.Layout)
 local Loc = require(Shared.Kit.Loc)
 local Make = require(Shared.Kit.Make)
+local MedalArt = require(Shared.Art.MedalArt)
 local Species = require(Shared.Species)
 
 local Kit = script.Parent.Parent.Kit
@@ -59,10 +61,19 @@ local frames: { CFrame } = {}
 --- tamaño en el corral: los gigantes no caben a escala real
 local PEN_SCALE = { 0.62, 0.8, 1.02, 1.3 }
 
-local function makePet(id: string, size: number, mutation: number, fav: boolean, home: CFrame, slot: number): Pet
+local function makePet(
+	id: string,
+	size: number,
+	mutation: number,
+	fav: boolean,
+	medal: number,
+	home: CFrame,
+	slot: number
+): Pet
 	local species = Species.byId[id]
 	local scale = PEN_SCALE[size] / math.max(1, (species.look.size or 1) * 0.8)
-	local model, root = Make.rig(id, AnimalArt.pieces(species, mutation), scale)
+	local pieces = MedalArt.add(AnimalArt.pieces(species, mutation), medal, AnimalArt.height(species))
+	local model, root = Make.rig(id, pieces, scale)
 	local height = AnimalArt.height(species) * scale
 	-- estrellitas de mareo alrededor de la cabeza
 	for i = 1, 3 do
@@ -116,7 +127,7 @@ local function makePet(id: string, size: number, mutation: number, fav: boolean,
 		root = root,
 		model = model,
 		home = home,
-		key = `{id}/{size}/{mutation}/{fav}`,
+		key = `{id}/{size}/{mutation}/{fav}/{medal}`,
 		phase = slot * 0.7,
 		income = 0,
 		height = height,
@@ -150,14 +161,15 @@ local function sync(index: number, plot: Instance)
 	for slot = 1, limit do
 		local row = rows[slot]
 		local fav = row[4] == 1
-		local key = `{row[1]}/{row[2]}/{row[3]}/{fav}`
+		local medal = DuelBook.medal(row[6])
+		local key = `{row[1]}/{row[2]}/{row[3]}/{fav}/{medal}`
 		local old = pets[slot]
 		if (not old or old.key ~= key) and Species.byId[row[1]] then
 			if old then
 				Specials.detach(old.model)
 				old.model:Destroy()
 			end
-			old = makePet(row[1], row[2], row[3], fav, Layout.pen(index, slot), slot)
+			old = makePet(row[1], row[2], row[3], fav, medal, Layout.pen(index, slot), slot)
 			pets[slot] = old
 		end
 		if old then

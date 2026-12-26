@@ -281,6 +281,48 @@ Config.Nyx = {
 	winsForTop = 7,
 }
 
+--- Duelos de animales (docs/DUELOS.md). Los números del choque están medidos con miles de
+--- duelos simulados (Util/DuelSim.spec): si se tocan, pasar las pruebas.
+Config.Duel = {
+	team = 3,
+	--- segundos: el reto en pantalla, lo que se busca antes del rival de la casa, elegir
+	--- equipo, elegir jugada, ver el choque y el duelo entero
+	inviteTime = 10,
+	searchTime = 15,
+	teamTime = 15,
+	moveTime = 5,
+	revealTime = 1.7,
+	introTime = 2,
+	limit = 120,
+	--- para que nadie moleste: segundos entre dos retos a la misma persona (de quien
+	--- sea) y antes de que alguien pueda volver a retar a la misma
+	quiet = 20,
+	again = 90,
+	--- premio en minutos de ingreso; contra la casa, `houseShare` y sin copas
+	winMinutes = 3,
+	loseMinutes = 1,
+	houseShare = 1 / 3,
+	--- duelos con premio al día (UTC) y contra la misma persona
+	daily = 10,
+	perRival = 3,
+	--- el choque: mareo que aguanta cada animal, empujón al ganar y al empatar
+	full = 100,
+	hit = 30,
+	tie = 8,
+	--- rareza, tamaño y mutación: el mejor empuja como mucho esto más que el peor
+	spread = 0.08,
+	--- el carácter, una vez por animal
+	dodge = 0.35,
+	shell = 0.5,
+	bounce = 0.5,
+	boom = 18,
+	heavy = 2,
+	--- el pesado que gana su primer choque sin estar plantado (si el doble fuera sólo
+	--- plantado, repetir 🛡️ ganaba 7 de cada 10 duelos entre pesados)
+	heavyElse = 1.4,
+	grit = 2,
+}
+
 Config.Friends = { perFriend = 0.15, maxFriends = 5 }
 
 --- Lo que se puede tocar en caliente desde Creator Dashboard → Configs

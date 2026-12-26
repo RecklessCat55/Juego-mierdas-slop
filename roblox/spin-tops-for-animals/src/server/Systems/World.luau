@@ -394,6 +394,112 @@ local function buildStadium(parent: Instance)
 	end
 end
 
+--- El cuenco de los duelos, con su campana y el tablero de copas (docs/DUELOS.md).
+--- Las peonzas y los animales los pinta cada cliente.
+local function buildDuel(parent: Instance)
+	local home = folder("Duel", parent)
+	home:SetAttribute("Show", "")
+	local center = Layout.duel()
+	local segments = 16
+	local radius = Layout.DUEL_RADIUS
+	for ring = 1, 3 do
+		local inner = (ring - 1) / 3 * radius
+		local outer = ring / 3 * radius
+		local middle = (inner + outer) / 2
+		local y0, y1 = Layout.duelHeight(inner), Layout.duelHeight(outer)
+		local count = if ring == 1 then 8 else segments
+		local tilt = math.atan2(y1 - y0, outer - inner)
+		for step = 1, count do
+			local angle = step / count * math.pi * 2
+			local width = 2 * outer * math.tan(math.pi / count) + 0.2
+			Make.part({
+				name = "Floor",
+				size = Vector3.new(width, 0.6, (outer - inner) / math.cos(tilt) + 0.3),
+				cframe = CFrame.new(center.X, (y0 + y1) / 2 - 0.3, center.Z)
+					* CFrame.Angles(0, angle, 0)
+					* CFrame.new(0, 0, -middle)
+					* CFrame.Angles(tilt, 0, 0),
+				color = if (step + ring) % 2 == 0 then hex("FFB454") else hex("FFD08A"),
+				shadow = false,
+				parent = home,
+			})
+		end
+	end
+	for step = 1, segments do
+		local angle = step / segments * math.pi * 2
+		local at = CFrame.new(center) * CFrame.Angles(0, angle, 0)
+		local width = 2 * (radius + 1.4) * math.tan(math.pi / segments) + 0.2
+		Make.part({
+			name = "Rim",
+			size = Vector3.new(width, 2.4, 1.6),
+			cframe = at * CFrame.new(0, 1.3, -(radius + 0.7)),
+			color = if step % 2 == 0 then hex("FF5A5F") else hex("FFFFFF"),
+			collide = true,
+			parent = home,
+		})
+	end
+	-- la campana: tocarla (o tocar el botón ⚔️) abre los duelos
+	local bell = Layout.bell()
+	for side = -1, 1, 2 do
+		Make.part({
+			name = "Post",
+			size = Vector3.new(0.9, 9, 0.9),
+			cframe = CFrame.new(bell + Vector3.new(side * 3, 3.9, 0)),
+			color = hex("6B4226"),
+			collide = true,
+			parent = home,
+		})
+	end
+	Make.part({
+		name = "Beam",
+		size = Vector3.new(7.6, 0.9, 1.1),
+		cframe = CFrame.new(bell + Vector3.new(0, 8.6, 0)),
+		color = hex("6B4226"),
+		parent = home,
+	})
+	Make.part({
+		name = "Bell",
+		shape = "ball",
+		size = Vector3.new(4, 4, 4),
+		cframe = CFrame.new(bell + Vector3.new(0, 5.8, 0)),
+		color = hex("FFC93B"),
+		parent = home,
+	})
+	Make.part({
+		name = "BellLip",
+		shape = "cyl",
+		size = Vector3.new(1, 5, 5),
+		cframe = CFrame.new(bell + Vector3.new(0, 4.6, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		color = hex("FFB02E"),
+		parent = home,
+	})
+	local at = Layout.cupBoard()
+	Make.part({
+		name = "Cups",
+		size = Vector3.new(20, 15, 1),
+		cframe = at,
+		color = hex("33264F"),
+		parent = home,
+	})
+	Make.part({
+		name = "Frame",
+		size = Vector3.new(22, 17, 0.8),
+		cframe = at * CFrame.new(0, 0, 0.4),
+		color = hex("FF5A5F"),
+		parent = home,
+	})
+	for side = -1, 1, 2 do
+		Make.part({
+			name = "Leg",
+			size = Vector3.new(1.2, 6, 1.2),
+			cframe = at * CFrame.new(side * 7, -10.5, 0.4),
+			color = hex("FFFFFF"),
+			collide = true,
+			parent = home,
+		})
+	end
+end
+
 function World.init()
 	local map = folder("Map", workspace)
 	-- mar alrededor de todo
@@ -418,6 +524,7 @@ function World.init()
 	end
 	buildPlaza(map)
 	buildStadium(map)
+	buildDuel(map)
 end
 
 return World

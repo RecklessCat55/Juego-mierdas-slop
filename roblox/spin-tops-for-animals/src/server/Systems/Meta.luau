@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local DuelBook = require(Shared.Util.DuelBook)
 local Goals = require(Shared.Goals)
 local Pickups = require(Shared.Util.Pickups)
 local Species = require(Shared.Species)
@@ -140,6 +141,13 @@ function Meta.start()
 			id = "rebirths",
 			value = function(_player: Player, data: any): number
 				return data.rebirths * 100 + data.zone
+			end,
+		},
+		{
+			id = "cups",
+			weekly = true,
+			value = function(_player: Player, data: any): number
+				return DuelBook.weekCups(data.duels, os.time())
 			end,
 		},
 	}, "v1")

@@ -65,6 +65,7 @@ local ORDER = {
 	"PenView",
 	"PlotView",
 	"NyxView",
+	"DuelView",
 	"Feed",
 	"Menus",
 	"Tutorial",

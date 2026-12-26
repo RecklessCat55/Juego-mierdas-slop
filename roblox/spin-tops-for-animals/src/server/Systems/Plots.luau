@@ -69,7 +69,7 @@ function Plots.publishPets(player: Player, pets: { Types.Pet })
 	end
 	local rows: { { any } } = {}
 	for slot, pet in pets do
-		rows[slot] = { pet.s, pet.z, pet.m, if pet.fav then 1 else 0, pet.id or 0 }
+		rows[slot] = { pet.s, pet.z, pet.m, if pet.fav then 1 else 0, pet.id or 0, pet.wins or 0 }
 	end
 	home(index):SetAttribute("Pets", HttpService:JSONEncode(rows))
 end

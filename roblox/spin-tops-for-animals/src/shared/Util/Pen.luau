@@ -124,6 +124,8 @@ function Pen.repair(pets: { Types.Pet }, lodge: { Types.Pet }, seq: number?): nu
 			end
 			seen[pet.id :: number] = true
 			pet.fav = if pet.fav then true else nil
+			local wins: any = pet.wins
+			pet.wins = if type(wins) == "number" and wins >= 1 and wins < 2 ^ 52 then math.floor(wins) else nil
 		end
 	end
 	for index = #lodge, 1, -1 do

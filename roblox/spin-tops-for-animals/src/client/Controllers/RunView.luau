@@ -1056,6 +1056,11 @@ local function extend(userId: number, data: buffer)
 	end
 end
 
+--- Cierra la tirada propia sin más efectos (la ha cobrado el servidor: un duelo).
+function RunView.stop()
+	cut(me())
+end
+
 function RunView.topOf(userId: number): string
 	return lastTop[userId] or "wood"
 end

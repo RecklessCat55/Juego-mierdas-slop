@@ -249,11 +249,22 @@ local function worldFor(player: Player, fallen: { [number]: Types.Animal }): Run
 	}
 end
 
+--- Quien está en un duelo no lanza: el automático espera (lo rellena Duels).
+Runs.blocked = function(_player: Player): boolean
+	return false
+end
+
+--- ¿Tiene la peonza en juego ahora mismo?
+function Runs.running(player: Player): boolean
+	local run = live[player]
+	return run ~= nil and not run.state.done
+end
+
 --- Lanza para un jugador. Devuelve false si todavía tiene la peonza en juego.
 function Runs.launch(player: Player, power: number, focus: number): boolean
 	local data = Data.get(player) :: Types.Profile?
 	local base = Progress.runStats(player)
-	if not data or not base then
+	if not data or not base or Runs.blocked(player) then
 		return false
 	end
 	local current = live[player]

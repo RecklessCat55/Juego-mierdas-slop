@@ -39,7 +39,7 @@ end
 
 --- Al terminar una tirada es cuando se mira la pantalla: como mucho, un consejo.
 local function review()
-	if fighting() then
+	if fighting() or Store.get("dueling") == true then
 		return
 	end
 	-- la primera vez que se queda un raro: cómo no perderlo

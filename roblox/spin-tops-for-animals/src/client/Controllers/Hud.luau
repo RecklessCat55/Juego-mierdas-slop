@@ -46,6 +46,8 @@ local cashPill: GuiObject
 local menu: Dash.Menu
 --- «Animales»: el botón de «Mis animales»
 local petsButton: Ui.Button
+--- «Duelo»: aparece con los primeros tres animales
+local duelButton: Ui.Button
 local upgrades: Dash.Upgrades
 local topBar: Frame
 local zoneTitle: TextLabel
@@ -72,7 +74,7 @@ function Hud.upgradeButton(id: string): GuiObject
 end
 
 function Hud.menuButton(id: string): GuiObject
-	return if id == "pets" then petsButton.root else menu.root(id)
+	return if id == "pets" then petsButton.root elseif id == "duel" then duelButton.root else menu.root(id)
 end
 
 local function amount(map: { [any]: any }?): number
@@ -97,7 +99,7 @@ local function unlocked(id: string): boolean
 		return step >= 3 or zone >= 2
 	elseif id == "gifts" or id == "daily" then
 		return step >= 4 or zone >= 2
-	elseif id == "pets" then
+	elseif id == "pets" or id == "duel" then
 		return amount(Store.get("pets")) + amount(Store.get("lodge")) >= 3
 	elseif id == "pen" then
 		return zone >= 2 or amount(Store.get("pets")) >= 5
@@ -127,21 +129,21 @@ local MENU: { Dash.Item } = {
 
 --- Como los de la rejilla del kit, pero fuera de ella: una quinta fila caería bajo el
 --- joystick, así que va en una tercera columna, por debajo del medidor de Fiebre.
-local function buildPets(): Ui.Button
+local function buildSide(icon: string, name: string, panel: string, color: Color3, x: number, y: number): Ui.Button
 	local button = Ui.button({
 		parent = gui,
-		icon = "🐾",
-		color = Ui.ORANGE,
+		icon = icon,
+		color = color,
 		size = UDim2.fromScale(0.072, 0.131),
-		position = UDim2.fromScale(0.176, 0.669),
+		position = UDim2.fromScale(x, y),
 		onClick = function()
-			Panels.toggle("pets")
+			Panels.toggle(panel)
 		end,
 	})
 	button.label.Size = UDim2.fromScale(0.8, 0.56)
 	button.label.Position = UDim2.fromScale(0.5, 0.36)
 	Ui.text({
-		Text = Loc.t("pets_btn"),
+		Text = Loc.t(name),
 		Size = UDim2.fromScale(0.92, 0.3),
 		Position = UDim2.fromScale(0.5, 0.8),
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -286,7 +288,7 @@ local function buildCombo()
 	end)
 	RunView.Combo:Connect(function(combo: number)
 		count = combo
-		if Store.get("fighting") ~= true then
+		if Store.get("fighting") ~= true and Store.get("dueling") ~= true then
 			Pop.combo(combo, best, Store.get("auto") == true)
 		end
 	end)
@@ -299,7 +301,7 @@ local function buildCombo()
 		local mine = round
 		-- los últimos cobros llegan un instante después
 		task.delay(Config.Run.lag + 0.15, function()
-			if mine ~= round or Store.get("fighting") == true then
+			if mine ~= round or Store.get("fighting") == true or Store.get("dueling") == true then
 				return
 			end
 			Pop.comboHide()
@@ -451,7 +453,12 @@ local function wanted(): string
 	taken = taken or RunView.steering()
 	local character = (Players.LocalPlayer :: Player).Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if Panels.current() or Store.get("fighting") == true or (humanoid and humanoid.Health <= 0) then
+	if
+		Panels.current()
+		or Store.get("fighting") == true
+		or Store.get("dueling") == true
+		or (humanoid and humanoid.Health <= 0)
+	then
 		return "full"
 	end
 	if Store.get("auto") ~= true or taken then
@@ -496,6 +503,7 @@ end
 local function tick()
 	menu.tick()
 	Dash.reveal(petsButton.root, unlocked("pets"))
+	Dash.reveal(duelButton.root, unlocked("duel"))
 	upgrades.tick()
 	Dash.reveal(skyChip, unlocked("sky"))
 	-- Nyx no abre ninguna ventana: su botón aparece (si no estaba) y late
@@ -576,7 +584,9 @@ function Hud.start()
 	cashPill = Dash.money(gui, true)
 	Dash.corner(gui)
 	menu = Dash.menu(gui, MENU, unlocked)
-	petsButton = buildPets()
+	petsButton = buildSide("🐾", "pets_btn", "pets", Ui.ORANGE, 0.176, 0.669)
+	-- encima y al lado: más abajo pisaría el medidor del tiro
+	duelButton = buildSide("⚔️", "duel_btn", "duel", Ui.RED, 0.214, 0.525)
 	upgrades = Dash.upgrades(gui, UPGRADES, {
 		cost = Economy.upgradeCost,
 		max = Economy.upgradeMax,
