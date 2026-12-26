@@ -44,3 +44,50 @@ enseña especies sin mutación, así que no hay nada que animar. Los duelos, cua
 
 Cada mutación tiene cuerpo, partículas, caída y sonido, y no hay dos iguales · con 40 especiales en pantalla no se pasa de 12 completos ni de 4 luces ·
 al irse un animal no queda nada suelto · gama baja y «menos movimiento» se respetan · fotos de los seis juntos: se distinguen también en gris.
+
+## Segunda parte: auras, anillos y alas
+
+Pedido de quien encarga el juego: auras flotantes (ParticleEmitter) y anillos de energía o alas (Beam). Estado: **diseñado, sin programar**.
+Va después de los duelos.
+
+**Cuanto más raro, más lleva encima.** Así se sabe de lejos cuál vale más, y las alas siguen impresionando.
+
+| Quién | Aura | Anillo | Alas |
+|---|---|---|---|
+| Con mutación | Sí, la suya | — | — |
+| Legendario | Destellos de su color | Uno, inclinado, girando a la altura del cuerpo | — |
+| Secreto | Destellos rosas | Dos cruzados, girando al revés | Sí |
+| TITÁN con mutación | Sí, la suya | Uno, del color de la mutación | Sí, de la mutación |
+
+El anillo sustituye al aro de piezas del suelo (menos piezas). Si coinciden varias filas, se queda lo mayor de cada columna; el color, de la mutación.
+
+| Mutación | Aura (sube despacio alrededor, no tapa la cara) | Alas |
+|---|---|---|
+| 🌟 Dorado | Motas de oro que suben y se apagan | Plumas doradas, aleteo lento |
+| ❄️ Hielo | Copos que caen en espiral | Tres esquirlas rectas, casi quietas |
+| ⚡ Eléctrico | Chispas cortas que saltan hacia fuera | Zigzag que da tirones |
+| 🍬 Caramelo | Virutas de colores que flotan | Alas redondas de hada, aleteo rápido |
+| 🌈 Arcoíris | Motas que recorren los siete colores | Cada pluma de un color, con la misma ola del cuerpo |
+| 🌑 Sombra | Humo violeta desde el suelo | De murciélago, medio transparentes |
+
+### Cómo
+
+- **Anillo:** 2 `Beam` sin textura, `FaceCamera`, entre dos `Attachment` opuestos a distancia R, con el eje X tangente. `CurveSize` = 4/3 · R (se
+  desvía un 1,8 % del círculo). Gira el `Attachment` padre, no cada `Beam`.
+- **Alas:** 3 `Beam` curvos por lado que salen del lomo, anchos en la base y en punta al final. Aletean moviendo las puntas. Nacen detrás de la cabeza y
+  no bajan del lomo: ni tapan la cara ni esconden a otro animal.
+- **Aura:** un solo emisor por animal, el que ya existe rehecho; no se añade otro. Dibujos internos de Roblox (`sparkles_main`, `smoke_main`).
+- Todo dentro de `Specials` y de su único bucle. `Aura.luau` decide quién lleva qué, puro y con pruebas.
+
+### Límites
+
+- Solo en los 12 con efecto completo. Alas en los 4 más cercanos; el resto conserva el anillo. Como mucho 60 `Beam` y 80 partículas por segundo entre todos.
+- Gama baja: sin aura ni alas, con anillo quieto. «Menos movimiento»: anillo y alas casi quietos.
+- En las ventanas no se ven: la ficha pone una insignia (✨ aura, 💫 anillo, 🪽 alas) para que se sepa lo que lleva.
+- El color de cada especie sigue leyéndose: `LightEmission` 1 solo en líneas finas.
+- La peonza, el apuntado y el resplandor de golpe van siempre por encima.
+
+### Pruebas
+
+Tabla de quién lleva qué, entera · 40 raros juntos no pasan los topes · al irse no queda ningún `Beam` ni `Attachment` · gama baja y «menos movimiento» ·
+el anillo sigue al animal al andar, al botar y en el corral · los contactos no cambian.
