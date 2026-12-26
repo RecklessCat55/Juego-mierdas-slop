@@ -35,7 +35,9 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 
 **Animales voladores: hechos y subidos** (versión 13).
 
-**Lo siguiente:** el paso 1 de la lista; en marcha, los especiales de cada peonza, la racha y el último tirón (PARTIDA.md §12).
+**Lo siguiente:** el paso 1 de la lista; los especiales de cada peonza, la racha y el último tirón
+(PARTIDA.md §12) están **a medias y sin revisar** en `docs/a-medias/especiales-peonza.patch` (`git apply` desde la raíz): fallaba
+la partida de la Fiebre en automático. Parado a petición de quien encarga el juego: no seguir hasta que lo pida.
 
 ## Qué viene después
 
