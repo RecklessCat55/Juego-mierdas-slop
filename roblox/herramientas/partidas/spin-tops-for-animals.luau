@@ -1,9 +1,15 @@
 --!nocheck
 --[[ Partidas propias de Spin Tops For Animals: se juegan pulsando los botones de verdad. ]]
+local fs = require("@lune/fs")
+local process = require("@lune/process")
+
+local Espacio = require("../mundo/espacio")
 local Interfaz = require("../mundo/interfaz")
 local Reloj = require("../mundo/reloj")
 local Servicios = require("../mundo/servicios")
+local Volcado = require("../mundo/volcado")
 local CFrame = require("@lune/roblox").CFrame
+local Vector3 = require("@lune/roblox").Vector3
 
 return function(t)
 	--- Texto del botón grande según el idioma de cada cual.
@@ -2898,5 +2904,195 @@ return function(t)
 		p:corre(0.8)
 		t.igual(Panels.current(), "duel", "tocar a alguien no abre los duelos")
 		t.igual(t.datos(p, a).stats.launches or 0, lanzados, "ha lanzado la peonza al tocar")
+	end)
+
+	--- Con FOTOS=carpeta, guarda lo que ve esa persona (se pasa a PNG con foto.js).
+	local function foto(c, nombre, camara)
+		local carpeta = process.env.FOTOS
+		if carpeta then
+			fs.writeFile(`{carpeta}/{nombre}.json`, Volcado.foto(c, { camara = camara }))
+		end
+	end
+
+	t.caso("voladores: se cazan saltando y embistiendo, y van al corral y al álbum", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001, dispositivo = t.DISPOSITIVOS.movilPequeno })
+		p:corre(4)
+		local Herd = p:modulo(c.servidor, "Systems.Herd")
+		local Field = p:modulo(c, "Controllers.Field")
+		local RunView = p:modulo(c, "Controllers.RunView")
+		local Species = p:modulo(c, "Shared.Species")
+		local Pickups = p:modulo(c, "Shared.Util.Pickups")
+		local Layout = p:modulo(c, "Shared.Util.Layout")
+		local Air = p:modulo(c, "Shared.Util.Air")
+		local Config = p:modulo(c, "Shared.Config")
+		local abeja = Species.flyers[1]
+		-- con algo de mejora, para que la peonza llegue de sobra a la rampa
+		local mejoras = t.datos(p, c)
+		mejoras.power, mejoras.spin = 20, 20
+		local function crea()
+			local animal
+			p:como(c.servidor, function()
+				animal = Herd.create(1, Species.indexOf[abeja.id], 1, 1)
+			end)
+			p:corre(1)
+			return animal
+		end
+		local function donde()
+			local animal = Herd.flyer(1)
+			local x, z = Air.at(animal.seed, 1, c.servicios.Workspace:GetServerTimeNow())
+			return Vector3.new(x, Config.Air.height, z)
+		end
+		-- el volante lo lleva la prueba (Drive lo suelta en cada fotograma)
+		local volante = RunView.steer
+		RunView.steer = function() end
+		--- conduce hasta la rampa y, en el aire, pulsa 🪽
+		local function caza(alAire)
+			if not listo(p, c) or not lanza(p, c, 1) then
+				return false
+			end
+			local visto = false
+			p:hasta(3, RunView.isPlaying)
+			p:hasta(40, function()
+				local ramp = Pickups.ramp(1, Pickups.turnAt(c.servicios.Workspace:GetServerTimeNow()))
+				local meta = Layout.place(1, ramp.x, ramp.z)
+				local aqui = RunView.pose()
+				if aqui then
+					local dx, dz = meta.X - aqui.X, meta.Z - aqui.Z
+					p:como(c, function()
+						volante(if dz > 0 then math.clamp(math.atan2(dx, dz) / math.rad(Config.Run.cone), -1, 1) else nil)
+					end)
+				end
+				local alas = c:botones("🪽")[1]
+				if alas and RunView.airborne() and not visto then
+					visto = true
+					if alAire then
+						alAire()
+					end
+					c:pulsa(alas)
+				end
+				return visto or not RunView.isPlaying()
+			end)
+			p:como(c, function()
+				volante(nil)
+			end)
+			return visto
+		end
+
+		local animal = crea()
+		t.vale(Field.flyer(1) == animal.id, "el cliente no ve el volador")
+		t.vale(Herd.inZone(1)[1] ~= nil and not table.find(Herd.inZone(1), animal), "el volador va con los de tierra")
+		local puntos = hay(c, "Part", "^Jump$")
+		t.vale(puntos > 0, "la rampa no se marca")
+		local at = donde()
+		foto(c, "cielo", CFrame.lookAt(at + Vector3.new(14, 6, -34), at - Vector3.new(0, 4, 0)))
+
+		-- el primero cae de un toque: se intenta lanzar hasta saltar y acertar
+		local cazado = false
+		for _ = 1, 12 do
+			if not Herd.flyer(1) then
+				animal = crea()
+			end
+			local antes = Herd.flyer(1).id
+			caza(function()
+				local a, b = RunView.pose(), donde()
+				if a then
+					local _, visible = Espacio.proyectar(c.camara, b)
+					t.vale(visible, "el volador no se ve al saltar en móvil pequeño")
+					foto(c, "cazando")
+				end
+			end)
+			p:corre(0.5)
+			local queda = Herd.flyer(1)
+			if not queda or queda.id ~= antes then
+				cazado = true
+				break
+			end
+		end
+		t.vale(cazado, "en 12 lanzamientos no se caza el primer volador")
+		p:corre(6)
+		foto(c, "cazado")
+		local data = t.datos(p, c)
+		t.igual(data.stats.flyers, 1, "voladores cazados")
+		t.vale(data.index[abeja.id] ~= nil, "no está en el álbum")
+		local suyos = 0
+		for _, pet in data.pets do
+			suyos += if pet.s == abeja.id then 1 else 0
+		end
+		t.igual(suyos, 1, "copias en el corral")
+		listo(p, c, 40)
+		-- en el corral vuela por encima de los de tierra; en la casita duerme en su percha
+		table.insert(data.pets, { s = "cow", z = 2, m = 1 })
+		table.insert(data.pets, { s = "chick", z = 1, m = 1 })
+		table.insert(data.lodge, { s = Species.flyers[2].id, z = 1, m = 1 })
+		p:como(c.servidor, function()
+			local Progress = p:modulo(c.servidor, "Systems.Progress")
+			Progress.touchPets(c.jugadorServidor)
+		end)
+		p:corre(8)
+		local corral = c.servicios.Workspace.Pens
+		local volando = corral:FindFirstChild(abeja.id)
+		t.vale(volando ~= nil and volando.PrimaryPart.Position.Y > 7, "en el corral no vuela")
+		t.vale(corral:FindFirstChild("Perch") ~= nil, "sin percha en la casita")
+		if volando then
+			local medio = Layout.plotCenter(p:modulo(c, "Kit.Store").get("plot"))
+			local camara = CFrame.lookAt(medio + Vector3.new(10, 24, -10), medio + Vector3.new(0, 5, 18))
+			foto(c, "corral", camara)
+		end
+
+		-- el álbum: la fila del volador de la zona, con él ya descubierto
+		p:como(c, function()
+			p:modulo(c, "Kit.Panels").open("index")
+		end)
+		p:corre(1)
+		foto(c, "album")
+		p:como(c, function()
+			p:modulo(c, "Kit.Panels").close()
+		end)
+		p:corre(0.5)
+
+		-- si nadie lo caza, se va (y no vuelve)
+		animal = crea()
+		p:corre(Config.Air.stay + 4)
+		t.vale(Herd.animals[animal.id] == nil, "no se ha ido")
+		t.vale(Field.animals[animal.id] == nil, "el cliente lo sigue viendo")
+	end)
+
+	t.caso("voladores: cada persona que le da se lleva uno, y sólo uno", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Beto", id = 1002 })
+		local c = p:entra({ nombre = "Carla", id = 1003 })
+		p:corre(4)
+		local Herd = p:modulo(a.servidor, "Systems.Herd")
+		local Runs = p:modulo(a.servidor, "Systems.Runs")
+		local Species = p:modulo(a, "Shared.Species")
+		local buho = Species.flyers[2]
+		local animal
+		p:como(a.servidor, function()
+			animal = Herd.create(2, Species.indexOf[buho.id], 1, 1)
+			local de = {}
+			for _, quien in { a, b } do
+				de[quien] = Runs.worldFor(quien.jugadorServidor, {})
+			end
+			de[b].hurt(animal.id, 1)
+			de[a].hurt(animal.id, 1)
+			t.vale(Herd.flyer(2) == animal, "con dos toques ya ha caído")
+			de[a].hurt(animal.id, 1)
+			t.vale(Herd.flyer(2) == nil, "con tres toques no cae")
+			de[a].hurt(animal.id, 1)
+		end)
+		p:corre(2)
+		local function copias(quien)
+			local n = 0
+			for _, pet in t.datos(p, quien).pets do
+				n += if pet.s == buho.id then 1 else 0
+			end
+			return n
+		end
+		-- el que remata cobra con su caída (aquí no hay tirada); el otro, ya
+		t.igual(copias(a), 0, "quien remata cobra dos veces")
+		t.igual(copias(b), 1, "la copia de Beto")
+		t.igual(copias(c), 0, "quien no le dio")
 	end)
 end

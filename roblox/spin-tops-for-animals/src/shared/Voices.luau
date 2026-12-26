@@ -14,19 +14,39 @@ export type Voice = { family: string, pitch: number, material: Material }
 local Voices = {}
 
 local FAMILIES: { [string]: { string } } = {
-	pio = { "chick", "gecko" },
-	graznido = { "seagull", "flamingo", "parrot", "banana_duck", "penguin", "duck" },
-	chillido = { "bunny", "squirrel", "raccoon", "monkey", "meerkat", "beaver", "moon_bunny" },
+	pio = { "chick", "gecko", "queen_bee", "dragonfly" },
+	graznido = {
+		"seagull",
+		"flamingo",
+		"parrot",
+		"banana_duck",
+		"penguin",
+		"duck",
+		"owl",
+		"goggle_vulture",
+		"toucan",
+		"phoenix",
+	},
+	chillido = { "bunny", "squirrel", "raccoon", "monkey", "meerkat", "beaver", "moon_bunny", "bat" },
 	maullido = { "taco_cat", "donut_cat" },
 	ladrido = { "fox", "fennec", "seal", "fire_fox", "astro_dog" },
 	mugido = { "cow", "disco_cow", "camel", "choco_moose" },
 	oink = { "piggy", "capybara", "king_capybara" },
 	relincho = { "zebra", "giraffe", "cotton_sheep", "cosmic_unicorn" },
-	rugido = { "bear", "tiger", "lion", "polar_bear", "crocodile", "baby_dragon" },
+	rugido = { "bear", "tiger", "lion", "polar_bear", "crocodile", "baby_dragon", "snow_dragon" },
 	croar = { "frog", "turtle", "lava_turtle" },
-	trompeta = { "mammoth", "space_whale" },
-	robot = { "robo_rex", "glitch_goose" },
-	burbuja = { "crab", "scorpion", "gummy_bear", "magma_slug", "alien_blob", "void_axolotl" },
+	trompeta = { "mammoth", "space_whale", "star_whale" },
+	robot = { "robo_rex", "glitch_goose", "drone" },
+	burbuja = {
+		"crab",
+		"scorpion",
+		"gummy_bear",
+		"magma_slug",
+		"alien_blob",
+		"void_axolotl",
+		"flying_fish",
+		"gummy_fairy",
+	},
 	espectro = { "shadow_cat", "galaxy_cat" },
 }
 
@@ -42,7 +62,9 @@ local MATERIALS: { [string]: Material } = {
 	magma_slug = "jelly",
 	alien_blob = "jelly",
 	void_axolotl = "jelly",
+	gummy_fairy = "jelly",
 	robo_rex = "metal",
+	drone = "metal",
 	glitch_goose = "metal",
 }
 

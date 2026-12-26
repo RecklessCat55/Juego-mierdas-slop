@@ -10,8 +10,10 @@
 local Shared = script.Parent.Parent
 local Config = require(Shared.Config)
 local Rng = require(Shared.Kit.Rng)
+local Species = require(Shared.Species)
 local Types = require(Shared.Types)
 
+local Air = require(script.Parent.Air)
 local Contact = require(script.Parent.Contact)
 local Herding = require(script.Parent.Herding)
 local Pickups = require(script.Parent.Pickups)
@@ -45,10 +47,22 @@ RunState.KIND = {
 	Push = 23,
 	--- golpe que da el animal empujado a otro (no la peonza): id = el otro, value = daño
 	Carom = 24,
+	--- en el aire (docs/VOLADORES.md): la embestida sale hacia arriba, y el toque
+	Rise = 25,
+	Air = 26,
 }
 
 --- salto (champiñón, saltarín o rampa): va por encima de todo
-export type Flight = { vx: number, vz: number, left: number, ramp: boolean }
+export type Flight = {
+	vx: number,
+	vz: number,
+	left: number,
+	ramp: boolean,
+	--- ya ha embestido hacia arriba en este salto (sólo una vez por salto)
+	tried: boolean?,
+	--- mientras sube: segundos de salto que le quedarán si falla
+	after: number?,
+}
 --- embestida en marcha
 export type Lunge = {
 	left: number,
@@ -60,8 +74,11 @@ export type Lunge = {
 }
 
 export type World = {
-	--- vivos de una zona, en orden estable por id
+	--- vivos DE TIERRA de una zona, en orden estable por id (los que vuelan no están:
+	--- así nada de lo que pasa en el suelo les llega)
 	inZone: (zone: number) -> { Types.Animal },
+	--- el volador de una zona, si hay
+	flyer: ((zone: number) -> Types.Animal?)?,
 	get: (id: number) -> Types.Animal?,
 	--- aplica daño YA; devuelve la vida que queda (0 = vencido y retirado)
 	hurt: (id: number, amount: number) -> number,
@@ -171,6 +188,8 @@ export type State = {
 	fallen: { { animal: Types.Animal, x: number, z: number, angle: number } },
 	revived: boolean,
 	revivedCard: boolean,
+	--- ya ha tirado un volador en esta tirada
+	flew: boolean?,
 	giantUntil: number,
 	clonesUntil: number,
 	--- multiplicador del siguiente golpe (champiñón)
@@ -193,7 +212,11 @@ end
 
 --- Dónde está un animal en el instante `t` de la tirada (ahora, si no se dice).
 function RunState.where(state: State, animal: Types.Animal, t: number?): (number, number)
-	return Herding.at(animal.seed, animal.zone, state.input.now + (t or state.t))
+	local when = state.input.now + (t or state.t)
+	if Species.list[animal.species].air then
+		return Air.at(animal.seed, animal.zone, when)
+	end
+	return Herding.at(animal.seed, animal.zone, when)
 end
 
 function RunState.animalRadius(animal: Types.Animal): number

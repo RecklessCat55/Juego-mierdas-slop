@@ -60,7 +60,8 @@ local hintText: TextLabel
 
 --- A lo mejor que haya delante, o al punto del suelo que se ha tocado.
 function Drive.dash(point: Vector3?)
-	if point then
+	-- en el aire el toque no tiene suelo que señalar: va a por el volador
+	if point and not RunView.airborne() then
 		RunView.dash(point.X, point.Z)
 		return
 	end

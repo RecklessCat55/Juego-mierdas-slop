@@ -16,6 +16,7 @@ local Economy = require(Shared.Util.Economy)
 local Net = require(Shared.Kit.Net)
 local Rng = require(Shared.Kit.Rng)
 local RunSim = require(Shared.Util.RunSim)
+local Species = require(Shared.Species)
 local Types = require(Shared.Types)
 
 local Field = require(script.Parent.Field)
@@ -50,6 +51,7 @@ local function damages(kind: number): boolean
 		or kind == KIND.Carom
 		or kind == KIND.Smash
 		or kind == KIND.Tackle
+		or kind == KIND.Air
 end
 
 Predict.damages = damages
@@ -81,6 +83,10 @@ local function worldOf(self: Predict): RunSim.World
 	end
 	return {
 		get = get,
+		flyer = function(zone: number): Types.Animal?
+			local id = Field.flyer(zone)
+			return if id then get(id) else nil
+		end,
 		inZone = function(zone: number): { Types.Animal }
 			if self.seen ~= Field.version then
 				self.seen = Field.version
@@ -97,7 +103,7 @@ local function worldOf(self: Predict): RunSim.World
 				end
 			else
 				for id, animal in Field.animals do
-					if animal.zone == zone and not self.gone[id] then
+					if animal.zone == zone and not self.gone[id] and not Species.list[animal.species].air then
 						table.insert(list, mirror(self, animal))
 					end
 				end

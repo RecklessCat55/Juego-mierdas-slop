@@ -1,7 +1,7 @@
 # Animales voladores
 
 Idea de quien encarga el juego: animales que vuelan, más exclusivos porque hace falta la rampa para darles.
-Estado: **diseñado, sin programar**. Va después de las auras y alas ([ESPECIALES.md](ESPECIALES.md)): usa las mismas alas.
+Estado: **programado** (sin publicar). Usa las auras y alas de [ESPECIALES.md](ESPECIALES.md). Lo que se hizo distinto está al final.
 
 ## Cómo se cazan
 
@@ -44,3 +44,20 @@ Puede pillar una rampa por casualidad, pero **no embiste en el aire**: no caza v
 Por el suelo no se le hace daño de ninguna forma · salto y embestida bien apuntados lo tocan, y sin embestir no · predicción igual en cliente y servidor ·
 el automático no caza ninguno en 2 h · conduciendo bien, uno de cada 2-3 que aparecen · nadie cobra dos veces ni se pierde la copia de otro ·
 perfil antiguo intacto · la rampa y el volador se ven en móvil pequeño.
+
+## Lo que difiere del diseño
+
+- **Duelos:** `fly` sirve una vez **por equipo** y duelo, no por animal: con tres voladores, repetir Embestir ganaba 3 de cada 4.
+  Aun así repetir Embestir gana un 58-59 %: en la prueba de equilibrio el volador lleva el margen del pesado (0,15), no el de 0,06.
+- **Álbum:** el volador no cuenta para el premio de zona completa de nadie (tampoco de quien aún no lo tenía).
+- **Misiones:** cazar un volador suma a su propia cuenta (`stats.flyers`), no a vencidos, grandes, mutantes ni épicos.
+- **Copias:** quien remata lo cobra al verlo caer; los demás que le dieron, en ese momento. Quien se ha ido antes se queda sin él.
+- **En el aire** tocar el suelo también embiste hacia el volador (no hay otro sitio al que ir). No se le puede apuntar desde el suelo.
+- **Percha:** enseña como mucho 3 y sólo en tu casita (la casita es privada).
+- **Clima:** no nace con la mutación del cielo, pero el cielo puede mutarlo mientras vuela, como a los demás.
+- **Medidas** (`Config.Air`): da vueltas 22 studs por delante de la rampa (radio 7) y se desliza a la nueva al cambiar el turno; la subida mide 22 studs.
+
+## Medido (`tests/balance`, 12 semillas, 125 min)
+
+Quien va a por ellos caza 1 de cada 3 que aparecen; el automático, ninguno. Los renaceres totales no cambian (81 antes y después).
+El primer renacer medio (24 semillas) pasa de 19:54 a 22:12 (+12 %) para un robot que persigue **todos** los voladores; sin perseguirlos es 20:19 (+2 %).

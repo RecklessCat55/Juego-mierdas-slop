@@ -78,6 +78,21 @@ add("sp_glitch_goose", "Glitch Goose", "Ganso Glitch", "Ganso Glitch")
 add("sp_void_axolotl", "Void Axolotl", "Ajolote del Vacío", "Axolote do Vazio")
 add("sp_cosmic_unicorn", "Cosmic Unicorn", "Unicornio Cósmico", "Unicórnio Cósmico")
 add("sp_galaxy_cat", "Galaxy Cat", "Gato Galaxia", "Gato Galáxia")
+add("sp_queen_bee", "Queen Bee", "Abeja Reina", "Abelha Rainha")
+add("sp_owl", "Owl", "Búho", "Coruja")
+add("sp_flying_fish", "Flying Fish", "Pez Volador", "Peixe-Voador")
+add("sp_goggle_vulture", "Goggle Vulture", "Buitre con Gafas", "Urubu de Óculos")
+add("sp_toucan", "Toucan", "Tucán", "Tucano")
+add("sp_bat", "Bat", "Murciélago", "Morcego")
+add("sp_snow_dragon", "Snow Dragon", "Dragón de Nieve", "Dragão de Neve")
+add("sp_dragonfly", "Dragonfly", "Libélula", "Libélula")
+add("sp_gummy_fairy", "Gummy Fairy", "Hada Gominola", "Fada de Goma")
+add("sp_drone", "Drone", "Dron", "Drone")
+add("sp_phoenix", "Phoenix", "Fénix", "Fênix")
+add("sp_star_whale", "Star Whale", "Ballena Estelar", "Baleia Estelar")
+add("r_Flyer", "🪽 Flyer", "🪽 Volador", "🪽 Voador")
+add("pop_air", "Air hit!", "¡En el aire!", "No ar!")
+add("tip_flyer", "Jump off the ramp!", "¡Salta por la rampa!", "Pule pela rampa!")
 
 add("size_1", "", "", "")
 add("size_2", "Big", "Grande", "Grande")
@@ -509,6 +524,8 @@ add("duel_t_bouncy", "Bounce", "Rebota", "Quica")
 add("duel_t_boom", "Boom", "Explota", "Explode")
 add("duel_t_heavy", "Heavy", "Pesado", "Pesado")
 add("duel_t_grit", "Stubborn", "Terco", "Teimoso")
+add("duel_t_fly", "Flies", "Vuela", "Voa")
+add("duel_over", "Flies over!", "¡Pasa por encima!", "Passa por cima!")
 add("duel_d_dodge", "Dodges one lost clash", "Esquiva un choque perdido", "Esquiva uma batida perdida")
 add("duel_d_shell", "Takes half of one lost clash", "Aguanta la mitad de un choque", "Aguenta metade de uma batida")
 add("duel_d_bouncy", "Bounces one push back", "Devuelve un empujón", "Devolve um empurrão")
@@ -520,6 +537,12 @@ add(
 	"O primeiro empurrão é forte: dobro se firmar"
 )
 add("duel_d_grit", "Wins its first tie", "Gana su primer empate", "Ganha o primeiro empate")
+add(
+	"duel_d_fly",
+	"Flies over one Stand firm (one per team)",
+	"Salta un Plantarse (uno por equipo)",
+	"Salta um Firmar (um por equipe)"
+)
 add("duel_win", "VICTORY!", "¡VICTORIA!", "VITÓRIA!")
 add("duel_lose", "Defeat", "Derrota", "Derrota")
 add("duel_draw", "Draw", "Empate", "Empate")

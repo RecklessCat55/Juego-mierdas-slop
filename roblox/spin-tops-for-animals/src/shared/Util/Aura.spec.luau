@@ -52,7 +52,7 @@ return function()
 		expect(SPECIAL).to.equal(6)
 	end)
 
-	it("las 54 especies tienen un cuerpo distinto con cada mutación", function()
+	it("las 66 especies tienen un cuerpo distinto con cada mutación", function()
 		local wrong: { string } = {}
 		for _, species in Species.list do
 			local seen: { [string]: number } = {}
@@ -221,6 +221,10 @@ return function()
 				expect(of("Secret", mutation, size)).to.equal("true 2 true true")
 			end
 		end
+		-- el volador brilla siempre; las alas de luz, sólo con mutación
+		expect(of("Flyer", 1, 1)).to.equal("true 0 false false")
+		expect(of("Flyer", 2, 1)).to.equal("true 0 true false")
+		expect(of("Flyer", rainbow, 4)).to.equal("true 1 true true")
 		expect(Aura.badges(Aura.wear("Common", 1, 1))).to.equal("")
 		expect(Aura.badges(Aura.wear("Common", 2, 1))).to.equal("✨")
 		expect(Aura.badges(Aura.wear("Legendary", 1, 1))).to.equal("✨💫")

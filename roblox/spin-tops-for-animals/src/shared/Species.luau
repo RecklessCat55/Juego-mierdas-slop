@@ -5,7 +5,7 @@
 	Strings. Los ids son permanentes: están en los guardados de los jugadores.
 ]]
 
-export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Secret"
+export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Secret" | "Flyer"
 export type Look = {
 	--- cuerpo: quad (4 patas), bird, blob, crab, turtle, fish, lizard
 	body: string,
@@ -23,12 +23,15 @@ export type Look = {
 	neck: number?,
 	legs: number?,
 }
-export type Species = { id: string, zone: number, rarity: Rarity, look: Look }
+--- `air` = vuela (docs/VOLADORES.md): sólo se caza saltando por la rampa
+export type Species = { id: string, zone: number, rarity: Rarity, look: Look, air: boolean? }
 
 local Species = {}
 
 Species.RARITIES = { "Common", "Rare", "Epic", "Legendary", "Secret" } :: { Rarity }
-Species.INCOME = { Common = 1, Rare = 3, Epic = 9, Legendary = 30, Secret = 150 } :: { [string]: number }
+--- «Flyer» (volador) no entra en RARITIES: gana como un legendario, no sale en el sorteo
+--- (sin peso) y su vida son toques (Config.Air.touches)
+Species.INCOME = { Common = 1, Rare = 3, Epic = 9, Legendary = 30, Secret = 150, Flyer = 30 } :: { [string]: number }
 Species.HP = { Common = 1, Rare = 2.1, Epic = 4.6, Legendary = 11, Secret = 40 } :: { [string]: number }
 Species.WEIGHT = { Common = 60, Rare = 27, Epic = 10, Legendary = 3, Secret = 0.2 } :: { [string]: number }
 
@@ -502,13 +505,85 @@ add(12, "Secret", "galaxy_cat", {
 	size = 1.7,
 })
 
+-- Voladores (docs/VOLADORES.md), uno por zona. SIEMPRE al final: los guardados y la red
+-- dependen del orden de esta lista.
+add(1, "Flyer", "queen_bee", { body = "flyer", main = "FFD021", belly = "FFF3B0", accent = "33261F", extra = "bee" })
+add(
+	2,
+	"Flyer",
+	"owl",
+	{ body = "flyer", main = "8A5A36", belly = "F1D7AE", accent = "5A3920", extra = "owl", size = 1.05 }
+)
+add(
+	3,
+	"Flyer",
+	"flying_fish",
+	{ body = "flyer", main = "38B6F0", belly = "E6F7FF", accent = "9BEBFF", extra = "flyfish" }
+)
+add(
+	4,
+	"Flyer",
+	"goggle_vulture",
+	{ body = "flyer", main = "4A3A42", belly = "F0B7A0", accent = "F4F0E6", extra = "vulture", size = 1.1 }
+)
+add(
+	5,
+	"Flyer",
+	"toucan",
+	{ body = "flyer", main = "252232", belly = "FFF6DC", accent = "FF5A2E", extra = "toucan", size = 1.05 }
+)
+add(6, "Flyer", "bat", { body = "flyer", main = "6A4A8C", belly = "B99AD9", accent = "3D2857", extra = "bat" })
+add(
+	7,
+	"Flyer",
+	"snow_dragon",
+	{ body = "flyer", main = "CDEBFF", belly = "FFFFFF", accent = "5AA9F0", extra = "snowdragon", size = 1.2 }
+)
+add(
+	8,
+	"Flyer",
+	"dragonfly",
+	{ body = "flyer", main = "2FBF9A", belly = "C9FFE9", accent = "8FF3FF", extra = "dragonfly" }
+)
+add(
+	9,
+	"Flyer",
+	"gummy_fairy",
+	{ body = "flyer", main = "FF7AC6", belly = "FFD1EC", accent = "8CF27A", extra = "fairy", size = 0.95 }
+)
+add(
+	10,
+	"Flyer",
+	"drone",
+	{ body = "flyer", main = "8E9BB0", belly = "3BE8FF", accent = "FF5A4D", extra = "drone", size = 1.1 }
+)
+add(
+	11,
+	"Flyer",
+	"phoenix",
+	{ body = "flyer", main = "FF5A1F", belly = "FFD23B", accent = "FF2E4C", extra = "phoenix", size = 1.2 }
+)
+add(
+	12,
+	"Flyer",
+	"star_whale",
+	{ body = "flyer", main = "3B2E8C", belly = "8FA8FF", accent = "FFE86B", extra = "starwhale", size = 1.35 }
+)
+
 Species.list = list
 Species.byId = {} :: { [string]: Species }
 Species.indexOf = {} :: { [string]: number }
+--- las de tierra de cada zona (sorteo, álbum de zona) y, aparte, su volador
 Species.byZone = {} :: { { Species } }
+Species.flyers = {} :: { Species }
 for index, species in list do
 	Species.byId[species.id] = species
 	Species.indexOf[species.id] = index
+	if species.rarity == "Flyer" then
+		species.air = true
+		Species.flyers[species.zone] = species
+		continue
+	end
 	local zone = Species.byZone[species.zone]
 	if not zone then
 		zone = {}

@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
+local Air = require(Shared.Util.Air)
 local AnimalArt = require(Shared.Art.AnimalArt)
 local Aura = require(Shared.Util.Aura)
 local Config = require(Shared.Config)
@@ -35,6 +36,7 @@ local Sfx = require(Kit.Sfx)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
+local Flap = require(script.Parent.Flap)
 local Specials = require(script.Parent.Specials)
 local Stage = require(script.Parent.Stage)
 
@@ -84,6 +86,9 @@ type View = {
 	aura: Specials.Handle?,
 	--- el aplastamiento en curso es un bote de gelatina
 	jelly: boolean,
+	--- sólo los voladores: sus alas y su sombra en el suelo
+	wings: Flap.Set?,
+	shadow: BasePart?,
 }
 
 type Fall = {
@@ -100,6 +105,8 @@ type Fall = {
 	dust: number,
 	--- se deshace donde estaba en vez de salir despedido
 	sinks: boolean,
+	--- un volador: "drop" cae a plomo, "away" se va volando
+	air: string?,
 }
 
 local Field = {}
@@ -118,6 +125,9 @@ local DUST = Color3.fromRGB(235, 222, 200)
 local SHELL = Color3.fromRGB(150, 225, 255)
 local SQUASH_TIME, JELLY_TIME, JUMP_TIME = 0.26, 0.5, 0.55
 local FALL_TIME, ROLL_TIME = 0.9, 0.65
+--- el volador: lo que tarda en estrellarse y en perderse de vista, y su sombra
+local DROP_TIME, AWAY_TIME = 0.8, 2
+local SHADE = Color3.fromRGB(30, 26, 50)
 --- nombres a la vez: paseando, y durante la tirada (sólo raros y el apuntado, y cerca)
 local NAMES = 3
 local NAMES_RUN = 2
@@ -126,6 +136,8 @@ local SIGN_WALK = UDim2.fromScale(9, 3.4)
 local SIGN_RUN = UDim2.new(4, 90, 1.5, 36)
 
 local views: { [number]: View } = {}
+--- voladores que se han ido sin que nadie los cazara: no se restauran
+local departed: { [number]: boolean } = {}
 local falls: { Fall } = {}
 local cracked: { [number]: boolean } = {}
 --- dónde va la peonza propia (nil = no hay tirada)
@@ -153,13 +165,35 @@ local function toAnimal(row: { number }): Types.Animal
 	}
 end
 
+local function flies(animal: Types.Animal): boolean
+	return Species.list[animal.species].air == true
+end
+
+--- Dónde está ahora en el suelo (el volador, su sombra).
+local function placeOf(animal: Types.Animal, now: number): (number, number)
+	if flies(animal) then
+		return Air.at(animal.seed, animal.zone, now)
+	end
+	return Herding.at(animal.seed, animal.zone, now)
+end
+
 function Field.positionOf(id: number): Vector3?
 	local animal = Field.animals[id]
 	if not animal then
 		return nil
 	end
-	local x, z = Herding.at(animal.seed, animal.zone, workspace:GetServerTimeNow())
+	local x, z = placeOf(animal, workspace:GetServerTimeNow())
 	return Vector3.new(x, 0, z)
+end
+
+--- El volador que anda ahora por la zona, si lo hay.
+function Field.flyer(zone: number): number?
+	for id, animal in Field.animals do
+		if animal.zone == zone and flies(animal) then
+			return id
+		end
+	end
+	return nil
 end
 
 function Field.radiusOf(id: number): number
@@ -365,8 +399,21 @@ local function buildView(animal: Types.Animal): View
 		size = animal.size,
 		scale = scale,
 		radius = radius,
-		walks = true,
+		walks = not species.air,
 	})
+	if species.air then
+		view.wings = Flap.of(model)
+		view.shadow = Make.part({
+			name = "Shadow",
+			shape = "cyl",
+			size = Vector3.new(0.15, radius * 1.8, radius * 1.8),
+			cframe = CFrame.new(0, -90, 0),
+			color = SHADE,
+			transparency = 0.55,
+			shadow = false,
+			parent = model,
+		})
+	end
 	if view.aura and not popped[animal.id] then
 		popped[animal.id] = true
 		Specials.burst(model)
@@ -518,7 +565,7 @@ local function pinned(animal: Types.Animal, x: number, z: number, dx: number, dz
 	end
 	local now = workspace:GetServerTimeNow()
 	for id, other in Field.animals do
-		if id ~= animal.id and other.zone == animal.zone then
+		if id ~= animal.id and other.zone == animal.zone and not flies(other) then
 			local ox, oz = Herding.at(other.seed, other.zone, now)
 			local reach = radius + Contact.animalRadius(other.species, other.size) + 0.5
 			local gx, gz = ox - x, oz - z
@@ -547,7 +594,8 @@ function Field.hit(id: number, amount: number, dx: number, dz: number, power: nu
 	end
 	Field.hurt(id, amount)
 	local view = views[id]
-	if view then
+	-- al volador no se le aplasta: lo suyo es caer (Field.knock)
+	if view and not flies(animal) then
 		local x, z = Herding.at(animal.seed, animal.zone, workspace:GetServerTimeNow())
 		if pinned(animal, x, z, dx, dz) then
 			-- estrujado: no tiene adónde ir
@@ -623,6 +671,10 @@ local function forget(animal: Types.Animal): View?
 		view.beam:Destroy()
 		view.beam = nil
 	end
+	if view and view.shadow then
+		view.shadow:Destroy()
+		view.shadow = nil
+	end
 	return view
 end
 
@@ -640,6 +692,9 @@ end
 
 --- Vuelve sin efectos uno que se dio por vencido antes de tiempo.
 function Field.restore(animal: Types.Animal)
+	if departed[animal.id] then
+		return
+	end
 	animal.hp = math.max(1, animal.hp)
 	Field.animals[animal.id] = animal
 	Field.version += 1
@@ -659,8 +714,9 @@ function Field.knock(id: number, mine: boolean, dx: number, dz: number): Vector3
 			deform(view, 0)
 		end
 		local species = Species.list[animal.species]
+		local up = if species.air then view.root.Position.Y else 0
 		Fx.burst(
-			position + Vector3.new(0, view.height / 2, 0),
+			position + Vector3.new(0, up + view.height / 2, 0),
 			Ui.RARITY[species.rarity],
 			if mine then 18 else 8,
 			view.scale
@@ -679,9 +735,40 @@ function Field.knock(id: number, mine: boolean, dx: number, dz: number): Vector3
 			radius = view.radius,
 			dust = 0,
 			sinks = style == "sink",
+			air = if species.air then "drop" else nil,
 		})
 	end
 	return position
+end
+
+--- Nadie lo ha cazado: se va volando.
+local function flee(id: number)
+	departed[id] = true
+	local animal = Field.animals[id]
+	if not animal then
+		return
+	end
+	local heading = Air.heading(animal.seed, animal.zone, workspace:GetServerTimeNow())
+	local view = forget(animal)
+	if view then
+		Specials.detach(view.model)
+		view.gui.Enabled = false
+		table.insert(falls, {
+			id = id,
+			model = view.model,
+			root = view.root,
+			from = view.root.CFrame,
+			dx = math.sin(heading),
+			dz = math.cos(heading),
+			t = 0,
+			roll = false,
+			height = view.height,
+			radius = view.radius,
+			dust = 0,
+			sinks = false,
+			air = "away",
+		})
+	end
 end
 
 --- Un grandullón no sale volando: rueda arrollando lo que pilla.
@@ -697,10 +784,27 @@ local function stepFalls(dt: number)
 	for index = #falls, 1, -1 do
 		local fall = falls[index]
 		fall.t += dt
-		local duration = if fall.roll then ROLL_TIME else FALL_TIME
+		local duration = if fall.air == "away"
+			then AWAY_TIME
+			elseif fall.air then DROP_TIME
+			elseif fall.roll then ROLL_TIME
+			else FALL_TIME
 		local t = math.min(1, fall.t / duration)
 		local from = fall.from
-		if fall.roll then
+		if fall.air == "away" then
+			fall.root.CFrame = from + Vector3.new(fall.dx * 70 * t, 45 * t * t, fall.dz * 70 * t)
+		elseif fall.air then
+			-- a plomo, dando vueltas, y aplastado contra el suelo
+			local down = math.min(1, t * 2.2)
+			local y = math.max(0.1, from.Y * (1 - down * down))
+			fall.root.CFrame = CFrame.new(from.X, y, from.Z) * from.Rotation * CFrame.Angles(0, t * 9, down * 0.4)
+			if down >= 1 and fall.dust <= 0 then
+				fall.dust = 1
+				local at = Vector3.new(from.X, 0.5, from.Z)
+				Fx.burst(at, DUST, 30, 2)
+				Stage.ring(at, 2, 20, Ui.WHITE, 0.4)
+			end
+		elseif fall.roll then
 			local distance = Config.Traits.heavyRoll * (1 - (1 - t) ^ 2)
 			local half = fall.height / 2
 			local axis = Vector3.yAxis:Cross(Vector3.new(fall.dx, 0, fall.dz))
@@ -742,6 +846,10 @@ function Field.pick(point: Vector2): (number?, number)
 	local best: number? = nil
 	local bestDistance = math.huge
 	for id, view in views do
+		-- al volador no se le apunta desde el suelo
+		if view.wings then
+			continue
+		end
 		local center = view.root.Position + Vector3.new(0, view.height * 0.5, 0)
 		local offset = center - ray.Origin
 		local along = offset:Dot(ray.Direction)
@@ -783,7 +891,20 @@ local function step(dt: number)
 	table.clear(frames)
 	for id, view in views do
 		local animal = Field.animals[id]
-		if animal then
+		local wings = view.wings
+		if animal and wings then
+			-- vuela: da vueltas a la altura del salto, sobre su sombra
+			local x, z = Air.at(animal.seed, animal.zone, now)
+			local y = Config.Air.height - view.height / 2 + math.sin(now * 3 + animal.seed) * 0.7
+			view.yaw = Air.heading(animal.seed, animal.zone, now) + math.pi
+			Flap.step(wings, now * 11 + animal.seed, if calm then 0.3 else 0.55)
+			table.insert(roots, view.root)
+			table.insert(frames, CFrame.new(x, y, z) * CFrame.Angles(0, view.yaw, 0))
+			if view.shadow then
+				table.insert(roots, view.shadow)
+				table.insert(frames, CFrame.new(x, 0.2, z) * CFrame.Angles(0, 0, math.pi / 2))
+			end
+		elseif animal then
 			local x, z = Herding.at(animal.seed, animal.zone, now)
 			local yaw = Herding.heading(animal.seed, now) + math.pi
 			local y = 0.1
@@ -897,11 +1018,13 @@ function Field.start()
 		table.clear(cracked)
 		table.clear(entered)
 		table.clear(popped)
+		table.clear(departed)
 		for _, row in rows do
 			Field.animals[row[1]] = toAnimal(row)
 		end
 		Field.version += 1
 	end)
+	Net.on("Gone", flee)
 	Net.on("Spawn", function(row: { number })
 		Field.animals[row[1]] = toAnimal(row)
 		Field.version += 1

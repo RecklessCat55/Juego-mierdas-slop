@@ -497,6 +497,53 @@ local function ram(state: State)
 	end
 end
 
+----- en el aire (docs/VOLADORES.md) -----
+
+--- El volador de la zona en la que está, si hay.
+local function flyerHere(state: State): Types.Animal?
+	local look = state.input.world.flyer
+	return if look then look(state.zone) else nil
+end
+
+--- Embestida hacia arriba: sólo en el salto de la rampa, con un volador en la zona y una
+--- vez por salto. La carga sólo se gasta si le da.
+local function rise(state: State, flight: RunState.Flight, wanted: { x: number, z: number })
+	local dx, dz = wanted.x - state.x, wanted.z - state.z
+	local angle = math.clamp(math.atan2(dx, math.max(0, dz)), -CONE, CONE)
+	local speed = speedOf(state) * Config.Dash.speed
+	local time = Config.Air.reach / speed
+	state.heading = angle
+	state.dashes += 1
+	flight.tried = true
+	flight.after = math.max(DT, flight.left - time)
+	flight.left = time
+	flight.vx, flight.vz = math.sin(angle) * speed, math.cos(angle) * speed
+	emit(state, KIND.Rise, state.charges, angle)
+end
+
+--- ¿Le da en este tramo de la subida? Si le da, cae con él y lo aplasta al aterrizar.
+local function touched(state: State, x1: number, z1: number, time: number): boolean
+	local flyer = flyerHere(state)
+	if not flyer then
+		return false
+	end
+	local x, z = where(state, flyer, state.t + time / 2)
+	local dx, dz = x1 - state.x, z1 - state.z
+	local span = dx * dx + dz * dz
+	local f = if span > 0 then math.clamp(((x - state.x) * dx + (z - state.z) * dz) / span, 0, 1) else 0
+	local reach = radiusOf(state) + animalRadius(flyer) + Config.Air.grace
+	if lengthOf(state.x + dx * f - x, state.z + dz * f - z) > reach then
+		return false
+	end
+	state.x += dx * f
+	state.z += dz * f
+	state.t += time * f
+	state.charges -= 1
+	state.flight = { vx = 0, vz = 0, left = Config.Air.drop, ramp = true, tried = true }
+	RunBlows.air(state, flyer, state.heading)
+	return true
+end
+
 --- Por el aire: recto y por encima de todo.
 local function glide(state: State, flight: RunState.Flight)
 	local time = math.min(DT, flight.left)
@@ -504,6 +551,9 @@ local function glide(state: State, flight: RunState.Flight)
 	state.heading = math.atan2(flight.vx, flight.vz)
 	local x1, z1 = ahead(state, lengthOf(flight.vx, flight.vz) * time)
 	flight.vx = math.sin(state.heading) * lengthOf(flight.vx, flight.vz)
+	if flight.after and touched(state, x1, z1, time) then
+		return
+	end
 	collect(state, x1, z1, time, 1)
 	state.spin -= lengthOf(x1 - state.x, z1 - state.z) * cfg.travelCost * state.rules.spinCost
 	state.x, state.z = x1, z1
@@ -511,6 +561,14 @@ local function glide(state: State, flight: RunState.Flight)
 	waypoint(state)
 	enterZone(state)
 	if flight.left <= 0.001 then
+		local after = flight.after
+		if after then
+			-- ha fallado: sigue cayendo, sin castigo y con su carga
+			local speed = speedOf(state)
+			flight.after, flight.left = nil, after
+			flight.vx, flight.vz = math.sin(state.heading) * speed, math.cos(state.heading) * speed
+			return
+		end
 		state.flight = nil
 		if flight.ramp then
 			local p = Config.Pickups
@@ -689,7 +747,13 @@ local function tick(state: State)
 	local wanted = state.wanted
 	if wanted and wanted.tick <= n and not state.lunge then
 		state.wanted = nil
-		if state.charges > 0 and n * DT >= cfg.launchTime / state.input.stats.speed then
+		local flight = state.flight
+		if flight and flight.ramp and (flight.tried or flyerHere(state)) then
+			-- saltando con un volador en la zona, la embestida va hacia arriba
+			if not flight.tried and state.charges > 0 then
+				rise(state, flight, wanted)
+			end
+		elseif state.charges > 0 and n * DT >= cfg.launchTime / state.input.stats.speed then
 			launch(state, wanted)
 		end
 	end

@@ -246,8 +246,8 @@ local function buildIndex(body: Frame)
 		Parent = body,
 	})
 	local holder = Ui.frame({
-		Size = UDim2.fromScale(0.97, 0.7),
-		Position = UDim2.fromScale(0.5, 0.98),
+		Size = UDim2.fromScale(0.97, 0.52),
+		Position = UDim2.fromScale(0.5, 0.79),
 		AnchorPoint = Vector2.new(0.5, 1),
 		BackgroundTransparency = 1,
 		Parent = body,
@@ -262,18 +262,78 @@ local function buildIndex(body: Frame)
 	local cards: { Frame } = {}
 
 	--- puntos encendidos: qué tamaños o acabados has visto
-	local function dots(parent: Instance, y: number, icons: { string }, lit: { boolean })
+	local function dots(parent: Instance, y: number, icons: { string }, lit: { boolean }, high: number?)
 		local width = 0.94 / #icons
 		for index, icon in icons do
 			Ui.text({
 				Text = icon,
 				stroke = false,
 				TextTransparency = if lit[index] then 0 else 0.8,
-				Size = UDim2.fromScale(width, 0.085),
+				Size = UDim2.fromScale(width, high or 0.085),
 				Position = UDim2.fromScale(0.03 + (index - 1) * width, y),
 				Parent = parent,
 			})
 		end
+	end
+
+	--- qué tamaños y qué acabados se han visto de una especie
+	local function marks(seen: { [string]: boolean }?): ({ boolean }, { boolean }, { string })
+		local sizes: { boolean }, finishes: { boolean } = {}, {}
+		for key in seen or ({} :: { [string]: boolean }) do
+			local parts = string.split(key, "_")
+			sizes[tonumber(parts[1]) or 1] = true
+			finishes[tonumber(parts[2]) or 1] = true
+		end
+		local icons: { string } = {}
+		for mutation, def in Species.MUTATIONS do
+			icons[mutation] = if mutation == 1 then "⚪" else def.icon
+		end
+		return sizes, finishes, icons
+	end
+
+	--- El volador de la zona tiene su propia fila, debajo de los de tierra.
+	local function flyerRow(species: Species.Species, seen: { [string]: boolean }?): Frame
+		local color = Ui.RARITY[species.rarity]
+		local row = Ui.frame({
+			Name = "Flyer",
+			Size = UDim2.fromScale(0.78, 0.18),
+			Position = UDim2.fromScale(0.5, 0.985),
+			AnchorPoint = Vector2.new(0.5, 1),
+			BackgroundColor3 = if seen then Ui.lighter(color, 0.6) else Ui.SOFT,
+			Parent = body,
+		}, { Ui.corner(0.2), Ui.stroke(2.5, if seen then color else Ui.GRAY) })
+		Preview.new(AnimalArt.pieces(species, 1), {
+			parent = row,
+			size = UDim2.fromScale(0.2, 0.96),
+			position = UDim2.fromScale(0.01, 0.02),
+			shadow = not seen,
+		})
+		Ui.text({
+			Text = if seen then Loc.t("sp_" .. species.id) else "???",
+			Size = UDim2.fromScale(0.36, 0.45),
+			Position = UDim2.fromScale(0.22, 0.08),
+			maxText = 28,
+			Parent = row,
+		})
+		Ui.text({
+			Text = Loc.t("r_" .. species.rarity),
+			TextColor3 = Ui.INK,
+			stroke = false,
+			Size = UDim2.fromScale(0.36, 0.36),
+			Position = UDim2.fromScale(0.22, 0.56),
+			maxText = 24,
+			Parent = row,
+		})
+		local right = Ui.frame({
+			Size = UDim2.fromScale(0.4, 1),
+			Position = UDim2.fromScale(0.59, 0),
+			BackgroundTransparency = 1,
+			Parent = row,
+		})
+		local sizes, finishes, icons = marks(seen)
+		dots(right, 0.12, { "S", "M", "L", "XL" }, sizes, 0.36)
+		dots(right, 0.54, icons, finishes, 0.36)
+		return row
 	end
 
 	local function paint()
@@ -335,20 +395,13 @@ local function buildIndex(body: Frame)
 				maxText = 22,
 				Parent = card,
 			})
-			local sizes: { boolean }, finishes: { boolean } = {}, {}
-			for key in seen or {} do
-				local parts = string.split(key, "_")
-				sizes[tonumber(parts[1]) or 1] = true
-				finishes[tonumber(parts[2]) or 1] = true
-			end
+			local sizes, finishes, icons = marks(seen)
 			dots(card, 0.76, { "S", "M", "L", "XL" }, sizes)
-			local icons: { string } = {}
-			for mutation, def in Species.MUTATIONS do
-				icons[mutation] = if mutation == 1 then "⚪" else def.icon
-			end
 			dots(card, 0.88, icons, finishes)
 			cards[order] = card
 		end
+		local flyer = Species.flyers[page]
+		table.insert(cards, flyerRow(flyer, index[flyer.id]))
 	end
 	local function turn(step: number)
 		page = (page - 1 + step) % #Zones + 1

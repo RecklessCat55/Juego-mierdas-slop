@@ -15,6 +15,8 @@ local list: Net.RemoteList = {
 	Spawn = { dir = "S2C" },
 	Mutate = { dir = "S2C" },
 	Heal = { dir = "S2C" },
+	--- (id): un volador que nadie ha cazado se va volando
+	Gone = { dir = "S2C" },
 	--- (userId, peonza, startedAt, zona, startX, perfecto, primer lote, semilla,
 	--- { stats, launch, unlocked, wallHp, focus, mods } para que quien conduce la calcule)
 	Run = { dir = "S2C" },

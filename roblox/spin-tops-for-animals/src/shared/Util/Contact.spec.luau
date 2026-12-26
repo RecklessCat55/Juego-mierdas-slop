@@ -21,7 +21,7 @@ return function()
 		return piece.p.X - ex, piece.p.X + ex, piece.p.Z - ez, piece.p.Z + ez
 	end
 
-	it("el radio de las 54 especies es el de su cuerpo (colas y orejas no cuentan)", function()
+	it("el radio de las 66 especies es el de su cuerpo (colas y orejas no cuentan)", function()
 		local wrong: { string } = {}
 		for index, species in Species.list do
 			local pieces = AnimalArt.pieces(species, 1)
@@ -46,7 +46,7 @@ return function()
 				table.insert(wrong, `{species.id}: {got} frente a {drawn}`)
 			end
 		end
-		expect(#Species.list).to.equal(54)
+		expect(#Species.list).to.equal(66)
 		expect(table.concat(wrong, "\n")).to.equal("")
 	end)
 

@@ -5,7 +5,7 @@
 			"Launch spinning tops into a field full of animals, make them dizzy and take them home! Every dizzy animal in your pen earns you cash, even while you are away.",
 			"",
 			"🌀 Stop the needle in the green for a PERFECT launch and chain combos",
-			"🐶 Find 54 animals in 12 zones, from the Meadow to The Void",
+			"🐶 Find 66 animals in 12 zones, from the Meadow to The Void",
 			"🌈 Watch the sky: the weather can turn animals Golden, Frozen, Shocked, Candy, Rainbow or Shadow",
 			"🧱 Break the walls to open new zones, and unlock tops with new tricks",
 			"👑 Every 10 minutes Nyx and her giant top take over the stadium. Beat her together with the whole server!",
@@ -17,7 +17,7 @@
 			"¡Lanza peonzas a un campo lleno de animales, maréalos y llévatelos a casa! Cada animal mareado de tu corral te da dinero, incluso cuando no estás.",
 			"",
 			"🌀 Para la aguja en lo verde para clavar un lanzamiento PERFECTO y encadena combos",
-			"🐶 Descubre 54 animales en 12 zonas, de la Pradera a El Vacío",
+			"🐶 Descubre 66 animales en 12 zonas, de la Pradera a El Vacío",
 			"🌈 Mira el cielo: según el tiempo, los animales salen de Oro, de Hielo, de Rayos, de Caramelo, Arcoíris o de Sombra",
 			"🧱 Rompe los muros para abrir zonas y consigue peonzas con trucos nuevos",
 			"👑 Cada 10 minutos, Nyx y su peonza gigante toman el estadio. ¡Vencedla entre todo el servidor!",
@@ -29,7 +29,7 @@
 			"Lance piões em um campo cheio de animais, deixe todos tontos e leve para casa! Cada animal tonto do seu curral rende dinheiro, até quando você não está.",
 			"",
 			"🌀 Pare a agulha no verde para um lançamento PERFEITO e encadeie combos",
-			"🐶 Descubra 54 animais em 12 zonas, da Campina até O Vazio",
+			"🐶 Descubra 66 animais em 12 zonas, da Campina até O Vazio",
 			"🌈 Olhe o céu: conforme o tempo, os animais ficam de Ouro, de Gelo, de Raios, de Doce, Arco-íris ou das Sombras",
 			"🧱 Quebre os muros para abrir zonas e consiga piões com truques novos",
 			"👑 A cada 10 minutos, a Nyx e seu pião gigante tomam o estádio. Vença com o servidor inteiro!",
@@ -122,8 +122,8 @@
 			}
 		},
 		"subido": {
-			"version": "12",
-			"huella": "82d8409b21ced46b"
+			"version": "13",
+			"huella": "0fa2d817b3f29d44"
 		},
 		"imagenes": {
 			"marketing/icono.png": {

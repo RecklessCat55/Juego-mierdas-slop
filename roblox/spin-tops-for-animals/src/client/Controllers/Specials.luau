@@ -908,7 +908,7 @@ end
 --- Empieza a cuidar un animal especial (nil si no tiene nada de especial).
 function Specials.attach(model: Model, root: BasePart, info: Info): Handle?
 	local rarity = info.species.rarity
-	local star = rarity == "Legendary" or rarity == "Secret"
+	local star = rarity == "Legendary" or rarity == "Secret" or rarity == "Flyer"
 	if info.mutation <= 1 and not star and info.size < 3 then
 		return nil
 	end

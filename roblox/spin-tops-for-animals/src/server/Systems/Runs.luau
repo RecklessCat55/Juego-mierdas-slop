@@ -86,19 +86,25 @@ local function catch(player: Player, animal: Types.Animal, combo: number)
 	local pet: Types.Pet = { s = species.id, z = animal.size, m = animal.mutation }
 	local mult = Runs.cashMultiplier(player)
 	local kept, cash, isNew = Progress.addPet(player, pet, combo, mult)
-	Stats.add(player, "knocks", 1)
-	if animal.size > 1 then
-		Stats.add(player, "bigs", 1)
-	end
-	if animal.mutation > 1 then
-		Stats.add(player, "mutants", 1)
-	end
-	if species.rarity ~= "Common" and species.rarity ~= "Rare" then
-		Stats.add(player, "epics", 1)
+	-- los voladores llevan su cuenta: las misiones de «vence» son de los de tierra
+	if species.air then
+		Stats.add(player, "flyers", 1)
+	else
+		Stats.add(player, "knocks", 1)
+		if animal.size > 1 then
+			Stats.add(player, "bigs", 1)
+		end
+		if animal.mutation > 1 then
+			Stats.add(player, "mutants", 1)
+		end
+		if species.rarity ~= "Common" and species.rarity ~= "Rare" then
+			Stats.add(player, "epics", 1)
+		end
 	end
 	Net.send(player, "Catch", animal.species, animal.size, animal.mutation, kept, cash, isNew, combo, mult)
 	-- las rarezas grandes se anuncian a todo el servidor
-	if species.rarity == "Secret" or animal.size == 4 or (species.rarity == "Legendary" and animal.mutation >= 5) then
+	local top = species.rarity == "Legendary" or species.rarity == "Flyer"
+	if species.rarity == "Secret" or animal.size == 4 or (top and animal.mutation >= 5) then
 		Net.sendAll("Shout", player.DisplayName, species.id, animal.size, animal.mutation)
 	end
 end
@@ -134,10 +140,13 @@ local function digest(run: Live, events: { Types.RunEvent })
 				addDue(run, event.t, function()
 					catch(player, animal, combo)
 				end)
-				Herd.refillAfter(
-					animal.zone,
-					event.t + seeds:range(Config.Animals.respawn[1], Config.Animals.respawn[2])
-				)
+				-- el volador llega a su hora, no se repone
+				if not Species.list[animal.species].air then
+					Herd.refillAfter(
+						animal.zone,
+						event.t + seeds:range(Config.Animals.respawn[1], Config.Animals.respawn[2])
+					)
+				end
 			end
 		elseif event.kind == KIND.Break then
 			addDue(run, event.t, function()
@@ -212,9 +221,21 @@ local function settle(player: Player)
 	pay(run, math.huge)
 end
 
-local function worldFor(player: Player, fallen: { [number]: Types.Animal }): RunSim.World
+--- Un volador cae para todos los que le han dado: quien lo remata lo cobra con su
+--- caída; los demás, en ese momento. Una copia para cada quien.
+local function share(killer: Player, animal: Types.Animal)
+	for other in Herd.takers(animal.id) do
+		if other ~= killer and other.Parent then
+			catch(other, animal, 1)
+		end
+	end
+end
+
+--- (pública para que las partidas de prueba den toques como los daría una tirada)
+function Runs.worldFor(player: Player, fallen: { [number]: Types.Animal }): RunSim.World
 	return {
 		inZone = Herd.inZone,
+		flyer = Herd.flyer,
 		get = function(id: number): Types.Animal?
 			return Herd.animals[id]
 		end,
@@ -223,8 +244,15 @@ local function worldFor(player: Player, fallen: { [number]: Types.Animal }): Run
 			if not animal then
 				return 0
 			end
+			local air = Species.list[animal.species].air
+			if air then
+				Herd.touch(id, player)
+			end
 			if Herd.hurt(id, amount) then
 				fallen[id] = animal
+				if air then
+					share(player, animal)
+				end
 			end
 			return animal.hp
 		end,
@@ -315,7 +343,7 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 		mods = mods,
 		top = data.top,
 		launch = mult,
-		world = worldFor(player, fallen),
+		world = Runs.worldFor(player, fallen),
 		now = startedAt,
 		startZone = data.start,
 		startX = startX,

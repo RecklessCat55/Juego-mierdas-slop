@@ -101,6 +101,8 @@ export type RunStats = {
 	revive: number,
 	--- la embestida ayuda también fuera de la zona 1 (primeras tiradas)
 	guide: boolean?,
+	--- aún no ha cazado ningún volador: el primero le cae de un toque
+	firstFlyer: boolean?,
 }
 
 --- Un suceso de la tirada (números en RunSim.KIND). (t, x, z) es SIEMPRE dónde está
@@ -130,6 +132,7 @@ export type RunStats = {
 ---   Tackle    animal                    daño     ¡PLACAJE!
 ---   Mud       0                         1 / 0    entra o sale del barro
 ---   Jump      0                         segundos salta la rampa (al caer, Boom)
+---   Air       animal volador            toques  embestida hacia arriba que le da
 ---
 --- La peonza sólo avanza (±45°). Tras un Bumper, o tras golpear a un `bouncy`, el
 --- tramo siguiente es un SALTO por encima (en planta lo cruza).

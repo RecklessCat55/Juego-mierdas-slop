@@ -145,6 +145,32 @@ Config.Traits = {
 	heavyPower = 2,
 }
 
+--- Animales voladores (docs/VOLADORES.md; la posición la calcula Util/Air)
+Config.Air = {
+	--- toques que aguanta, sea cual sea la fuerza
+	touches = 3,
+	--- segundos que se queda y cada cuánto aparece uno en cada zona
+	stay = 75,
+	every = { 120, 180 },
+	--- el primero de cada zona, al arrancar el servidor
+	first = { 20, 150 },
+	--- altura a la que vuela (la del salto de la rampa)
+	height = 12,
+	--- dan vueltas alrededor de un punto `ahead` studs por delante de la rampa (nunca más
+	--- allá de `far` dentro de la zona, para que el muro no tape el salto)
+	ahead = 22,
+	far = 108,
+	orbit = 7,
+	--- vueltas: radianes por segundo, y segundos que tarda en ir a la rampa del turno nuevo
+	turn = 1.1,
+	glide = 3,
+	--- embestida hacia arriba: hasta dónde llega y margen de roce (studs)
+	reach = 22,
+	grace = 0.5,
+	--- segundos que tarda en caer con él
+	drop = 0.25,
+}
+
 --- Recargas y champiñones (Util/Pickups)
 Config.Pickups = {
 	mud = 2,

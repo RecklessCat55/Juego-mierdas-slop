@@ -32,6 +32,7 @@ local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
 local Field = require(script.Parent.Field)
+local Flap = require(script.Parent.Flap)
 local Launcher = require(script.Parent.Launcher)
 local PenView = require(script.Parent.PenView)
 local Specials = require(script.Parent.Specials)
@@ -46,6 +47,8 @@ type Pet = {
 	height: number,
 	--- su número, para abrir la ficha
 	id: number,
+	--- sólo los voladores: no pisan el corral, lo sobrevuelan
+	wings: Flap.Set?,
 }
 --- un toque es corto y no se mueve; arrastrando se gira la cámara
 local TAP_PIXELS, TAP_SECONDS = 16, 0.5
@@ -131,7 +134,23 @@ local function makePet(
 		income = 0,
 		height = height,
 		id = 0,
+		wings = if species.air then Flap.of(model) else nil,
 	}
+end
+
+--- Por dónde se le ve: los de tierra, en su sitio; los voladores, donde vayan.
+local function spot(pet: Pet): Vector3
+	return if pet.wings then pet.root.Position else pet.home.Position
+end
+
+--- Un volador da vueltas por encima de los demás.
+local function flight(pet: Pet, now: number): CFrame
+	local t = now * 0.8 + pet.phase
+	local center = pet.home.Position
+	local y = 9 + pet.phase % 2.5 + math.sin(now * 2.4 + pet.phase) * 0.5
+	local at = center + Vector3.new(math.cos(t) * 5, y, math.sin(t) * 4)
+	-- mira hacia donde va
+	return CFrame.lookAt(at, at + Vector3.new(-math.sin(t) * 5, 0, math.cos(t) * 4))
 end
 
 --- Reconstruye sólo los huecos que han cambiado.
@@ -205,6 +224,12 @@ local function step()
 		for _, pet in pets do
 			local t = now * 2.2 + pet.phase
 			table.insert(roots, pet.root)
+			local wings = pet.wings
+			if wings then
+				Flap.step(wings, now * 11 + pet.phase, 0.5)
+				table.insert(frames, flight(pet, now))
+				continue
+			end
 			-- giran mareados, tambaleándose
 			table.insert(
 				frames,
@@ -230,7 +255,7 @@ local function payday()
 		total += other.income
 	end
 	local share = Store.number("cps") * pet.income / math.max(1e-9, total)
-	Fx.number(pet.home.Position + Vector3.new(0, pet.height, 0), "+" .. Fmt.cash(share), Ui.GREEN, 0.7)
+	Fx.number(spot(pet) + Vector3.new(0, pet.height, 0), "+" .. Fmt.cash(share), Ui.GREEN, 0.7)
 end
 
 --- Cuántos duermen, sobre tu casita (sólo la tuya).
@@ -267,6 +292,59 @@ local function paintLodge()
 	signText.Text = "💤 " .. Loc.t("pets_lodge", { a = #lodge, b = Config.Pen.lodge })
 end
 
+--- Al lado de tu casita, la percha donde duermen tus voladores.
+local PERCHED = 3
+local perch: Model? = nil
+local perched = ""
+
+local function paintPerch()
+	local index = Store.get("plot")
+	local lodge = Store.get("lodge")
+	if not index or not lodge then
+		return
+	end
+	local asleep: { any } = {}
+	for _, pet in lodge do
+		local species = Species.byId[pet.s]
+		if species and species.air and #asleep < PERCHED then
+			table.insert(asleep, pet)
+		end
+	end
+	local key = tostring(index)
+	for _, pet in asleep do
+		key ..= `/{pet.s}{pet.z}{pet.m}`
+	end
+	if key == perched then
+		return
+	end
+	perched = key
+	if perch then
+		perch:Destroy()
+		perch = nil
+	end
+	if #asleep == 0 then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "Perch"
+	local at = Layout.lodge(index) + Vector3.new(8, 0, 0)
+	local wood = Color3.fromRGB(150, 98, 55)
+	local function pole(size: Vector3, offset: Vector3)
+		Make.part({ name = "Pole", size = size, cframe = CFrame.new(at + offset), color = wood, parent = model })
+	end
+	pole(Vector3.new(0.5, 4, 0.5), Vector3.new(0, 2, -4))
+	pole(Vector3.new(0.5, 4, 0.5), Vector3.new(0, 2, 4))
+	pole(Vector3.new(0.4, 0.4, 8.6), Vector3.new(0, 4, 0))
+	for slot, pet in asleep do
+		local species = Species.byId[pet.s]
+		local rig, root = Make.rig(pet.s, AnimalArt.pieces(species, pet.m), 0.5)
+		root.CFrame = CFrame.new(at + Vector3.new(0, 4, (slot - 2) * 2.8)) * CFrame.Angles(0, math.pi, 0)
+		rig.Parent = model
+	end
+	model.Parent = folder
+	perch = model
+end
+
 --- Tu animal (o tu casita: número nil) bajo un punto de la pantalla, y a qué distancia.
 local function under(point: Vector2): (number?, number?)
 	local index = Store.get("plot")
@@ -293,7 +371,7 @@ local function under(point: Vector2): (number?, number?)
 	end
 	local none: { Pet } = {}
 	for _, pet in plots[index] or none do
-		try(pet.home.Position + Vector3.new(0, pet.height * 0.5, 0), math.max(2.4, pet.height * 0.6), pet.id)
+		try(spot(pet) + Vector3.new(0, pet.height * 0.5, 0), math.max(2.4, pet.height * 0.6), pet.id)
 	end
 	-- la casita abre la ventana, pero sólo cuando ya hay algo que mirar en ella
 	local lodge = Store.get("lodge")
@@ -369,6 +447,7 @@ function PlotView.start()
 	end
 	for _, key in { "plot", "lodge" } do
 		Store.on(key, paintLodge)
+		Store.on(key, paintPerch)
 	end
 	watchTaps()
 	RunService.Heartbeat:Connect(step)

@@ -17,11 +17,12 @@ type Quest = {
 
 local Goals = {}
 
---- ¿Quedan tantas especies por descubrir? Los secretos no cuentan: casi nunca salen.
+--- ¿Quedan tantas especies por descubrir? Los secretos no cuentan (casi nunca salen) ni
+--- los voladores (hay que cazarlos saltando).
 local function unseen(data: any, missing: number): boolean
 	local left = 0
 	for _, species in Species.list do
-		if species.rarity ~= "Secret" and not data.index[species.id] then
+		if species.rarity ~= "Secret" and not species.air and not data.index[species.id] then
 			left += 1
 		end
 	end
@@ -93,6 +94,6 @@ Goals.gifts = {
 } :: { { minutes: number, reward: Reward } }
 
 --- Consejos que se dan una sola vez (Controllers/Coach)
-Goals.tips = { "green", "wall", "pens", "auto", "rebirth", "perks", "nyx", "dash", "fav" }
+Goals.tips = { "green", "wall", "pens", "auto", "rebirth", "perks", "nyx", "dash", "fav", "flyer" }
 
 return Goals

@@ -18,6 +18,8 @@
 	  boom    al caer, marea al rival
 	  heavy   en su primer choque ganado empuja más: el doble si estaba plantado
 	  grit    (los que no tienen rasgo) en su primer empate no se marea y el rival el doble
+  fly     (voladores) pasa por encima de una jugada de Plantarse: esa no la pierde.
+          Sólo uno por equipo y duelo: con tres, repetir Embestir ganaba 3 de cada 4
 ]]
 
 local Config = require(script.Parent.Parent.Config)
@@ -40,6 +42,7 @@ DuelSim.TRAIT_ICONS = {
 	boom = "💣",
 	heavy = "🏋️",
 	grit = "💪",
+	fly = "🪽",
 } :: { [string]: string }
 
 export type Fighter = {
@@ -85,13 +88,19 @@ function DuelSim.quality(pet: Types.Pet): number
 	if not species then
 		return 0
 	end
-	local rarity = (table.find(Species.RARITIES, species.rarity) or 1) - 1
+	-- un volador vale como un legendario
+	local name: Species.Rarity = if species.air then "Legendary" else species.rarity
+	local rarity = (table.find(Species.RARITIES, name) or 1) - 1
 	return 0.5 * rarity / (#Species.RARITIES - 1)
 		+ 0.25 * (pet.z - 1) / (#Species.SIZES - 1)
 		+ 0.25 * (pet.m - 1) / (#Species.MUTATIONS - 1)
 end
 
 function DuelSim.trait(species: string): string
+	local entry = Species.byId[species]
+	if entry and entry.air then
+		return "fly"
+	end
 	return Traits.byId[species] or "grit"
 end
 
@@ -155,6 +164,16 @@ function DuelSim.left(state: State, side: number): number
 	return math.max(0, #own.team - own.at + 1)
 end
 
+--- ¿Ya ha pasado por encima algún volador de este lado?
+local function flown(side: Side): boolean
+	for _, fighter in side.team do
+		if fighter.trait == "fly" and fighter.used then
+			return true
+		end
+	end
+	return false
+end
+
 --- Un choque. Una jugada `nil` es de quien no ha elegido: sale al azar.
 function DuelSim.step(state: State, first: number?, second: number?, rng: Rng.Rng): (State, Round)
 	assert(state.winner == nil, "el duelo ya ha acabado")
@@ -198,6 +217,10 @@ function DuelSim.step(state: State, first: number?, second: number?, rng: Rng.Rn
 				break
 			end
 		end
+	elseif moves[winner] == DuelSim.PLANT and ready(3 - winner, "fly") and not flown(nextState.sides[3 - winner]) then
+		-- el volador pasa por encima: nadie gana este choque
+		spend(3 - winner)
+		round.clash = 0
 	else
 		local loser = 3 - winner
 		local push = d.hit * fighters[winner].power

@@ -32,6 +32,10 @@ end
 
 function Economy.animalHp(speciesIndex: number, size: number, mutation: number, zone: number): number
 	local species = Species.list[speciesIndex]
+	if species.air then
+		-- el volador aguanta toques, no daño
+		return Config.Air.touches
+	end
 	local a = Config.Animals
 	return math.ceil(
 		a.hpBase

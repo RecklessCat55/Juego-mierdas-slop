@@ -150,6 +150,35 @@ return function()
 			expect(round.hit[2]).to.equal(Config.Duel.boom)
 		end)
 
+		it("el volador pasa por encima de un Plantarse, una sola vez, y sólo de eso", function()
+			local state, first = once("owl", RAM, PLANT)
+			expect(first.used[1]).to.equal("fly")
+			expect(first.clash).to.equal(0)
+			expect(first.hit[1]).to.equal(0)
+			expect(first.hit[2]).to.equal(0)
+			local _, second = DuelSim.step(state, RAM, PLANT, Rng.new(1))
+			expect(second.used[1]).to.equal("")
+			expect(second.hit[1] > 0).to.equal(true)
+			local _, other = once("owl", AIM, RAM)
+			expect(other.used[1]).to.equal("")
+			expect(other.hit[1] > 0).to.equal(true)
+		end)
+
+		it("con tres voladores sólo uno por equipo pasa por encima", function()
+			local state = DuelSim.new(
+				{ pet("owl"), pet("bat"), pet("drone") },
+				{ pet("chick"), pet("chick"), pet("chick") }
+			)
+			local rng = Rng.new(1)
+			local passes = 0
+			while state.winner == nil do
+				local nextState, round = DuelSim.step(state, RAM, PLANT, rng)
+				passes += if round.used[1] == "fly" then 1 else 0
+				state = nextState
+			end
+			expect(passes).to.equal(1)
+		end)
+
 		it("el terco gana su primer empate", function()
 			local state = DuelSim.new({ pet("chick") }, { pet("bunny") })
 			local _, round = DuelSim.step(state, RAM, RAM, Rng.new(1))
@@ -173,9 +202,10 @@ return function()
 
 		it("repetir siempre lo mismo apenas da ventaja contra quien juega al azar", function()
 			local team = extremes(false)
-			for _, trait in { "grit", "dodge", "shell", "bouncy", "boom", "heavy" } do
-				-- en el pesado plantarse rinde un poco más: es su carácter, y se ve
-				local edge = if trait == "heavy" then 0.15 else 0.06
+			for _, trait in { "grit", "dodge", "shell", "bouncy", "boom", "heavy", "fly" } do
+				-- en el pesado plantarse rinde un poco más y en el volador embestir: es su
+				-- carácter, y se ve
+				local edge = if trait == "heavy" or trait == "fly" then 0.15 else 0.06
 				for move = 1, 3 do
 					local share = rate(three(team[trait]), three(team[trait]), 2000, 20 + move, function()
 						return move

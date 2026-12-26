@@ -173,6 +173,8 @@ function Progress.runStats(player: Player): Types.RunStats?
 	if (data.stats.launches or 0) < Config.Run.guideRuns then
 		stats.guide = true
 	end
+	-- el primer volador de cada cual cae de un toque
+	stats.firstFlyer = (data.stats.flyers or 0) == 0
 	return stats
 end
 

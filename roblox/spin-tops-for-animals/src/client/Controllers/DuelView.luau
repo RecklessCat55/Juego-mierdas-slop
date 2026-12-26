@@ -968,8 +968,9 @@ local function onClash(info: any)
 		if mine ~= token then
 			return
 		end
-		verdict.Text = if info.win > 0
-			then Loc.t("duel_push")
+		verdict.Text = if table.find(info.used, "fly")
+			then Loc.t("duel_over")
+			elseif info.win > 0 then Loc.t("duel_push")
 			elseif info.win < 0 then Loc.t("duel_pushed")
 			else Loc.t("duel_tie")
 		verdict.TextColor3 = if info.win > 0 then Ui.GREEN elseif info.win < 0 then Ui.RED else Ui.YELLOW

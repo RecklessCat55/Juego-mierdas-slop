@@ -34,6 +34,12 @@ end
 --- reposiciones ya programadas: cuentan como presentes para no adelantarlas
 local coming: { [number]: number } = {}
 local lastHurt: { [number]: number } = {}
+--- los voladores (docs/VOLADORES.md), aparte del rebaño de tierra: uno por zona, a
+--- qué hora llega el siguiente, a cuál se va éste y quién le ha dado
+local flyers: { [number]: Types.Animal } = {}
+local arrives: { number } = {}
+local leaves: { number } = {}
+local touched: { [number]: { [Player]: boolean } } = {}
 --- zona en la que está jugando cada uno (para poblar más donde hay más gente)
 local zoneOf: { [Player]: number } = {}
 
@@ -77,13 +83,50 @@ local function hasStar(zone: number): boolean
 	return false
 end
 
+--- El que vuela ahora por una zona, si lo hay.
+function Herd.flyer(zone: number): Types.Animal?
+	return flyers[zone]
+end
+
+--- Alguien le ha dado a un volador: si cae, se lleva uno.
+function Herd.touch(id: number, player: Player)
+	local who = touched[id]
+	if not who then
+		who = {}
+		touched[id] = who
+	end
+	who[player] = true
+end
+
+--- Quién le ha dado a ese volador (sólo una vez: después se olvida).
+function Herd.takers(id: number): { [Player]: boolean }
+	local who = touched[id] or {}
+	touched[id] = nil
+	return who
+end
+
+local function forgetFlyer(animal: Types.Animal)
+	Herd.animals[animal.id] = nil
+	flyers[animal.zone] = nil
+end
+
+--- Nadie lo ha cazado: se va volando.
+local function leave(animal: Types.Animal)
+	forgetFlyer(animal)
+	touched[animal.id] = nil
+	Net.sendAll("Gone", animal.id)
+end
+
 --- Crea un animal concreto (lo usan la aparición normal y las pruebas).
 function Herd.create(zone: number, species: number, size: number, mutation: number): Types.Animal
 	nextId += 1
 	local hp = Economy.animalHp(species, size, mutation, zone)
+	local air = Species.list[species].air
 	local seats: { number } = {}
-	for index, other in byZone[zone] do
-		seats[index] = other.seed
+	if not air then
+		for index, other in byZone[zone] do
+			seats[index] = other.seed
+		end
 	end
 	local animal: Types.Animal = {
 		id = nextId,
@@ -91,12 +134,22 @@ function Herd.create(zone: number, species: number, size: number, mutation: numb
 		species = species,
 		size = size,
 		mutation = mutation,
-		seed = Herding.seat(rng, seats, size),
+		seed = if air then rng:int(1, 60000) else Herding.seat(rng, seats, size),
 		hp = hp,
 		maxHp = hp,
 	}
+	if air then
+		-- uno por zona a la vez
+		local old = flyers[zone]
+		if old then
+			leave(old)
+		end
+		flyers[zone] = animal
+		leaves[zone] = now() + Config.Air.stay
+	else
+		table.insert(byZone[zone], animal)
+	end
 	Herd.animals[nextId] = animal
-	table.insert(byZone[zone], animal)
 	Net.sendAll("Spawn", row(animal))
 	return animal
 end
@@ -111,6 +164,27 @@ local function spawnIn(zone: number)
 		mutationMult = LiveConfig.number("mutation_mult"),
 	})
 	Herd.create(zone, species, size, mutation)
+end
+
+--- El volador de cada zona llega a su hora, se queda un rato y se va.
+local function fly()
+	local at = now()
+	for zone = 1, Config.World.zones do
+		local flyer = flyers[zone]
+		if flyer and at >= leaves[zone] then
+			leave(flyer)
+		end
+		if at >= arrives[zone] then
+			arrives[zone] = at + rng:range(Config.Air.every[1], Config.Air.every[2])
+			local _, size, mutation = Herding.roll(rng, zone, {
+				weatherChance = 0,
+				weatherMutation = 1,
+				needsStar = false,
+				mutationMult = LiveConfig.number("mutation_mult"),
+			})
+			Herd.create(zone, Species.indexOf[Species.flyers[zone].id], size, mutation)
+		end
+	end
 end
 
 function Herd.snapshot(): { { number } }
@@ -129,6 +203,14 @@ function Herd.hurt(id: number, amount: number): Types.Animal?
 		return nil
 	end
 	animal.hp = math.max(0, animal.hp - amount)
+	if Species.list[animal.species].air then
+		-- sus toques no se curan: duran hasta que se va
+		if animal.hp > 0 then
+			return nil
+		end
+		forgetFlyer(animal)
+		return animal
+	end
 	lastHurt[id] = os.clock()
 	if animal.hp > 0 then
 		return nil
@@ -226,6 +308,7 @@ function Herd.start()
 		for _ = 1, Config.Animals.perZone do
 			spawnIn(zone)
 		end
+		arrives[zone] = now() + rng:range(Config.Air.first[1], Config.Air.first[2])
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		zoneOf[player] = nil
@@ -236,6 +319,7 @@ function Herd.start()
 			task.wait(3)
 			ticks += 1
 			regenerate()
+			fly()
 			if ticks % 2 == 0 then
 				strikeFromSky()
 			end

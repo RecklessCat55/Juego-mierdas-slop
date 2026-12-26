@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
+local Air = require(Shared.Util.Air)
 local Config = require(Shared.Config)
 local Contact = require(Shared.Util.Contact)
 local Herding = require(Shared.Util.Herding)
@@ -18,8 +19,10 @@ local Pickups = require(Shared.Util.Pickups)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
+local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
+local Field = require(script.Parent.Field)
 local Stage = require(script.Parent.Stage)
 
 type Cap = { part: BasePart, weld: Weld, size: Vector3, at: CFrame }
@@ -367,6 +370,55 @@ local function want(id: number, kind: string, zone: number, x: number, z: number
 	end
 end
 
+--- Con un volador en la zona la rampa brilla y una línea de puntos marca el salto.
+--- El primero es el brillo de la rampa; el resto, los puntos.
+local jumps: { [number]: { BasePart } } = {}
+local DOTS = 9
+
+local function paintJump(zone: number, turn: number, on: boolean)
+	local parts = jumps[zone]
+	if not on then
+		if parts and parts[1].Parent then
+			for _, part in parts do
+				part.Parent = nil
+			end
+		end
+		return
+	end
+	if not parts then
+		local made: { BasePart } = {}
+		for index = 0, DOTS do
+			local size = Config.Pickups.rampRadius * 2.8
+			made[index + 1] = Make.part({
+				name = "Jump",
+				shape = if index == 0 then "cyl" else "ball",
+				size = if index == 0 then Vector3.new(0.2, size, size) else Vector3.one * 1.1,
+				cframe = CFrame.new(0, -60, 0),
+				color = Ui.RARITY.Flyer,
+				material = neon,
+				transparency = if index == 0 then 0.45 else 0.15,
+				shadow = false,
+			})
+		end
+		jumps[zone], parts = made, made
+	end
+	local slope = Pickups.ramp(zone, turn)
+	local x, z = Air.center(zone, turn)
+	local from = Layout.place(zone, slope.x, slope.z)
+	local goal = Vector3.new(x, 0, z)
+	local settings = Store.get("settings")
+	local low = settings ~= nil and settings.low == true
+	for index, part in parts :: { BasePart } do
+		local t = (index - 1) / DOTS
+		local lift = math.sin(t * math.pi / 2) * Config.Air.height
+		part.CFrame = if index == 1
+			then CFrame.new(from + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+			else CFrame.new(from:Lerp(goal, t) + Vector3.new(0, lift + 1, 0))
+		-- en modo ligero, la mitad de puntos
+		part.Parent = if index > 1 and low and index % 2 == 0 then nil else folder
+	end
+end
+
 --- Las zonas a la vista y lo que hay ahora en ellas. Las recargas, el barro y la
 --- rampa cambian con el turno (su clave lo lleva); los champiñones van en -id.
 local function refresh()
@@ -375,7 +427,9 @@ local function refresh()
 	table.clear(wanted)
 	for zone = 1, Config.World.zones do
 		local start = Herding.zoneStart(zone)
-		if start + Config.World.zoneLength > z - 60 and start < z + 190 then
+		local near = start + Config.World.zoneLength > z - 60 and start < z + 190
+		paintJump(zone, turn, near and Field.flyer(zone) ~= nil)
+		if near then
 			local list = Pickups.at(zone, turn)
 			if extra then
 				table.insert(list, Pickups.extra(zone, turn))

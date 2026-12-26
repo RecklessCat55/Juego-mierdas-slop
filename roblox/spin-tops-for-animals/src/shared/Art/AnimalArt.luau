@@ -9,6 +9,9 @@
 	`gest:<gesto>` es el gesto de un secreto y el sufijo `~x` lo que hace su
 	mutación (`~w` ola de color, `~g` brillo, `~k` parpadeo, `~b` rayo, `~v` velo).
 	Ninguna de estas piezas cuenta para el contacto (se mide sin mutación).
+
+	Los voladores (`body = "flyer"`, docs/VOLADORES.md) no tienen patas; las piezas
+	`Wing…L/R` aletean y las `Rotor` giran (Controllers/Field y PlotView).
 ]]
 
 local Make = require(script.Parent.Parent.Kit.Make)
@@ -37,6 +40,257 @@ type Anatomy = { trunk: Block, head: Block }
 
 local function block(y: number, z: number, w: number, h: number, d: number): Block
 	return { y = y, z = z, w = w, h = h, d = d }
+end
+
+--- El cuerpo de cada volador: tronco, cabeza, alas y lo suyo. Devuelve además dónde van
+--- los ojos (separación, alto, frente y tamaño; tamaño 0 = sin ojos).
+local function flyer(list: { Piece }, look: Look): (Block, Block, { number })
+	local main, belly, accent = Color3.fromHex(look.main), Color3.fromHex(look.belly), Color3.fromHex(look.accent)
+	local orange = Color3.fromHex("FFA52E")
+	local function box(at: Vector3, size: Vector3, color: Color3, turn: Vector3?, material: Enum.Material?): Piece
+		local piece: Piece = { z = size, p = at, c = color, r = turn, m = material }
+		table.insert(list, piece)
+		return piece
+	end
+	--- la misma pieza a izquierda y derecha (con `name`, «…L» y «…R»)
+	local function pair(at: Vector3, size: Vector3, color: Color3, turn: Vector3?, name: string?, see: number?)
+		for _, side in { -1, 1 } do
+			local piece = box(
+				Vector3.new(side * at.X, at.Y, at.Z),
+				size,
+				color,
+				if turn then Vector3.new(turn.X, side * turn.Y, side * turn.Z) else nil
+			)
+			piece.n = if name then name .. (if side < 0 then "L" else "R") else nil
+			piece.t = see
+		end
+	end
+	--- alas de dos tramos, con la punta de otro color
+	local function wings(at: Vector3, span: number, chord: number, color: Color3, tip: Color3, see: number?)
+		pair(at + Vector3.new(span * 0.3, 0, 0), Vector3.new(span * 0.6, 0.25, chord), color, nil, "Wing", see)
+		pair(
+			at + Vector3.new(span * 0.78, 0, chord * 0.12),
+			Vector3.new(span * 0.45, 0.2, chord * 0.65),
+			tip,
+			nil,
+			"Wing",
+			see
+		)
+	end
+
+	local extra = look.extra
+	local v = Vector3.new
+	local trunk: Block = block(1.7, 0.2, 2.2, 2.0, 2.6)
+	local head: Block = block(2.5, -1.6, 2.0, 1.8, 1.7)
+	local eyes = { 0.55, 2.65, -2.48, 0.9 }
+	--- el tronco y la cabeza del que se esté montando
+	local function body(color: Color3, front: Color3)
+		local t = trunk :: Block
+		box(v(0, t.y, t.z), v(t.w, t.h, t.d), color)
+		box(v(0, t.y - t.h * 0.28, t.z - 0.1), v(t.w * 0.82, t.h * 0.5, t.d * 0.95), front)
+	end
+	local function skull(color: Color3)
+		local h = head :: Block
+		box(v(0, h.y, h.z), v(h.w, h.h, h.d), color)
+	end
+
+	if extra == "bee" then
+		body(main, belly)
+		for i = 0, 1 do
+			box(v(0, trunk.y, 0.15 + i * 0.95), v(2.3, 2.1, 0.45), accent)
+		end
+		box(v(0, 1.6, 1.85), v(0.6, 0.6, 0.9), accent)
+		box(v(0, 1.55, 2.45), v(0.25, 0.25, 0.5), accent)
+		skull(main)
+		-- antenas y corona: es la reina
+		pair(v(0.55, 3.75, -1.9), v(0.16, 0.9, 0.16), accent, v(0, 0, -22))
+		pair(v(0.75, 4.2, -1.9), v(0.34, 0.34, 0.34), accent)
+		box(v(0, 3.55, -1.4), v(1.0, 0.35, 0.8), Color3.fromHex("FFB300"), nil, Enum.Material.Neon)
+		for i = -1, 1 do
+			box(v(i * 0.38, 3.9, -1.4), v(0.22, 0.45, 0.22), Color3.fromHex("FFB300"), nil, Enum.Material.Neon)
+		end
+		wings(v(0.7, 2.95, 0), 2.6, 1.3, Color3.fromHex("E8F8FF"), Color3.fromHex("BFE6FF"), 0.35)
+	elseif extra == "owl" then
+		trunk, head = block(1.8, 0.2, 2.5, 2.6, 2.3), block(3.3, -0.6, 2.8, 2.1, 2.0)
+		body(main, belly)
+		skull(main)
+		-- la cara en dos discos, penachos y pico
+		pair(v(0.68, 3.35, -1.65), v(1.25, 1.35, 0.15), belly)
+		pair(v(1.05, 4.65, -0.6), v(0.55, 0.9, 0.5), accent, v(0, 0, -24))
+		box(v(0, 3.0, -1.85), v(0.4, 0.6, 0.4), orange)
+		for i = 0, 2 do
+			box(v((i - 1) * 0.6, 1.3 + (i % 2) * 0.35, -1.02), v(0.3, 0.2, 0.1), accent)
+		end
+		wings(v(1.2, 2.3, 0.3), 2.6, 1.8, main, accent)
+		pair(v(0.5, 0.4, -0.2), v(0.45, 0.35, 0.7), orange)
+		eyes = { 0.68, 3.45, -1.76, 1.15 }
+	elseif extra == "flyfish" then
+		trunk, head = block(1.7, 0.2, 1.7, 1.8, 3.4), block(1.8, -1.9, 1.6, 1.6, 1.2)
+		body(main, belly)
+		skull(main)
+		box(v(0, 1.45, -2.55), v(0.8, 0.35, 0.3), belly)
+		box(v(0, 1.7, 2.2), v(0.9, 0.9, 0.9), main)
+		box(v(0, 2.35, 3.0), v(0.2, 1.4, 0.8), accent, v(32, 0, 0))
+		box(v(0, 1.05, 3.0), v(0.2, 1.4, 0.8), accent, v(-32, 0, 0))
+		box(v(0, 2.85, 0.5), v(0.18, 0.8, 1.5), accent, v(-20, 0, 0))
+		wings(v(0.7, 1.9, -0.4), 3.0, 1.4, accent, belly, 0.3)
+		pair(v(0.9, 1.0, 1.2), v(1.1, 0.18, 0.6), accent, v(0, 30, 18))
+		eyes = { 0.62, 2.1, -2.52, 0.8 }
+	elseif extra == "vulture" then
+		trunk, head = block(1.6, 0.4, 2.2, 2.0, 2.7), block(3.4, -1.7, 1.5, 1.4, 1.5)
+		body(main, main)
+		box(v(0, 2.45, -0.9), v(1.8, 0.7, 1.0), accent)
+		box(v(0, 2.85, -1.35), v(0.7, 0.9, 0.7), belly, v(38, 0, 0))
+		skull(belly)
+		-- las gafas y el pico ganchudo
+		box(v(0, 3.65, -2.48), v(1.75, 0.2, 0.14), Color3.fromHex("5A3A1E"))
+		pair(v(0.42, 3.62, -2.55), v(0.72, 0.62, 0.12), Color3.fromHex("5A3A1E"))
+		box(v(0, 3.1, -2.75), v(0.5, 0.4, 0.8), orange)
+		box(v(0, 2.82, -3.05), v(0.34, 0.36, 0.3), Color3.fromHex("5A3A1E"))
+		box(v(0, 1.8, 2.1), v(1.4, 0.35, 1.1), main, v(18, 0, 0))
+		wings(v(1.0, 2.2, 0.3), 3.2, 1.9, main, Color3.fromHex("2E242A"))
+		eyes = { 0.42, 3.62, -2.64, 0.7 }
+	elseif extra == "toucan" then
+		trunk, head = block(1.7, 0.3, 2.0, 2.3, 2.3), block(3.2, -0.8, 1.8, 1.7, 1.7)
+		body(main, main)
+		box(v(0, 2.3, -0.9), v(1.6, 1.3, 0.2), belly)
+		skull(main)
+		box(v(0, 3.15, -2.2), v(0.95, 0.9, 1.1), orange)
+		box(v(0, 3.1, -3.15), v(0.8, 0.7, 0.85), Color3.fromHex("FFD63B"))
+		box(v(0, 2.9, -3.8), v(0.62, 0.55, 0.55), accent)
+		box(v(0, 3.65, -2.5), v(0.3, 0.2, 1.6), Color3.fromHex("57C43F"))
+		box(v(0, 1.7, 2.1), v(0.9, 0.3, 1.7), main, v(-14, 0, 0))
+		box(v(0, 1.2, 1.55), v(0.9, 0.4, 0.5), accent)
+		wings(v(0.9, 2.2, 0.3), 2.5, 1.5, main, Color3.fromHex("2B8CFF"))
+		eyes = { 0.58, 3.55, -1.68, 0.85 }
+	elseif extra == "bat" then
+		trunk, head = block(1.6, 0.3, 1.6, 1.7, 1.8), block(2.7, -0.7, 2.2, 1.9, 1.9)
+		body(main, belly)
+		skull(main)
+		pair(v(0.95, 4.2, -0.6), v(0.75, 1.5, 0.35), main, v(0, 0, -18))
+		pair(v(0.92, 4.1, -0.8), v(0.35, 0.9, 0.12), belly, v(0, 0, -18))
+		box(v(0, 2.35, -1.75), v(0.55, 0.4, 0.2), accent)
+		pair(v(0.3, 2.0, -1.68), v(0.18, 0.34, 0.1), Color3.fromHex("FFFDF0"))
+		-- membrana con sus varillas
+		wings(v(0.7, 1.9, 0.3), 3.4, 1.6, accent, accent)
+		pair(v(2.2, 2.08, -0.45), v(3.0, 0.18, 0.18), main, nil, "Wing")
+		pair(v(1.3, 0.7, 0.4), v(0.35, 0.5, 0.35), accent)
+		eyes = { 0.55, 2.95, -1.68, 1 }
+	elseif extra == "snowdragon" then
+		trunk, head = block(1.7, 0.2, 2.0, 1.9, 2.8), block(3.4, -2.0, 1.9, 1.6, 1.9)
+		body(main, belly)
+		box(v(0, 2.6, -1.3), v(1.0, 1.6, 1.0), main, v(30, 0, 0))
+		skull(main)
+		box(v(0, 3.05, -3.1), v(1.2, 0.8, 0.6), belly)
+		pair(v(0.65, 4.5, -1.5), v(0.28, 1.2, 0.28), accent, v(34, 0, -14))
+		-- cola que se afina, con púas
+		for i = 1, 3 do
+			local wide = 1.2 - i * 0.25
+			box(v(0, 1.6 + i * 0.12, 1.3 + i * 0.85), v(wide, wide, 1.0), main)
+			box(v(0, 1.75 + i * 0.12 + wide / 2, 1.3 + i * 0.85), v(0.25, 0.5, 0.4), accent, v(45, 0, 0))
+		end
+		box(v(0, 2.1, 4.6), v(0.9, 0.2, 0.9), accent, v(0, 45, 0))
+		for i = 0, 1 do
+			box(v(0, 2.85, -0.4 + i * 1.0), v(0.3, 0.6, 0.45), accent, v(45, 0, 0))
+		end
+		wings(v(0.9, 2.5, 0.2), 3.4, 1.7, accent, Color3.fromHex("BFE6FF"), 0.15)
+		pair(v(0.75, 0.55, -0.6), v(0.55, 0.6, 0.55), main)
+		eyes = { 0.6, 3.65, -2.98, 0.85 }
+	elseif extra == "dragonfly" then
+		trunk, head = block(2.0, -0.2, 1.3, 1.3, 1.6), block(2.2, -1.6, 1.8, 1.4, 1.3)
+		body(main, belly)
+		skull(main)
+		for i = 1, 5 do
+			local wide = 0.85 - i * 0.07
+			box(v(0, 2.0, 0.55 + i * 0.68), v(wide, wide, 0.66), if i % 2 == 0 then belly else main)
+		end
+		box(v(0, 2.0, 4.6), v(0.3, 0.3, 0.6), accent)
+		-- ojos saltones y cuatro alas largas
+		pair(v(0.8, 2.55, -1.85), v(0.95, 0.95, 0.95), accent)
+		wings(v(0.4, 2.75, -0.5), 3.4, 0.75, Color3.fromHex("E8FDFF"), accent, 0.35)
+		wings(v(0.4, 2.55, 0.45), 3.0, 0.65, Color3.fromHex("E8FDFF"), accent, 0.35)
+		pair(v(0.4, 1.1, -0.4), v(0.12, 0.8, 0.12), main, v(0, 0, 30))
+		eyes = { 0.8, 2.65, -2.38, 0.75 }
+	elseif extra == "fairy" then
+		trunk, head = block(1.5, 0.1, 1.5, 1.6, 1.4), block(3.1, -0.2, 2.2, 1.9, 1.9)
+		box(v(0, 1.5, 0.1), v(1.5, 1.6, 1.4), main).t = 0.15
+		box(v(0, 0.8, 0.1), v(2.1, 0.6, 1.9), belly).t = 0.15
+		skull(belly)
+		box(v(0, 4.15, -0.1), v(2.35, 0.5, 2.05), main)
+		box(v(0, 4.6, -0.3), v(0.8, 0.55, 0.8), main)
+		pair(v(1.15, 3.35, 0.1), v(0.35, 1.2, 1.5), main)
+		-- la varita, con su estrella
+		box(v(-1.45, 1.9, -0.6), v(0.14, 1.6, 0.14), Color3.fromHex("FFF1DC"), v(32, 0, 10))
+		box(v(-1.6, 2.75, -1.1), v(0.55, 0.55, 0.2), Color3.fromHex("FFF04C"), v(0, 0, 45), Enum.Material.Neon)
+		wings(v(0.5, 2.3, 0.75), 2.7, 1.5, accent, belly, 0.3)
+		wings(v(0.4, 1.3, 0.75), 1.9, 1.0, accent, main, 0.3)
+		eyes = { 0.55, 3.2, -1.18, 1 }
+	elseif extra == "drone" then
+		trunk, head = block(1.9, 0, 2.4, 1.3, 2.4), block(1.8, -1.3, 1.6, 1.0, 0.6)
+		local dark = Color3.fromHex("3A4358")
+		box(v(0, 1.9, 0), v(2.4, 1.3, 2.4), main, nil, Enum.Material.Metal)
+		box(v(0, 2.75, 0), v(1.5, 0.45, 1.5), dark)
+		skull(dark)
+		box(v(0, 1.8, -1.65), v(0.8, 0.55, 0.14), belly, nil, Enum.Material.Neon)
+		box(v(0, 3.45, 0.4), v(0.14, 1.0, 0.14), dark)
+		box(v(0, 4.05, 0.4), v(0.36, 0.36, 0.36), accent, nil, Enum.Material.Neon)
+		for _, x in { -1, 1 } do
+			for _, z in { -1, 1 } do
+				box(v(x * 1.7, 2.1, z * 1.5), v(1.6, 0.22, 0.22), dark, v(0, x * z * -40, 0))
+				box(v(x * 2.25, 2.45, z * 1.9), v(0.3, 0.6, 0.3), dark)
+				local rotor = box(v(x * 2.25, 2.82, z * 1.9), v(1.9, 0.12, 0.24), accent)
+				rotor.n = "Rotor"
+			end
+		end
+		pair(v(0.8, 0.95, 0), v(0.18, 0.7, 1.6), dark)
+		eyes = { 0, 0, 0, 0 }
+	elseif extra == "phoenix" then
+		trunk, head = block(1.8, 0.2, 1.9, 1.9, 2.4), block(3.2, -1.3, 1.6, 1.5, 1.6)
+		body(main, belly)
+		box(v(0, 2.6, -0.95), v(0.8, 1.2, 0.8), main, v(25, 0, 0))
+		skull(main)
+		box(v(0, 2.95, -2.4), v(0.5, 0.45, 0.8), belly)
+		-- cresta y cola de fuego
+		for i = 0, 2 do
+			box(
+				v(0, 4.3 + i * 0.12, -1.5 + i * 0.45),
+				v(0.22, 1.1 + i * 0.2, 0.35),
+				if i == 1 then belly else accent,
+				v(30 + i * 8, 0, 0),
+				Enum.Material.Neon
+			)
+		end
+		for i = -1, 1 do
+			box(
+				v(i * 0.65, 1.3, 2.9),
+				v(0.35, 0.18, 3.2),
+				if i == 0 then belly else accent,
+				v(14, i * 16, 0),
+				Enum.Material.Neon
+			)
+		end
+		wings(v(0.85, 2.4, 0.2), 3.6, 1.8, main, belly)
+		pair(v(3.95, 2.45, 0.9), v(1.0, 0.15, 0.6), accent, nil, "Wing")
+		eyes = { 0.52, 3.45, -2.13, 0.85 }
+	else -- starwhale
+		trunk, head = block(1.9, 0.2, 3.0, 2.4, 3.8), block(2.0, -1.5, 3.0, 2.2, 1.8)
+		body(main, belly)
+		skull(main)
+		box(v(0, 1.25, -1.65), v(2.6, 0.8, 1.7), belly)
+		box(v(0, 1.9, 2.5), v(1.7, 1.4, 1.2), main)
+		box(v(0, 2.1, 3.4), v(0.9, 0.8, 0.9), main)
+		pair(v(0.95, 2.25, 4.0), v(1.6, 0.3, 1.0), main, v(0, -28, -10))
+		wings(v(1.3, 1.4, -0.2), 2.4, 1.3, main, belly)
+		-- estrellas en el lomo y el chorro
+		for i, at in { v(-0.8, 3.15, -0.6), v(0.9, 3.15, 0.3), v(-0.3, 3.15, 1.4) } do
+			box(at, v(0.55 - i * 0.08, 0.15, 0.55 - i * 0.08), accent, v(0, 45, 0), Enum.Material.Neon)
+		end
+		box(v(0, 3.65, -1.3), v(0.18, 0.9, 0.18), belly, nil, Enum.Material.Neon)
+		box(v(0, 4.3, -1.3), v(0.7, 0.7, 0.2), accent, v(0, 0, 45), Enum.Material.Neon)
+		pair(v(1.52, 2.0, 0.9), v(0.12, 0.45, 0.45), accent, v(45, 0, 0))
+		eyes = { 1.05, 2.35, -2.42, 1 }
+	end
+	return trunk :: Block, head :: Block, eyes
 end
 
 local function build(look: Look): ({ Piece }, Anatomy)
@@ -86,6 +340,14 @@ local function build(look: Look): ({ Piece }, Anatomy)
 	local function eyes(x: number, y: number, z: number, big: number)
 		pair(x, y, z, 0.55 * big, 0.85 * big, 0.2, BLACK)
 		pair(x - 0.1 * big, y + 0.2 * big, z - 0.08, 0.22 * big, 0.28 * big, 0.12, WHITE)
+	end
+
+	if look.body == "flyer" then
+		local trunk, head, at = flyer(list, look)
+		if at[4] > 0 then
+			eyes(at[1], at[2], at[3], at[4])
+		end
+		return list, { trunk = trunk, head = head }
 	end
 
 	local extra = look.extra

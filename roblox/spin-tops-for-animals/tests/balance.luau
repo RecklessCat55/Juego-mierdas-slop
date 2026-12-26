@@ -19,6 +19,7 @@ local Tops = load(shared.Tops)
 local Rng = load(shared.Kit.Rng)
 local Cheer = load(shared.Util.Cheer)
 local Hype = load(shared.Kit.Hype)
+local Air = load(shared.Util.Air)
 
 local MINUTES = tonumber(process.args[1]) or 150
 -- ajustes de prueba sin tocar el código:  lune run tests/balance 90 Animals.sellSeconds=8
@@ -53,11 +54,27 @@ local function clock(s: number): string
 end
 
 --- Quien conduce: cada cuarto de segundo mira adónde ir (recarga o grupo), con mal
---- pulso, y embiste bien la mitad de las veces.
+--- pulso, y embiste bien la mitad de las veces. Con un volador en la zona va a por la
+--- rampa y, en el aire, embiste una vez hacia él: tarde o pronto (hasta 0,7 s de
+--- reacción) y algo desviado.
 local function driver(seed: number)
 	local rng = Rng.new(seed)
+	--- el salto en el que está y el paso en el que piensa embestir
+	local jumping: any, press = nil, 0
 	return function(state: any)
 		if state.tick % 2 ~= 0 then
+			return
+		end
+		local flyer = state.input.world.flyer(state.zone)
+		local flight = state.flight
+		if flyer and flight and flight.ramp then
+			if jumping ~= flight then
+				jumping, press = flight, state.tick + rng:int(0, 14)
+			end
+			if not flight.tried and state.charges > 0 and state.tick >= press then
+				local fx, fz = RunSim.aim(state)
+				RunSim.dash(state, fx + rng:range(-5, 5), fz + rng:range(-5, 5))
+			end
 			return
 		end
 		-- el mismo objetivo que miraría el piloto; las recargas, sólo si pillan de camino
@@ -78,9 +95,18 @@ local function driver(seed: number)
 				end
 			end
 		end
+		-- la rampa, si aún la puede pillar; entonces guarda las cargas
+		local chasing = false
+		if flyer then
+			local ramp = Pickups.ramp(state.zone, Pickups.turnAt(now))
+			local dz = ramp.z - state.z
+			if not state.taken[ramp.key] and dz > 0 and math.abs(ramp.x - state.x) <= dz + 3 then
+				x, z, chasing = ramp.x, ramp.z, true
+			end
+		end
 		local angle = math.atan2(x - state.x, math.max(1, z - state.z)) / math.rad(Config.Run.cone)
 		RunSim.steer(state, state.tick, math.clamp(angle + rng:range(-0.1, 0.1), -1, 1))
-		if state.charges > 0 and rng:chance(0.05) then
+		if not chasing and state.charges > 0 and rng:chance(0.05) then
 			if rng:chance(0.5) then
 				RunSim.dash(state, x, z)
 			else
@@ -106,7 +132,21 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	local used: { [number]: boolean } = {}
 	local hurtAt: { [number]: number } = {}
 	local now = 0
+	--- los voladores (uno por zona, con su reloj), como en el servidor
+	local air = Rng.new(seed + 991)
+	local flyers: { [number]: any } = {}
+	local nextAir: { number } = {}
+	for zone = 1, Config.World.zones do
+		nextAir[zone] = air:range(Config.Air.first[1], Config.Air.first[2])
+	end
+	--- cuáles han volado por su zona mientras jugaba, cuántos ha cazado y los toques
+	local seenAir: { [number]: boolean } = {}
+	local appeared, caught, touches = 0, 0, 0
 	local world = {
+		flyer = function(zone: number)
+			local found = flyers[zone]
+			return if found and found.hp > 0 then found else nil
+		end,
 		inZone = function(zone: number)
 			return byZone[zone]
 		end,
@@ -115,8 +155,16 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		end,
 		hurt = function(id: number, amount: number): number
 			local a = animals[id]
-			hurtAt[id] = now
 			a.hp = math.max(0, a.hp - amount)
+			if Species.list[a.species].air then
+				-- el volador no se recupera: su daño dura hasta que se va
+				if a.hp == 0 then
+					animals[id] = nil
+					flyers[a.zone] = nil
+				end
+				return a.hp
+			end
+			hurtAt[id] = now
 			if a.hp == 0 then
 				animals[id] = nil
 				table.remove(byZone[a.zone], table.find(byZone[a.zone], a))
@@ -140,8 +188,8 @@ local function play(active: boolean, seed: number, verbose: boolean)
 
 	local function spawn(zone: number)
 		local star = true
-		for _, a in animals do
-			if a.zone == zone and Species.INCOME[Species.list[a.species].rarity] >= 9 then
+		for _, a in byZone[zone] do
+			if Species.INCOME[Species.list[a.species].rarity] >= 9 then
 				star = false
 			end
 		end
@@ -276,6 +324,24 @@ local function play(active: boolean, seed: number, verbose: boolean)
 				end
 			end
 		end
+		for zone = 1, Config.World.zones do
+			local flyer = flyers[zone]
+			if flyer and now >= flyer.leave then
+				animals[flyer.id], flyers[zone] = nil, nil
+			end
+			if not flyers[zone] and now >= nextAir[zone] then
+				nextAir[zone] = now + air:range(Config.Air.every[1], Config.Air.every[2])
+				local _, size, mutation = Herding.roll(air, zone, { weatherChance = 0.12, weatherMutation = 2, needsStar = false, mutationMult = 1 })
+				local species = Species.indexOf[Species.flyers[zone].id]
+				local hp = Economy.animalHp(species, size, mutation, zone)
+				animals[nextId] = {
+					id = nextId, zone = zone, species = species, size = size, mutation = mutation,
+					seed = air:int(1, 60000), hp = hp, maxHp = hp, leave = now + Config.Air.stay,
+				}
+				flyers[zone] = animals[nextId]
+				nextId += 1
+			end
+		end
 		-- los que caigan en esta tirada hay que recordarlos
 		local dead = table.clone(animals)
 		-- lanzamiento: el jugador humano acierta el perfecto según su habilidad
@@ -289,6 +355,12 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			autoRuns = if p.zone ~= seenZone then 1 else autoRuns + 1
 			seenZone = p.zone
 			p.start = Economy.autoStart(stats.power, p.zone, autoRuns)
+		end
+		stats.firstFlyer = caught == 0
+		local above = flyers[p.start]
+		if above and not seenAir[above.id] then
+			seenAir[above.id] = true
+			appeared += 1
 		end
 		if runs < Config.Run.rookieRuns then
 			stats.magnet = math.max(stats.magnet, Config.Run.rookieMagnet)
@@ -314,6 +386,11 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			if event.kind == RunSim.KIND.Pickup and event.value == Pickups.CLASS.coins then
 				local c = Config.Pickups
 				earn(math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds)))
+			end
+		end
+		for _, event in r.events do
+			if event.kind == RunSim.KIND.Air then
+				touches += 1
 			end
 		end
 		--- qué vencidos caen con la Fiebre encendida
@@ -349,7 +426,11 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			if sold then
 				earn(Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p)) * fever)
 			end
-			table.insert(pending, { at = now + ko.t + rng:range(5, 11), zone = a.zone })
+			if Species.list[a.species].air then
+				caught += 1
+			else
+				table.insert(pending, { at = now + ko.t + rng:range(5, 11), zone = a.zone })
+			end
 		end
 		p.wall = r.wallHp
 		if r.unlocked > p.zone then
@@ -420,6 +501,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			print(string.format("  ganado/min: 0-10 %.3g · 25-33 %.3g", marks[1] / 10, (marks[3] - marks[2]) / 8))
 		end
 		print(`  Fiebres: {fevers}, la primera a los {clock(firstFever or 0)}`)
+		print(`  voladores: {appeared} en su zona, {caught} cazados, {touches} toques`)
 		print(re .. `(total {#rebirthAt}, zona máx. {cycleBest}, ingreso final {string.format("%.3g", income())}/s)`)
 	end
 	return zoneAt, rebirthAt, firstBuy

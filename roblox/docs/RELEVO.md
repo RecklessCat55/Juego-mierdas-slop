@@ -33,14 +33,15 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 **Dibujos de Kenney en las auras: hechos y subidos** (versión 12), con el sí de quien encarga el juego. Falta la pluma de las alas
 (se dibuja, se enseña y se pregunta).
 
-**Lo siguiente:** los animales voladores.
+**Animales voladores: hechos y subidos** (versión 13).
+
+**Lo siguiente:** la pluma y, después, el paso 1 de la lista.
 
 ## Qué viene después
 
 Un paso cada vez, por este orden:
 
-0. Pedidos directos de quien encarga el juego, antes que lo demás: animales voladores
-   que se cazan saltando por la rampa (`spin-tops-for-animals/docs/VOLADORES.md`) y la pluma de las alas
+0. Pedidos directos de quien encarga el juego, antes que lo demás: la pluma de las alas
    (tercera parte de ESPECIALES.md; no se suben a la cuenta sin enseñarlas y preguntar).
 1. Las tiradas se parecen demasiado (87 %): adelantar las fases que dan variedad a las peonzas. Lanzamiento,
    clima, mundos con portal, PvP opcional, cartas y jefe (`spin-tops-for-animals/docs/PARTIDA.md` §9–15).
@@ -58,7 +59,7 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 12 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y sus dibujos):
+Peonzas, **privada**, versión 13 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
 Toy Car Loop no tiene experiencia todavía. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las
 últimas versiones; las pruebas son con jugadores simulados. Detalles en [PUBLICAR.md](PUBLICAR.md).

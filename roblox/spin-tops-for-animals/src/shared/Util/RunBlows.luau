@@ -265,6 +265,17 @@ function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackl
 	wound(state, animal, amount, angle)
 end
 
+--- Toque en el aire a un volador: cuenta uno, pegue lo que pegue la peonza (el primero
+--- que caza cada persona cae a la primera).
+function RunBlows.air(state: State, animal: Types.Animal, angle: number)
+	local first = state.input.stats.firstFlyer and not state.flew
+	local amount = if first then animal.maxHp else 1
+	RunState.emit(state, KIND.Air, animal.id, amount)
+	wound(state, animal, amount, angle)
+	state.flew = state.flew or not state.input.world.get(animal.id)
+	RunBlows.settle(state)
+end
+
 --- Daño de un golpe al muro (y lo resta). Devuelve true si lo tira.
 function RunBlows.wall(state: State, times: number): boolean
 	local stats = state.input.stats

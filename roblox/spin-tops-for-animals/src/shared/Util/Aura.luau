@@ -118,10 +118,12 @@ function Aura.wear(rarity: string, mutation: number, size: number): Wear
 	local secret = rarity == "Secret"
 	local legendary = rarity == "Legendary"
 	local titan = mutated and size == 4
+	--- el volador tiene sus alas de cuerpo; con mutación, además las de luz de ésta
+	local flyer = rarity == "Flyer"
 	return {
-		aura = mutated or legendary or secret,
+		aura = mutated or legendary or secret or flyer,
 		rings = if secret then 2 elseif legendary or titan then 1 else 0,
-		wings = secret or titan,
+		wings = secret or titan or (flyer and mutated),
 		--- la cinta (sólo al andar)
 		ribbon = secret or titan or mutation == Species.MUTATION_INDEX.Rainbow,
 	}

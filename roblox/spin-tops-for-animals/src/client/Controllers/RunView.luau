@@ -41,6 +41,7 @@ local Show = require(Kit.Show)
 local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
+local Tips = require(Kit.Tips)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
@@ -72,6 +73,9 @@ type Run = {
 	mud: boolean,
 	jumpAt: number,
 	jumpFor: number,
+	--- contra un volador: cuándo embistió hacia arriba y cuándo cayó con él
+	riseAt: number,
+	dropAt: number,
 	puff: number,
 	turn: number,
 	top: string,
@@ -134,6 +138,8 @@ RunView.Zone = Signal.new() :: Signal.Signal<number>
 RunView.Charges = Signal.new() :: Signal.Signal<number>
 --- Se ha ganado una embestida
 RunView.Charged = Signal.new() :: Signal.Signal<>
+--- En el aire con un volador a tiro (o ya no): el botón pasa a 🪽
+RunView.Airborne = Signal.new() :: Signal.Signal<>
 
 local KIND = RunSim.KIND
 local SCALE = Contact.TOP_SCALE
@@ -148,6 +154,7 @@ local folder: Folder
 local roots: { BasePart } = {}
 local frames: { CFrame } = {}
 local charges = 0
+local airborne = false
 --- el volante de quien mira (nil = piloto)
 local wheel: number? = nil
 --- la tirada propia ya pintada que aún espera confirmaciones
@@ -203,6 +210,13 @@ local function buildBody(topId: string, scale: number, mine: boolean, userId: nu
 	return { model = model, root = root, trail = trail, base = trail.Color, long = 0.07 * spin }
 end
 
+local function setAirborne(value: boolean)
+	if airborne ~= value then
+		airborne = value
+		RunView.Airborne:Fire()
+	end
+end
+
 --- Se acaba de pintar una tirada (la propia devuelve la pantalla).
 local function close(userId: number, run: Run)
 	playing[userId] = nil
@@ -227,6 +241,7 @@ local function close(userId: number, run: Run)
 		PickupsView.setRun(nil)
 		Walls.setRunning(false)
 		CameraRig.release()
+		setAirborne(false)
 		Pop.avoid(nil)
 		RunView.Ended:Fire()
 	end
@@ -308,6 +323,32 @@ local function setCharges(value: number)
 	if charges ~= value then
 		charges = value
 		RunView.Charges:Fire(value)
+	end
+end
+
+--- El toque en el aire: se ve arriba, donde está el volador.
+local function airHit(run: Run, event: Types.RunEvent)
+	local animal = Field.animals[event.id]
+	local at = Field.positionOf(event.id) or Vector3.new(event.x, 0, event.z)
+	at += Vector3.new(0, Config.Air.height, 0)
+	run.dropAt, run.jumpAt, run.riseAt = event.t, -10, -10
+	run.dashing = false
+	if run.predict then
+		Predict.shown(run.predict, event.id, event.value)
+	end
+	Field.hurt(event.id, event.value)
+	Fx.burst(at, Ui.RARITY.Flyer, if run.mine then 30 else 10, 1.8)
+	Stage.ring(at, 1, 12, Ui.WHITE, 0.3)
+	if run.mine and animal then
+		run.hits += 1
+		hitSound(run, event.id)
+		Sfx.play("smash")
+		Fx.shake(0.8)
+		CameraRig.burst(8)
+		run.pause = 0.1
+		-- cuántos toques lleva de los que aguanta
+		local taken = animal.maxHp - animal.hp
+		Pop.world(at + Vector3.new(0, 5, 0), `{Loc.t("pop_air")} {taken}/{animal.maxHp}`, "smash", signSize(1.1))
 	end
 end
 
@@ -538,6 +579,7 @@ local STIMULUS = {
 	[KIND.Jump] = 1,
 	[KIND.Bumper] = 1,
 	[KIND.Dash] = 1,
+	[KIND.Rise] = 1,
 	[KIND.Charge] = 1,
 	[KIND.End] = 1,
 	[KIND.Crack] = 2,
@@ -558,7 +600,9 @@ local function trigger(run: Run, event: Types.RunEvent)
 		end
 	end
 	local where = Vector3.new(event.x, 3, event.z)
-	if Predict.damages(kind) then
+	if kind == KIND.Air then
+		airHit(run, event)
+	elseif Predict.damages(kind) then
 		struck(run, event)
 	elseif kind == KIND.Push then
 		-- la simulación propia ya lo ha empujado: sólo falta verlo derrapar
@@ -640,6 +684,13 @@ local function trigger(run: Run, event: Types.RunEvent)
 			Sfx.play("dash")
 			CameraRig.burst(10)
 		end
+	elseif kind == KIND.Rise then
+		run.riseAt = event.t
+		run.heading = event.value
+		if mine then
+			Sfx.play("dash", 1.3)
+			CameraRig.burst(10)
+		end
 	elseif kind == KIND.Charge then
 		if mine then
 			RunView.Charged:Fire()
@@ -679,6 +730,13 @@ local function tick(run: Run, dt: number)
 		Predict.step(run.predict, run.ideal)
 		Predict.expire(run.predict, run.ideal)
 		setCharges(run.predict.state.charges)
+		local state = run.predict.state
+		local flight = state.flight
+		local flyer = Field.flyer(state.zone)
+		setAirborne(flyer ~= nil and flight ~= nil and flight.ramp == true and not flight.tried)
+		if flyer and not Tips.seen("flyer") then
+			Tips.offer("flyer", Loc.t("tip_flyer"))
+		end
 	else
 		run.ideal = math.min(run.ideal + dt, run.clock + 0.7)
 	end
@@ -753,6 +811,17 @@ local function locate(run: Run): (number, number, number)
 	local jump = (clock - run.jumpAt) / math.max(0.01, run.jumpFor)
 	if jump >= 0 and jump < 1 then
 		y = math.max(y, math.sin(math.pi * jump) * 12)
+	end
+	-- embestida hacia arriba: sube hasta el volador y, si falla, vuelve a su salto
+	local rise = clock - run.riseAt
+	if rise >= 0 and rise < 0.6 then
+		local up = math.sin(math.min(1, rise / 0.18) * math.pi / 2)
+		y = math.max(y, Config.Air.height * up * math.clamp((0.6 - rise) / 0.3, 0, 1))
+	end
+	-- cae con él: a plomo hasta el suelo
+	local drop = (clock - run.dropAt) / Config.Air.drop
+	if drop >= 0 and drop < 1 then
+		y = math.max(y, Config.Air.height * (1 - drop * drop))
 	end
 	return x, z, y
 end
@@ -975,6 +1044,8 @@ local function play(
 		mud = false,
 		jumpAt = -10,
 		jumpFor = 0,
+		riseAt = -10,
+		dropAt = -10,
 		puff = 0,
 		turn = 0,
 		top = top.id,
@@ -1071,6 +1142,11 @@ end
 
 function RunView.charges(): number
 	return charges
+end
+
+--- ¿En pleno salto con un volador en la zona?
+function RunView.airborne(): boolean
+	return airborne
 end
 
 --- Dónde se ve la peonza propia y con qué rumbo (nil sin tirada).

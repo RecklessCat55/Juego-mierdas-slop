@@ -3,9 +3,9 @@ return function()
 	local Species = require(script.Parent.Species)
 	local Voices = require(script.Parent.Voices)
 
-	it("las 54 especies tienen su familia, y no sobra ni una familia", function()
+	it("las 66 especies tienen su familia, y no sobra ni una familia", function()
 		local used: { [string]: boolean } = {}
-		expect(#Species.list).to.equal(54)
+		expect(#Species.list).to.equal(66)
 		for index, species in Species.list do
 			local family = Voices.familyOf(species.id)
 			if not family then

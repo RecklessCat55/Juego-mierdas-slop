@@ -34,6 +34,9 @@ local Music = require(Shared.Music)
 Sfx.define(Sounds.list, SoundIds, Sounds.desks)
 Sfx.playlist(Music.sites, Music.desks)
 
+-- la rareza de los voladores (docs/VOLADORES.md) no está en el kit: azul cielo
+require(Kit.Ui).RARITY.Flyer = Color3.fromRGB(110, 205, 255)
+
 Net.setup(Remotes)
 Sfx.start()
 Store.start()

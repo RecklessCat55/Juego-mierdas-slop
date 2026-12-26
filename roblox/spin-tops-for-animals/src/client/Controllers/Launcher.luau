@@ -95,8 +95,10 @@ local function paintDash()
 	if not dashing then
 		return
 	end
-	button.setText(Loc.t("dash"))
-	button.setColor(Ui.ORANGE)
+	-- en el aire con un volador: la embestida va hacia arriba
+	local up = RunView.airborne()
+	button.setText(if up then "🪽" else Loc.t("dash"))
+	button.setColor(if up then Ui.RARITY.Flyer else Ui.ORANGE)
 	button.setEnabled(charges > 0)
 	for index, dot in dots do
 		dot.Visible = index <= math.max(Config.Dash.max, charges)
@@ -482,6 +484,7 @@ function Launcher.start()
 		end
 	end)
 	RunView.Charges:Connect(paintDash)
+	RunView.Airborne:Connect(paintDash)
 	-- «+1» en el punto de carga que se acaba de encender
 	local gained = 0
 	RunView.Charged:Connect(function()

@@ -162,7 +162,8 @@ local function reveal(catch: Catch)
 	})
 	Ui.tween(card, Ui.FAST, { GroupTransparency = 0 })
 	Ui.pop(card, 0.5)
-	local big = catch.species.rarity == "Secret" or catch.species.rarity == "Legendary" or catch.size == 4
+	local rarity = catch.species.rarity
+	local big = rarity == "Secret" or rarity == "Legendary" or rarity == "Flyer" or catch.size == 4
 	Sfx.play(if big then "jackpot" else "reveal")
 	if big then
 		Fx.confetti()
@@ -206,7 +207,13 @@ local function onCatch(
 		Fx.fly("💵", Vector2.new(screen.X * 0.5, screen.Y * 0.5), target, 3)
 		Sfx.play("cash")
 	end
-	local special = isNew or species.rarity == "Legendary" or species.rarity == "Secret" or size >= 3 or mutation >= 2
+	local rarity = species.rarity
+	local special = isNew
+		or rarity == "Legendary"
+		or rarity == "Secret"
+		or rarity == "Flyer"
+		or size >= 3
+		or mutation >= 2
 	if special and #queue < 5 then
 		table.insert(queue, catch)
 		if not showing then

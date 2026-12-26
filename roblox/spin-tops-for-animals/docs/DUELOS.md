@@ -31,6 +31,7 @@ Es aparte del PvP de peonzas de [PARTIDA.md](PARTIDA.md) §14.
    | 💣 `boom` | al caer marea al rival |
    | 🏋️ `heavy` | su primer choque ganado empuja más: el doble si estaba plantado, ×1,4 si no |
    | 💪 terco | los animales sin rasgo: su primer empate lo gana |
+   | 🪽 `fly` | voladores: pasa por encima de un 🛡️ Plantarse y no lo pierde (uno por equipo) |
 
    El terco es nuevo: sin él, los animales sin rasgo perdían de sobra contra los que tienen uno.
 5. Cae uno, sale el siguiente. Gana quien deja al otro sin animales. A los 2 min gana quien tenga menos mareo.

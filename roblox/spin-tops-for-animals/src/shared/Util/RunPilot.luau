@@ -138,6 +138,19 @@ end
 
 --- A qué embestiría alguien con buen ojo: recarga > manada > caparazón > recto.
 function RunPilot.aim(state: State): (number, number)
+	-- en el salto de la rampa, al volador: adonde estará cuando llegue
+	local flight = state.flight
+	local look = state.input.world.flyer
+	local flyer = if flight and flight.ramp and not flight.tried and look then look(state.zone) else nil
+	if flyer then
+		local speed = cfg.moveSpeed * state.input.stats.speed * state.rules.speed * Config.Dash.speed
+		local x, z = where(state, flyer)
+		for _ = 1, 2 do
+			local d = math.sqrt((x - state.x) ^ 2 + (z - state.z) ^ 2)
+			x, z = where(state, flyer, state.t + d / speed)
+		end
+		return x, z
+	end
 	local function ahead(x: number, z: number): boolean
 		local dx, dz = x - state.x, z - state.z
 		return dz > 4 and math.abs(dx) <= dz and dx * dx + dz * dz <= (Config.Dash.reach - 6) ^ 2

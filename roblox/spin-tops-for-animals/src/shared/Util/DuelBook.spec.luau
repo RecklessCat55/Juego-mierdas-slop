@@ -89,6 +89,15 @@ return function()
 			expect(team[1] ~= pets[4]).to.equal(true)
 		end)
 
+		it("la casa siempre tiene voladores entre los que elegir, también en la zona 1", function()
+			local rng = Rng.new(9)
+			for _, flyer in Species.flyers do
+				local house = DuelBook.houseTeam({ { s = flyer.id, z = 1, m = 1 } }, 1, rng)
+				expect(Species.byId[house[1].s].air).to.equal(true)
+				expect(DuelSim.quality(house[1])).to.equal(DuelSim.quality({ s = "cow", z = 1, m = 1 }))
+			end
+		end)
+
 		it("la casa lleva un equipo que vale lo mismo que el tuyo", function()
 			local mine: { Types.Pet } = { { s = "bear", z = 3, m = 2 }, { s = "chick", z = 1, m = 1 } }
 			local rng = Rng.new(4)
