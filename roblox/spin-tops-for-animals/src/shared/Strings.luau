@@ -222,9 +222,15 @@ add(
 add("rebirth_slot", "+1 pen spot · ", "+1 hueco de corral · ", "+1 vaga no curral · ")
 add(
 	"rebirth_keep",
-	"You keep: tops, gems, index and your best {n} animals",
-	"Conservas: peonzas, gemas, álbum y tus {n} mejores animales",
-	"Você mantém: piões, gemas, álbum e seus {n} melhores animais"
+	"You keep tops, gems, index and:",
+	"Conservas peonzas, gemas, álbum y:",
+	"Você mantém piões, gemas, álbum e:"
+)
+add(
+	"rebirth_sleep",
+	"{n} more go to sleep in the lodge: nobody is lost",
+	"Otros {n} van a la casita: no pierdes a ninguno",
+	"Mais {n} vão para a casinha: você não perde nenhum"
 )
 add("rebirth_need_zone", "Reach {zone} first", "Primero llega a {zone}", "Primeiro chegue em {zone}")
 add("rebirth_go", "REBIRTH · {cash}", "RENACER · {cash}", "RENASCER · {cash}")
@@ -360,9 +366,9 @@ add(
 )
 add(
 	"tip_pens",
-	"Pen full! Make room or the weakest animal is sold",
-	"¡Corral lleno! Amplíalo o se venderá el animal más flojo",
-	"Curral cheio! Aumente ou o animal mais fraco é vendido"
+	"Pen full! Make room: the weakest goes to the lodge",
+	"¡Corral lleno! Amplíalo: el más flojo se va a la casita",
+	"Curral cheio! Aumente: o mais fraco vai para a casinha"
 )
 add(
 	"tip_auto",
@@ -387,6 +393,58 @@ add(
 	"Blocked! Stop the needle on another color",
 	"¡Bloqueado! Para la aguja en otro color",
 	"Bloqueado! Pare a agulha em outra cor"
+)
+
+-- el corral y la casita (docs/CORRAL.md)
+add("pets_btn", "Animals", "Animales", "Animais")
+add("pets_t", "My animals", "Mis animales", "Meus animais")
+add("pets_pen", "Pen {a}/{b} · ❤️ {c}/{d}", "Corral {a}/{b} · ❤️ {c}/{d}", "Curral {a}/{b} · ❤️ {c}/{d}")
+add("pets_lodge", "Lodge {a}/{b}", "Casita {a}/{b}", "Casinha {a}/{b}")
+add(
+	"pets_lodge_empty",
+	"Whoever loses their spot sleeps here",
+	"Quien pierde su sitio duerme aquí",
+	"Quem perde o lugar dorme aqui"
+)
+add("pet_fav", "❤️ Pin", "❤️ Fijar", "❤️ Fixar")
+add("pet_unfav", "💔 Unpin", "💔 Desfijar", "💔 Soltar")
+add("pet_to_pen", "⬆️ Take out", "⬆️ Sacar", "⬆️ Tirar")
+add("pet_to_lodge", "🏠 Store", "🏠 Guardar", "🏠 Guardar")
+add("pet_sell", "Sell {cash}", "Vender {cash}", "Vender {cash}")
+add("pet_sure_sell", "Sure? Sell", "¿Seguro? Vender", "Certeza? Vender")
+add("pet_sure_store", "Sure? It'll sleep", "¿Seguro? Dormirá", "Certeza? Vai dormir")
+add("pet_earns", "Earns {cash}/s", "Gana {cash}/s", "Ganha {cash}/s")
+add("pet_would", "Would earn {cash}/s", "Ganaría {cash}/s", "Ganharia {cash}/s")
+add("pet_in_pen", "In the pen", "En el corral", "No curral")
+add("pet_in_lodge", "In the lodge", "En la casita", "Na casinha")
+add("pet_asleep", "💤 Sleeps until {zone}", "💤 Duerme hasta abrir {zone}", "💤 Dorme até abrir {zone}")
+add(
+	"pet_hint_fav",
+	"Pinned: never leaves, never sold",
+	"Fijado: no sale solo ni se vende",
+	"Fixado: não sai nem é vendido"
+)
+add(
+	"pet_hint_limit",
+	"You can only pin {n} for now",
+	"De momento solo puedes fijar {n}",
+	"Por enquanto só dá para fixar {n}"
+)
+add("pet_hint_full", "The lodge is full", "La casita está llena", "A casinha está cheia")
+add("pet_hint_pen", "Your whole pen is pinned", "Todo tu corral está fijado", "Seu curral todo está fixado")
+add("tip_fav", "Tap it to pin it", "Tócalo para fijarlo", "Toque nele para fixar")
+add("lodge_warn", "Lodge almost full: {n}/{max}", "Casita casi llena: {n}/{max}", "Casinha quase cheia: {n}/{max}")
+add(
+	"lodge_full",
+	"Lodge full: the cheapest ones will be sold",
+	"Casita llena: se venderán los que menos valen",
+	"Casinha cheia: os mais baratos serão vendidos"
+)
+add(
+	"lodge_sold",
+	"Lodge full: one of the cheapest was sold",
+	"Casita llena: se ha vendido uno de los baratos",
+	"Casinha cheia: um dos baratos foi vendido"
 )
 
 -- tutorial

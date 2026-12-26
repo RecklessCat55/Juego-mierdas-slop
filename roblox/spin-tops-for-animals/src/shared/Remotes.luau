@@ -59,6 +59,10 @@ local list: Net.RemoteList = {
 	SetAutoBuy = { dir = "C2S", args = { V.boolean }, rate = calm },
 	Rebirth = { dir = "C2S", args = {}, rate = slow },
 	BuyPerk = { dir = "C2S", args = { V.keyOf(Config.Perks :: any) }, rate = calm },
+	--- el corral (docs/CORRAL.md): el número del animal; el servidor lo busca en tu perfil
+	PetFav = { dir = "C2S", args = { V.integer(1, 2 ^ 52), V.boolean }, rate = calm },
+	PetMove = { dir = "C2S", args = { V.integer(1, 2 ^ 52), V.keyOf({ pen = true, lodge = true }) }, rate = calm },
+	PetSell = { dir = "C2S", args = { V.integer(1, 2 ^ 52) }, rate = calm },
 	JoinNyx = { dir = "C2S", args = { V.boolean }, rate = calm },
 	Step = { dir = "C2S", args = { V.integer(1, 12) }, rate = calm },
 }

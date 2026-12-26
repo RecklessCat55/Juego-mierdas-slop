@@ -9,6 +9,7 @@ local Tree = require("./tree")
 local shared, load = Tree.mount("src/shared")
 local Config = load(shared.Config)
 local Economy = load(shared.Util.Economy)
+local Pen = load(shared.Util.Pen)
 local Herding = load(shared.Util.Herding)
 local RunSim = load(shared.Util.RunSim)
 local Pickups = load(shared.Util.Pickups)
@@ -25,6 +26,8 @@ local MINUTES = tonumber(process.args[1]) or 150
 local average = 0
 local SEEDS = 2
 local ONLY_ACTIVE = 0
+--- quien conduce saca de la casita lo que mejora su corral en cuanto despierta (sacar=0 no)
+local WAKE = 1
 for index = 2, #process.args do
 	local path, value = string.match(process.args[index], "^([%w%.]+)=([%-%d%.e]+)$")
 	local at: any = Config
@@ -34,6 +37,8 @@ for index = 2, #process.args do
 	end
 	if path == "soloactivo" then
 		ONLY_ACTIVE = tonumber(value) :: number
+	elseif path == "sacar" then
+		WAKE = tonumber(value) :: number
 	elseif path == "semillas" then
 		SEEDS = tonumber(value) :: number
 	elseif path == "media" then
@@ -90,7 +95,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	local rng = Rng.new(seed)
 	local p: any = {
 		cash = 0, gems = 0, power = 0, spin = 0, magnet = 0, pen = 0, top = "wood", tops = { wood = true },
-		pets = {}, zone = 1, wall = Economy.wallHp(1), start = 1, index = {},
+		pets = {}, lodge = {}, zone = 1, wall = Economy.wallHp(1), start = 1, index = {},
 		perks = { cash = 0, power = 0, bounty = 0, offline = 0 }, rebirths = 0,
 	}
 	local animals: { [number]: any } = {}
@@ -171,6 +176,34 @@ local function play(active: boolean, seed: number, verbose: boolean)
 
 	local function income(): number
 		return Economy.baseIncome(p)
+	end
+	--- «Sacar»: quien está pendiente recupera de la casita lo que ya ha despertado y
+	--- mejora su corral (el automático no lo hace nunca).
+	local function wake()
+		if not active or WAKE ~= 1 then
+			return
+		end
+		local slots = Economy.slots(p, 0)
+		while true do
+			local at: number?, best = nil, 0
+			for index, pet in p.lodge do
+				local value = Economy.petIncome(pet)
+				if value > best and Pen.awake(pet, p.zone) then
+					at, best = index, value
+				end
+			end
+			if not at then
+				return
+			end
+			if #p.pets >= slots then
+				local worst, least = Economy.worstFree(p.pets)
+				if not worst or best <= least then
+					return
+				end
+				table.insert(p.lodge, table.remove(p.pets, worst))
+			end
+			Economy.insertPet(p.pets, table.remove(p.lodge, at))
+		end
 	end
 	local function bought()
 		firstBuy = firstBuy or now
@@ -312,7 +345,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			p.index[pet.s] = seen
 			seen[Economy.variantKey(pet.z, pet.m)] = true
 			local stays, out = Economy.placePet(p.pets, pet, Economy.slots(p, 0))
-			local sold = if not stays then pet else out
+			local sold = if not stays then pet elseif out then Pen.toLodge(p.pets, p.lodge, out, Config.Pen.lodge) else nil
 			if sold then
 				earn(Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p)) * fever)
 			end
@@ -326,6 +359,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 				end
 			end
 			p.zone = r.unlocked
+			wake()
 		end
 		-- la gente va siempre a la zona más nueva
 		if active then
@@ -352,9 +386,10 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			table.insert(rebirthAt, now)
 			p.cash, p.power, p.spin, p.magnet, p.pen = 0, 0, 0, 0, 0
 			p.zone, p.wall, p.start = 1, Economy.wallHp(1), 1
-			while #p.pets > Config.Rebirth.keep do
-				table.remove(p.pets)
-			end
+			local stay, leave = Pen.split(p.pets, Config.Rebirth.keep)
+			p.pets = stay
+			table.move(leave, 1, #leave, #p.lodge + 1, p.lodge)
+			wake()
 		end
 		cycleBest = math.max(cycleBest, p.zone)
 	end

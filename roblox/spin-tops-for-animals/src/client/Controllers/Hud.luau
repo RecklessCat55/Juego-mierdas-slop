@@ -44,6 +44,8 @@ local Hud = {}
 local gui: ScreenGui
 local cashPill: GuiObject
 local menu: Dash.Menu
+--- «Animales»: el botón de «Mis animales»
+local petsButton: Ui.Button
 local upgrades: Dash.Upgrades
 local topBar: Frame
 local zoneTitle: TextLabel
@@ -70,7 +72,7 @@ function Hud.upgradeButton(id: string): GuiObject
 end
 
 function Hud.menuButton(id: string): GuiObject
-	return menu.root(id)
+	return if id == "pets" then petsButton.root else menu.root(id)
 end
 
 local function amount(map: { [any]: any }?): number
@@ -95,6 +97,8 @@ local function unlocked(id: string): boolean
 		return step >= 3 or zone >= 2
 	elseif id == "gifts" or id == "daily" then
 		return step >= 4 or zone >= 2
+	elseif id == "pets" then
+		return amount(Store.get("pets")) + amount(Store.get("lodge")) >= 3
 	elseif id == "pen" then
 		return zone >= 2 or amount(Store.get("pets")) >= 5
 	elseif id == "tops" then
@@ -120,6 +124,35 @@ local MENU: { Dash.Item } = {
 	{ id = "perks", icon = "💎", color = Ui.PURPLE },
 	{ id = "daily", icon = "📅", color = Ui.BLUE },
 }
+
+--- Como los de la rejilla del kit, pero fuera de ella: una quinta fila caería bajo el
+--- joystick, así que va en una tercera columna, por debajo del medidor de Fiebre.
+local function buildPets(): Ui.Button
+	local button = Ui.button({
+		parent = gui,
+		icon = "🐾",
+		color = Ui.ORANGE,
+		size = UDim2.fromScale(0.072, 0.131),
+		position = UDim2.fromScale(0.176, 0.669),
+		onClick = function()
+			Panels.toggle("pets")
+		end,
+	})
+	button.label.Size = UDim2.fromScale(0.8, 0.56)
+	button.label.Position = UDim2.fromScale(0.5, 0.36)
+	Ui.text({
+		Text = Loc.t("pets_btn"),
+		Size = UDim2.fromScale(0.92, 0.3),
+		Position = UDim2.fromScale(0.5, 0.8),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 4,
+		maxText = 20,
+		Parent = button.root,
+	})
+	Ui.new("UISizeConstraint", { MinSize = Vector2.new(44, 44), Parent = button.root })
+	button.root.Visible = false
+	return button
+end
 
 local function paintZone()
 	local start = math.max(1, Store.number("start"))
@@ -462,6 +495,7 @@ end
 --- Una vez por segundo: relojes, avisos y globos rojos.
 local function tick()
 	menu.tick()
+	Dash.reveal(petsButton.root, unlocked("pets"))
 	upgrades.tick()
 	Dash.reveal(skyChip, unlocked("sky"))
 	-- Nyx no abre ninguna ventana: su botón aparece (si no estaba) y late
@@ -542,6 +576,7 @@ function Hud.start()
 	cashPill = Dash.money(gui, true)
 	Dash.corner(gui)
 	menu = Dash.menu(gui, MENU, unlocked)
+	petsButton = buildPets()
 	upgrades = Dash.upgrades(gui, UPGRADES, {
 		cost = Economy.upgradeCost,
 		max = Economy.upgradeMax,

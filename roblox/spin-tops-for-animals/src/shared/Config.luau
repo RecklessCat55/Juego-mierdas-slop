@@ -224,6 +224,17 @@ Config.Rebirth = {
 	gems = 25,
 }
 
+--- El corral es tuyo (docs/CORRAL.md): animales fijados y la casita
+Config.Pen = {
+	--- fijados al empezar, uno más cada `favEvery` renaceres, hasta `favMax`
+	favBase = 3,
+	favEvery = 2,
+	favMax = 8,
+	--- sitios de la casita y desde cuántos ocupados se avisa
+	lodge = 60,
+	warn = 50,
+}
+
 --- Modo automático: compra sola (mejoras y peonzas de monedas) y elige dónde tirar
 Config.Auto = {
 	every = 6,

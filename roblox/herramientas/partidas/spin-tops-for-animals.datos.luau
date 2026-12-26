@@ -4,6 +4,7 @@ return {
 	ventanas = {
 		"shop",
 		"tops",
+		"pets",
 		"quests",
 		"gifts",
 		"index",

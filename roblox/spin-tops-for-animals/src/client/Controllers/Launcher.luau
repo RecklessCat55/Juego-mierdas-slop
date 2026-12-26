@@ -38,6 +38,11 @@ local Launcher = {}
 --- Potencia con la que acaba de lanzar el jugador (no el automático)
 Launcher.Fired = Signal.new() :: Signal.Signal<number>
 
+--- Un toque que ya es de otra cosa (abrir la ficha de un animal del corral) no lanza.
+Launcher.claimed = function(_point: Vector3): boolean
+	return false
+end
+
 local BAND_COLORS = { Ui.TEAL, Ui.YELLOW, Ui.RED }
 local BAND_EDGES = { 0, 0.4, 0.75, 1 }
 local BANDS = { "soft", "medium", "hard" }
@@ -522,6 +527,10 @@ function Launcher.start()
 		end
 		tap = nil
 		if handled or nyx or Panels.current() or not CameraRig.isFree() or Store.get("fighting") == true then
+			return
+		end
+		-- parado, el toque sobre un animal del corral abre su ficha; cargando, para la aguja
+		if state == "idle" and Launcher.claimed(input.Position) then
 			return
 		end
 		if state == "idle" or state == "charging" then

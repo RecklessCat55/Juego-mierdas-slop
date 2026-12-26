@@ -33,6 +33,12 @@ function Layout.pen(index: number, slot: number): CFrame
 	return CFrame.new(center.X + order[column + 1] * 8.2, 0.6, center.Z + 21 - row * 7.6) * CFrame.Angles(0, math.pi, 0)
 end
 
+--- La casita de una parcela (el suelo, en su centro): al fondo, detrás del corral.
+function Layout.lodge(index: number): Vector3
+	local center = Layout.plotCenter(index)
+	return Vector3.new(center.X - 13, 0.6, center.Z - 21.5)
+end
+
 --- Sitio desde el que cada jugador lanza en cada zona, mirando hacia +Z.
 function Layout.launch(zone: number, index: number): CFrame
 	local x = (index - (W.plots + 1) / 2) * 11

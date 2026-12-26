@@ -99,13 +99,44 @@ function Economy.slots(profile: Types.Profile, extra: number): number
 	return Economy.upgradeValue("pen", profile.pen) + math.min(Config.Rebirth.maxSlots, profile.rebirths) + extra
 end
 
+--- El sitio y el ingreso del peor sin fijar de un corral (nil si todos lo están).
+function Economy.worstFree(pets: { Types.Pet }): (number?, number)
+	local worst: number?, least = nil, math.huge
+	for index, pet in pets do
+		local value = Economy.petIncome(pet)
+		if not pet.fav and value <= least then
+			worst, least = index, value
+		end
+	end
+	return worst, least
+end
+
+--- Lo que da cada animal del corral, en su orden. Un fijado gana como mínimo lo que
+--- el peor sin fijar (si no hay otros, lo suyo). ÚNICO sitio donde se calcula esto:
+--- servidor, cliente, ganancias sin conexión y tests/balance pasan por aquí.
+function Economy.penIncomes(pets: { Types.Pet }): { number }
+	local worst, least = Economy.worstFree(pets)
+	local list: { number } = {}
+	for index, pet in pets do
+		local value = Economy.petIncome(pet)
+		list[index] = if pet.fav and worst then math.max(value, least) else value
+	end
+	return list
+end
+
 --- Suma del corral, sin potenciadores temporales.
 function Economy.baseIncome(profile: Types.Profile): number
 	local total = 0
-	for _, pet in profile.pets do
-		total += Economy.petIncome(pet)
+	for _, value in Economy.penIncomes(profile.pets) do
+		total += value
 	end
 	return total * Economy.cashMultiplier(profile)
+end
+
+--- Cuántos animales se pueden fijar: siempre menos que los sitios del corral.
+function Economy.favLimit(rebirths: number, slots: number): number
+	local p = Config.Pen
+	return math.max(0, math.min(p.favMax, p.favBase + rebirths // p.favEvery, slots - 1))
 end
 
 function Economy.stats(profile: Types.Profile, powerMult: number): Types.RunStats
@@ -215,25 +246,32 @@ function Economy.offline(profile: Types.Profile, seconds: number): number
 	return Economy.baseIncome(profile) * rate * math.clamp(seconds, 0, limit)
 end
 
---- Mete un animal en el corral si mejora lo que hay. Devuelve si se queda y,
---- si ha desplazado a otro, cuál. El corral queda ordenado de mejor a peor.
-function Economy.placePet(pets: { Types.Pet }, pet: Types.Pet, slots: number): (boolean, Types.Pet?)
+--- Coloca en el corral, que va ordenado de mejor a peor.
+function Economy.insertPet(pets: { Types.Pet }, pet: Types.Pet)
 	local income = Economy.petIncome(pet)
-	local at = #pets + 1
 	for index, other in pets do
 		if income > Economy.petIncome(other) then
-			at = index
-			break
+			table.insert(pets, index, pet)
+			return
 		end
 	end
-	if at > slots then
-		return false, nil
+	table.insert(pets, pet)
+end
+
+--- Mete un animal en el corral si hay sitio o mejora al peor sin fijar. Devuelve si
+--- se queda y, si ha desplazado a otro, cuál (ése va a la casita: Pen.toLodge). Un
+--- fijado no sale nunca.
+function Economy.placePet(pets: { Types.Pet }, pet: Types.Pet, slots: number): (boolean, Types.Pet?)
+	local out: Types.Pet? = nil
+	if #pets >= slots then
+		local worst, least = Economy.worstFree(pets)
+		if not worst or Economy.petIncome(pet) <= least then
+			return false, nil
+		end
+		out = table.remove(pets, worst)
 	end
-	table.insert(pets, at, pet)
-	if #pets > slots then
-		return true, table.remove(pets)
-	end
-	return true, nil
+	Economy.insertPet(pets, pet)
+	return true, out
 end
 
 return Economy

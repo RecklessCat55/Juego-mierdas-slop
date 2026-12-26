@@ -15,6 +15,7 @@ local Goals = require(Shared.Goals)
 local Loc = require(Shared.Kit.Loc)
 local Names = require(Shared.Util.Names)
 local Net = require(Shared.Kit.Net)
+local Pen = require(Shared.Util.Pen)
 local Products = require(Shared.Products)
 local Species = require(Shared.Species)
 local TopArt = require(Shared.Art.TopArt)
@@ -378,39 +379,127 @@ end
 
 -- ───────────────────────────── Renacer ────────────────────────────
 
+--- Lo pone `buildRebirth`: quién se queda, al día cada vez que se abre.
+local paintStay = function() end
+
+--- La fila de los que se quedan al renacer (los fijados, con su corazón).
+local function buildStay(body: Frame)
+	local row = Ui.frame({
+		Name = "Stay",
+		Size = UDim2.fromScale(0.98, 0.21),
+		Position = UDim2.fromScale(0.5, 0.435),
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundTransparency = 1,
+		Parent = body,
+	})
+	Ui.new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		Padding = UDim.new(0.006, 0),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = row,
+	})
+	local sleeping = Ui.text({
+		stroke = false,
+		TextColor3 = Ui.INK,
+		Size = UDim2.fromScale(0.94, 0.07),
+		Position = UDim2.fromScale(0.5, 0.65),
+		AnchorPoint = Vector2.new(0.5, 0),
+		maxText = 22,
+		Parent = body,
+	})
+	local shown = ""
+	paintStay = function()
+		if Panels.current() ~= "rebirth" then
+			return
+		end
+		local stay, leave = Pen.split(Store.get("pets") or {}, Config.Rebirth.keep)
+		sleeping.Text = if #leave > 0 then "💤 " .. Loc.t("rebirth_sleep", { n = #leave }) else ""
+		local keys: { string } = {}
+		for index, pet in stay do
+			keys[index] = `{pet.s}/{pet.z}/{pet.m}/{pet.fav == true}`
+		end
+		local key = table.concat(keys, " ")
+		if key == shown then
+			return
+		end
+		shown = key
+		for _, child in row:GetChildren() do
+			if child:IsA("Frame") then
+				child:Destroy()
+			end
+		end
+		for index, pet in stay do
+			local species = Species.byId[pet.s]
+			local card = Ui.frame({
+				Name = "Keep",
+				Size = UDim2.fromScale(math.min(0.25, 0.99 / #stay - 0.006), 1),
+				BackgroundColor3 = Ui.lighter(Ui.RARITY[species.rarity], 0.55),
+				LayoutOrder = index,
+				Parent = row,
+			}, { Ui.corner(0.14), Ui.stroke(2) })
+			Preview.new(AnimalArt.pieces(species, pet.m), {
+				parent = card,
+				size = UDim2.fromScale(0.96, 0.68),
+				position = UDim2.fromScale(0.02, 0),
+			})
+			Ui.text({
+				Text = Names.pet(pet.s, pet.z, pet.m),
+				Size = UDim2.fromScale(0.94, 0.32),
+				Position = UDim2.fromScale(0.03, 0.66),
+				maxText = 16,
+				ZIndex = 3,
+				Parent = card,
+			})
+			if pet.fav then
+				Ui.text({
+					Text = "❤️",
+					stroke = false,
+					Size = UDim2.fromScale(0.36, 0.34),
+					Position = UDim2.fromScale(0.64, 0),
+					ZIndex = 4,
+					Parent = card,
+				})
+			end
+		end
+	end
+	Store.on("pets", paintStay)
+end
+
 local function buildRebirth(body: Frame)
 	Ui.text({
 		Text = Loc.t("rebirth_t"),
 		FontFace = Ui.TITLE,
-		Size = UDim2.fromScale(0.92, 0.13),
-		Position = UDim2.fromScale(0.5, 0.03),
+		Size = UDim2.fromScale(0.92, 0.095),
+		Position = UDim2.fromScale(0.5, 0.005),
 		AnchorPoint = Vector2.new(0.5, 0),
 		stroke = 3,
-		maxText = 44,
+		maxText = 40,
 		Parent = body,
 	})
 	local gain = Ui.text({
 		TextColor3 = Ui.GREEN,
-		Size = UDim2.fromScale(0.9, 0.36),
-		Position = UDim2.fromScale(0.5, 0.18),
+		Size = UDim2.fromScale(0.9, 0.25),
+		Position = UDim2.fromScale(0.5, 0.1),
 		AnchorPoint = Vector2.new(0.5, 0),
-		maxText = 38,
+		maxText = 34,
 		Parent = body,
 	})
 	Ui.text({
-		Text = Loc.t("rebirth_keep", { n = Config.Rebirth.keep }),
+		Text = Loc.t("rebirth_keep"),
 		stroke = false,
 		TextColor3 = Ui.INK,
-		Size = UDim2.fromScale(0.9, 0.12),
-		Position = UDim2.fromScale(0.5, 0.555),
+		Size = UDim2.fromScale(0.94, 0.07),
+		Position = UDim2.fromScale(0.5, 0.357),
 		AnchorPoint = Vector2.new(0.5, 0),
-		maxText = 24,
+		maxText = 22,
 		Parent = body,
 	})
+	buildStay(body)
 	local need = Ui.bar({
 		parent = body,
-		size = UDim2.fromScale(0.8, 0.08),
-		position = UDim2.fromScale(0.5, 0.69),
+		size = UDim2.fromScale(0.8, 0.068),
+		position = UDim2.fromScale(0.5, 0.728),
 		anchor = Vector2.new(0.5, 0),
 		color = Ui.YELLOW,
 	})
@@ -418,8 +507,8 @@ local function buildRebirth(body: Frame)
 		parent = body,
 		text = "",
 		color = Ui.RED,
-		size = UDim2.fromScale(0.64, 0.17),
-		position = UDim2.fromScale(0.5, 0.975),
+		size = UDim2.fromScale(0.64, 0.18),
+		position = UDim2.fromScale(0.5, 0.99),
 		anchor = Vector2.new(0.5, 1),
 		onClick = function()
 			Net.fire("Rebirth")
@@ -543,8 +632,11 @@ function Menus.start()
 			return Loc.t("rebirth")
 		end,
 		color = Ui.RED,
-		size = Vector2.new(0.52, 0.78),
+		size = Vector2.new(0.64, 0.92),
 		build = buildRebirth,
+		onOpen = function()
+			paintStay()
+		end,
 	})
 	Extras.perks(PERKS, function(id: string, level: number): number?
 		return if level < (Config.Perks :: any)[id].max then Economy.perkCost(id, level) else nil

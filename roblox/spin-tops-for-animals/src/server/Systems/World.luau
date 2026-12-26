@@ -133,6 +133,37 @@ end
 
 local PLOT_COLORS = { "FF5A5F", "FF9F2E", "FFD23B", "57D957", "26D0C4", "38A2FF", "8A6BFF", "FF6FB8" }
 
+--- La casita: ahí duermen los que han perdido su sitio en el corral.
+local function buildLodge(index: number, color: Color3, parent: Instance)
+	local at = Layout.lodge(index)
+	local function piece(name: string, size: Vector3, cframe: CFrame, paint: Color3, shape: Make.Shape?)
+		Make.part({
+			name = name,
+			shape = shape,
+			size = size,
+			cframe = cframe,
+			color = paint,
+			collide = true,
+			parent = parent,
+		})
+	end
+	piece("Lodge", Vector3.new(11, 6, 8), CFrame.new(at + Vector3.new(0, 3, 0)), hex("C98A52"))
+	-- tejado a dos aguas: la cara inclinada de cada cuña mira hacia fuera
+	for side = -1, 1, 2 do
+		piece(
+			"Roof",
+			Vector3.new(12.4, 3.6, 4.8),
+			CFrame.new(at + Vector3.new(0, 7.8, side * 2.4)) * CFrame.Angles(0, if side > 0 then math.pi else 0, 0),
+			color,
+			"wedge"
+		)
+	end
+	piece("Door", Vector3.new(3.2, 4.2, 0.3), CFrame.new(at + Vector3.new(0, 2.1, 4.1)), hex("6B4226"))
+	for side = -1, 1, 2 do
+		piece("Window", Vector3.new(1.8, 1.8, 0.3), CFrame.new(at + Vector3.new(side * 3.6, 3.4, 4.1)), hex("FFF2A8"))
+	end
+end
+
 local function buildPlot(index: number, parent: Instance)
 	local center = Layout.plotCenter(index)
 	local color = hex(PLOT_COLORS[(index - 1) % #PLOT_COLORS + 1])
@@ -177,6 +208,7 @@ local function buildPlot(index: number, parent: Instance)
 		collide = true,
 		parent = home,
 	})
+	buildLodge(index, color, home)
 	local sign = Make.part({
 		name = "Sign",
 		size = Vector3.new(26, 7, 1),

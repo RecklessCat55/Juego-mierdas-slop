@@ -1228,4 +1228,421 @@ return function(t)
 		t.vale(b.servicios.Workspace.Fever:FindFirstChild("FeverColumn") == nil, "la columna no se quita")
 	end)
 
+	-- ────────────────────── el corral y la casita (docs/CORRAL.md) ──────────────────────
+
+	--- Un botón visible por su nombre (los de la ficha y las tarjetas).
+	local function llamados(c, nombre)
+		local lista = {}
+		for _, b in c:botones() do
+			if b.Name == nombre then
+				table.insert(lista, b)
+			end
+		end
+		return lista
+	end
+	local function llamado(c, nombre)
+		return llamados(c, nombre)[1]
+	end
+	local function pide(p, c, remoto, ...)
+		local args = table.pack(...)
+		local Net = p:modulo(c, "Shared.Kit.Net")
+		p:como(c, function()
+			Net.fire(remoto, table.unpack(args, 1, args.n))
+		end)
+	end
+	local function dame(p, c, ...)
+		for _, animal in { ... } do
+			t.orden(p, c, "give " .. animal)
+		end
+		p:corre(0.5)
+	end
+	local function busca(datos, especie)
+		for _, lista in { datos.pets, datos.lodge } do
+			for _, animal in lista do
+				if animal.s == especie then
+					return animal, lista
+				end
+			end
+		end
+		return nil
+	end
+	--- Cuántos hay y si algún número está dos veces (en el corral o en la casita).
+	local function recuento(datos)
+		local n, vistos, repetidos = 0, {}, 0
+		for _, lista in { datos.pets, datos.lodge } do
+			for _, animal in lista do
+				n += 1
+				if not animal.id or vistos[animal.id] then
+					repetidos += 1
+				end
+				vistos[animal.id or 0] = true
+			end
+		end
+		return n, repetidos
+	end
+
+	t.caso("corral: un fijado malo aguanta cazas mejores y quien sale va a la casita", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local datos = t.datos(p, a)
+		dame(p, a, "chick/1/1")
+		local pollito = datos.pets[1]
+		pide(p, a, "PetFav", pollito.id, true)
+		p:corre(0.5)
+		t.igual(pollito.fav, true, "no se puede fijar")
+		local huecos = t.publico(p, a, "slots")
+		for _ = 1, huecos - 1 do
+			dame(p, a, "bunny/1/1")
+		end
+		local envios = 0
+		local Store = p:modulo(a, "Kit.Store")
+		p:como(a, function()
+			Store.on("lodge", function()
+				envios += 1
+			end)
+		end)
+		p:corre(0.5)
+		local antes = envios
+		-- el que no mejora nada se vende: la casita no cambia y no se vuelve a mandar
+		dame(p, a, "chick/1/1")
+		t.igual(#datos.lodge, 0, "un recién cazado que no entra no va a la casita")
+		t.igual(envios, antes, "se manda la casita sin haber cambiado")
+		dame(p, a, "piggy/1/1")
+		t.igual(#datos.lodge, 1, "quien pierde el sitio no va a la casita")
+		t.igual(datos.lodge[1] and datos.lodge[1].s, "bunny", "a la casita va quien no era")
+		t.igual(#t.publico(p, a, "lodge"), 1, "al cliente no le llega la casita")
+		-- la casita a rebosar de pollitos y cien cazas, cada vez mejores de las que hay
+		for i = #datos.lodge + 1, p:modulo(a, "Shared.Config").Pen.lodge do
+			datos.petSeq += 1
+			datos.lodge[i] = { s = "chick", z = 1, m = 1, id = datos.petSeq }
+		end
+		for i = 1, 100 do
+			t.orden(p, a, `give bear/{1 + i // 26}/1`)
+		end
+		p:corre(1)
+		t.vale(table.find(datos.pets, pollito) ~= nil, "el fijado ha salido del corral")
+		t.igual(#datos.pets, huecos, "el corral se pasa de sitios")
+		t.igual(#datos.lodge, p:modulo(a, "Shared.Config").Pen.lodge, "la casita no se queda en su tope")
+		local _, repetidos = recuento(datos)
+		t.igual(repetidos, 0, "números repetidos")
+		local Economy = p:modulo(a.servidor, "Shared.Util.Economy")
+		local ingresos = Economy.penIncomes(datos.pets)
+		t.vale(ingresos[table.find(datos.pets, pollito)] > Economy.petIncome(pollito), "fijarlo castiga")
+		-- un fijado ni se vende ni se guarda
+		pide(p, a, "PetSell", pollito.id)
+		pide(p, a, "PetMove", pollito.id, "lodge")
+		p:corre(0.5)
+		t.vale(table.find(datos.pets, pollito) ~= nil, "un fijado se puede vender o guardar")
+	end)
+
+	t.caso("corral: no se fijan más de los que tocan", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		dame(p, a, "chick/1/1", "chick/1/1", "chick/1/1", "chick/1/1", "chick/1/1")
+		local datos = t.datos(p, a)
+		for _, animal in table.clone(datos.pets) do
+			pide(p, a, "PetFav", animal.id, true)
+			p:corre(0.4)
+		end
+		local fijados = 0
+		for _, animal in datos.pets do
+			fijados += if animal.fav then 1 else 0
+		end
+		t.igual(fijados, 3, "fijados al empezar")
+	end)
+
+	t.caso("mis animales: botón, ficha y sus tres botones", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es", dispositivo = t.DISPOSITIVOS.movilPequeno })
+		p:corre(4)
+		local Hud = p:modulo(a, "Controllers.Hud")
+		local Panels = p:modulo(a, "Kit.Panels")
+		local boton = Hud.menuButton("pets")
+		dame(p, a, "chick/1/1", "bunny/1/1")
+		p:corre(3)
+		t.vale(not boton.Visible, "el botón sale con menos de 3 animales")
+		dame(p, a, "bear/1/2")
+		t.vale(p:hasta(12, function()
+			return boton.Visible
+		end), "con 3 animales no sale el botón")
+		t.igual(Panels.current(), nil, "la ventana se abre sola")
+		t.vale(boton.AbsoluteSize.X >= 44 and boton.AbsoluteSize.Y >= 44, `botón pequeño: {boton.AbsoluteSize}`)
+		t.vale(a:pulsa(boton), "no se puede pulsar")
+		p:corre(1)
+		t.igual(Panels.current(), "pets", "no se abre «Mis animales»")
+		t.igual(#llamados(a, "Pet"), 3, "tarjetas")
+		local datos = t.datos(p, a)
+		local oso = busca(datos, "bear")
+		-- la primera tarjeta es la del mejor: el oso de oro
+		local tarjetas = llamados(a, "Pet")
+		table.sort(tarjetas, function(x, y)
+			return x.LayoutOrder < y.LayoutOrder
+		end)
+		t.vale(a:pulsa(tarjetas[1]), "no se puede tocar una tarjeta")
+		p:corre(0.5)
+		for _, nombre in { "Fav", "Move", "Sell", "Back" } do
+			local b = llamado(a, nombre)
+			t.vale(b ~= nil, `falta el botón {nombre}`)
+			t.vale(b == nil or b.AbsoluteSize.Y >= 40, `{nombre} mide {b and b.AbsoluteSize}`)
+		end
+		t.vale(a:pulsa(llamado(a, "Fav")), "no se puede fijar")
+		p:corre(0.5)
+		t.igual(oso.fav, true, "el corazón no llega")
+		t.vale(a:pulsa(llamado(a, "Fav")), "no se puede soltar")
+		p:corre(0.5)
+		t.igual(oso.fav, nil, "no se suelta")
+		-- vender uno raro pide confirmar
+		a:pulsa(llamado(a, "Sell"))
+		p:corre(0.5)
+		t.vale(busca(datos, "bear") ~= nil, "un raro se vende sin preguntar")
+		p:corre(4)
+		a:pulsa(llamado(a, "Sell"))
+		p:corre(0.5)
+		t.vale(busca(datos, "bear") ~= nil, "la pregunta no caduca")
+		local dinero = datos.cash
+		a:pulsa(llamado(a, "Sell"))
+		p:corre(0.5)
+		t.vale(busca(datos, "bear") == nil, "no se vende tras confirmar")
+		t.vale(datos.cash > dinero, "no paga")
+		t.vale(llamado(a, "Sell") == nil and #llamados(a, "Pet") == 2, "la ficha no vuelve a la lista")
+		-- guardar y sacar
+		a:pulsa(llamados(a, "Pet")[1])
+		p:corre(0.5)
+		a:pulsa(llamado(a, "Move"))
+		p:corre(0.5)
+		t.igual(#datos.lodge, 1, "no se guarda")
+		a:pulsa(llamado(a, "Move"))
+		p:corre(0.5)
+		t.igual(#datos.lodge, 0, "no se saca")
+		a:pulsa(llamado(a, "Back"))
+		p:corre(0.3)
+		t.igual(#llamados(a, "Pet"), 2, "volver no vuelve")
+		-- cerrada no se dibuja; al abrirla, lo nuevo está
+		p:como(a, Panels.close)
+		p:corre(0.5)
+		dame(p, a, "piggy/1/1")
+		local ventana = a.guiJugador.Panels.pets
+		local function cuantas()
+			local n = 0
+			for _, d in ventana:GetDescendants() do
+				n += if d.Name == "Pet" then 1 else 0
+			end
+			return n
+		end
+		t.igual(cuantas(), 2, "se dibuja cerrada")
+		for _ = 1, 45 do
+			t.orden(p, a, "give chick/1/1")
+		end
+		p:corre(0.5)
+		a:pulsa(boton)
+		p:corre(2)
+		t.igual(cuantas(), #datos.pets + #datos.lodge, "no están todas las tarjetas")
+	end)
+
+	t.caso("tocar un animal de tu corral abre su ficha sin lanzar", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001, dispositivo = t.DISPOSITIVOS.movil })
+		p:corre(4)
+		dame(p, a, "bear/3/1")
+		pide(p, a, "SetStart", 0)
+		a.zoom = 30
+		p:corre(2)
+		local Launcher = p:modulo(a, "Controllers.Launcher")
+		local Panels = p:modulo(a, "Kit.Panels")
+		local Field = p:modulo(a, "Controllers.Field")
+		local modelo = a.servicios.Workspace.Pens:FindFirstChildOfClass("Model")
+		local en = modelo.PrimaryPart.Position + require("@lune/roblox").Vector3.new(0, 1.5, 0)
+		t.vale(a:tocaMundo(en), "el animal del corral no se ve o lo tapa la pantalla")
+		p:corre(1)
+		t.igual(Panels.current(), "pets", "tocarlo no abre su ficha")
+		t.vale(llamado(a, "Fav") ~= nil, "se abre la lista y no su ficha")
+		t.vale(not Launcher.isCharging(), "tocarlo lanza la peonza")
+		t.igual(Field.focus, 0, "tocarlo cambia la puntería")
+		t.igual(t.datos(p, a).stats.launches or 0, 0, "ha lanzado")
+		p:como(a, Panels.close)
+		p:corre(0.5)
+		-- cargando, el toque es del medidor aunque caiga sobre el animal
+		t.orden(p, a, "launch 0.87")
+		p:corre(8)
+	end)
+
+	t.caso("renacer conserva los fijados y no saca a nadie de una zona cerrada", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		t.orden(p, a, "zone 4")
+		p:corre(0.5)
+		local lejano = p:modulo(a, "Shared.Species").byZone[4][1].id
+		local otro = p:modulo(a, "Shared.Species").byZone[4][2].id
+		dame(p, a, lejano .. "/3/1", otro .. "/2/1", "cow/3/1", "bear/2/1", "chick/1/1", "bunny/1/1")
+		local datos = t.datos(p, a)
+		local pollito = busca(datos, "chick")
+		pide(p, a, "PetFav", pollito.id, true)
+		p:corre(0.5)
+		local total = recuento(datos)
+		t.orden(p, a, `cash {p:modulo(a, "Shared.Util.Economy").rebirthCost(0)}`)
+		p:corre(2)
+		local Panels = p:modulo(a, "Kit.Panels")
+		p:como(a, function()
+			Panels.open("rebirth")
+		end)
+		p:corre(1)
+		local quedan = 0
+		for _, d in a.guiJugador.Panels.rebirth:GetDescendants() do
+			quedan += if d.Name == "Keep" then 1 else 0
+		end
+		t.igual(quedan, 3, "la ventana de renacer no enseña quién se queda")
+		pide(p, a, "Rebirth")
+		p:corre(2)
+		t.igual(datos.rebirths, 1, "no renace")
+		t.igual(#datos.pets, 3, "animales en el corral")
+		t.vale(table.find(datos.pets, pollito) ~= nil and pollito.fav, "se pierde un fijado")
+		t.igual((recuento(datos)), total, "renacer pierde animales")
+		-- uno de la zona 4 que se ha quedado puede guardarse; dormido no se saca ni se fija
+		local dormido = busca(datos, lejano)
+		pide(p, a, "PetMove", dormido.id, "lodge")
+		p:corre(0.5)
+		t.vale(table.find(datos.lodge, dormido) ~= nil, "no se guarda")
+		pide(p, a, "PetMove", dormido.id, "pen")
+		pide(p, a, "PetFav", dormido.id, true)
+		p:corre(0.5)
+		t.vale(table.find(datos.lodge, dormido) ~= nil and not dormido.fav, "sale de una zona cerrada")
+		-- uno de una zona abierta sí
+		local conejo = busca(datos, "bunny")
+		pide(p, a, "PetMove", conejo.id, "pen")
+		p:corre(0.5)
+		t.vale(table.find(datos.pets, conejo) ~= nil, "no saca al que está despierto")
+		t.orden(p, a, "zone 4")
+		p:corre(0.5)
+		pide(p, a, "PetMove", dormido.id, "pen")
+		p:corre(0.5)
+		t.vale(table.find(datos.pets, dormido) ~= nil, "al abrir la zona no se puede sacar")
+		t.igual((recuento(datos)), total, "se pierde o se duplica")
+	end)
+
+	t.caso("corral: un número ajeno, repetido o dos órdenes a la vez no dan nada", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		local b = p:entra({ nombre = "Leo", id = 1002 })
+		p:corre(4)
+		dame(p, a, "bear/1/1", "cow/1/1", "fox/1/1")
+		-- Leo no es quien puede usar las órdenes de prueba: se le mete desde el servidor
+		p:como(b.servidor, function()
+			p:modulo(b.servidor, "Systems.Progress").addPet(b.jugadorServidor, { s = "chick", z = 1, m = 1 }, 0)
+		end)
+		p:corre(0.5)
+		local ana, leo = t.datos(p, a), t.datos(p, b)
+		-- Leo pide cosas sobre el número del oso de Ana, que él no tiene
+		local ajeno = busca(ana, "fox").id
+		t.vale(recuento(leo) == 1 and leo.pets[1].id ~= ajeno, "la prueba necesita un número que Leo no tenga")
+		local dineroLeo, dineroAna = leo.cash, ana.cash
+		pide(p, b, "PetSell", ajeno)
+		pide(p, b, "PetFav", ajeno, true)
+		pide(p, b, "PetMove", ajeno, "lodge")
+		pide(p, b, "PetSell", 999999)
+		pide(p, b, "PetMove", 999999, "pen")
+		p:corre(0.5)
+		local suyo = busca(ana, "fox")
+		t.vale(suyo ~= nil and not suyo.fav and table.find(ana.pets, suyo) ~= nil, "un número ajeno toca el perfil de otro")
+		t.igual((recuento(leo)), 1, "cambia el corral de quien pide")
+		t.cerca(leo.cash - dineroLeo, 0, t.publico(p, b, "cps") * 2, "cobra por un animal que no es suyo")
+		t.vale(ana.cash >= dineroAna, "Ana pierde dinero")
+		-- vender dos veces y mover a la vez: se cobra una vez y desaparece
+		local vaca = busca(ana, "cow")
+		local Economy = p:modulo(a.servidor, "Shared.Util.Economy")
+		local paga = Economy.sellValue(Economy.petIncome(vaca) * Economy.cashMultiplier(ana))
+		local antes, cps = ana.cash, t.publico(p, a, "cps")
+		pide(p, a, "PetSell", vaca.id)
+		pide(p, a, "PetMove", vaca.id, "lodge")
+		pide(p, a, "PetSell", vaca.id)
+		pide(p, a, "PetMove", vaca.id, "pen")
+		p:corre(0.2)
+		t.cerca(ana.cash - antes, paga, cps * 1.01 + 1, "lo cobrado al vender")
+		t.vale(busca(ana, "cow") == nil, "vendido y sigue ahí")
+		local zorro = busca(ana, "fox")
+		pide(p, a, "PetMove", zorro.id, "lodge")
+		pide(p, a, "PetMove", zorro.id, "lodge")
+		pide(p, a, "PetMove", zorro.id, "pen")
+		pide(p, a, "PetMove", zorro.id, "pen")
+		p:corre(1)
+		local n, repetidos = recuento(ana)
+		t.igual(n, 2, "animales tras mover y vender")
+		t.igual(repetidos, 0, "duplicados")
+	end)
+
+	t.caso("un perfil antiguo entra sin perder animales", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		dame(p, a, "bear/1/1", "cow/2/1", "fox/1/6", "chick/1/1", "chick/1/1")
+		local datos = t.datos(p, a)
+		-- como se guardaba antes: versión 1, sin números ni casita
+		datos.version, datos.petSeq, datos.lodge = 1, nil, nil
+		for _, animal in datos.pets do
+			animal.id = nil
+		end
+		p:sale(a)
+		p:corre(8)
+		a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(8)
+		datos = t.datos(p, a)
+		t.igual(datos.version, 2, "versión")
+		t.igual(#datos.pets, 5, "animales tras migrar")
+		t.igual(#datos.lodge, 0, "casita")
+		t.igual(datos.petSeq, 5, "contador")
+		local _, repetidos = recuento(datos)
+		t.igual(repetidos, 0, "números repetidos o sin número")
+		t.vale(busca(datos, "fox").m == 6 and busca(datos, "cow").z == 2, "cambian los animales")
+		-- y si los números llegan repetidos, se arreglan sin quitar a nadie
+		for _, animal in datos.pets do
+			animal.id = 1
+		end
+		p:sale(a)
+		p:corre(8)
+		a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(8)
+		datos = t.datos(p, a)
+		local n, otra = recuento(datos)
+		t.igual(n, 5, "animales tras arreglar números")
+		t.igual(otra, 0, "siguen repetidos")
+		dame(p, a, "piggy/1/1")
+		t.igual(select(2, recuento(datos)), 0, "el siguiente repite número")
+	end)
+
+	t.caso("el primer raro que se queda explica el corazón, una sola vez", function()
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		-- el tutorial manda: la ayuda espera a que no haya nada señalado
+		pide(p, a, "Step", 9)
+		p:corre(6)
+		dame(p, a, "bear/1/2")
+		local datos = t.datos(p, a)
+		-- el aviso de la tirada que lo ha cazado, con las mismas cifras que manda el servidor
+		local Species = p:modulo(a, "Shared.Species")
+		local especie = 0
+		for index, species in Species.list do
+			especie = if species.id == "bear" then index else especie
+		end
+		local Net = p:modulo(a.servidor, "Shared.Kit.Net")
+		p:como(a.servidor, function()
+			Net.send(a.jugadorServidor, "Catch", especie, 1, 2, true, 10, false, 1, 1)
+		end)
+		p:corre(1)
+		t.vale(not datos.once.tip_fav, "la ayuda sale antes de acabar la tirada")
+		-- si en esa tirada hay otra ayuda, sale en una de las siguientes
+		for _ = 1, 4 do
+			if datos.once.tip_fav then
+				break
+			end
+			listo(p, a, 40)
+			lanza(p, a, 0.3)
+			p:corre(25)
+		end
+		t.igual(datos.once.tip_fav, true, "no se explica cómo fijar")
+		t.igual(p:modulo(a, "Kit.Panels").current(), nil, "se abre una ventana sola")
+	end)
+
 end

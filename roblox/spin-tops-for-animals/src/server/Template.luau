@@ -7,10 +7,10 @@
 
 local Template = {}
 
-Template.VERSION = 1
+Template.VERSION = 2
 
 Template.data = {
-	version = 1,
+	version = 2,
 	cash = 0,
 	gems = 0,
 	-- mejoras
@@ -20,8 +20,12 @@ Template.data = {
 	pen = 0,
 	top = "wood",
 	tops = { wood = true } :: { [string]: boolean },
-	-- corral: { s = especie, z = tamaño, m = mutación }, de mejor a peor
-	pets = {} :: { { s: string, z: number, m: number } },
+	-- corral: { s = especie, z = tamaño, m = mutación, id, fav }, de mejor a peor
+	pets = {} :: { { s: string, z: number, m: number, id: number, fav: boolean? } },
+	-- la casita: quien pierde su sitio en el corral (docs/CORRAL.md)
+	lodge = {} :: { { s: string, z: number, m: number, id: number } },
+	-- último id de animal repartido
+	petSeq = 0,
 	-- avance: zona abierta, vida que le queda a su muro y zona de lanzamiento
 	zone = 1,
 	wall = 0,
@@ -53,6 +57,17 @@ Template.data = {
 	lastSeen = 0,
 }
 
-Template.migrations = {} :: { [number]: (data: any) -> () }
+Template.migrations = {
+	-- 1 → 2: cada animal que ya había recibe su número y aparece la casita
+	[1] = function(data: any)
+		local seq = 0
+		for _, pet in data.pets or {} do
+			seq += 1
+			pet.id = seq
+		end
+		data.petSeq = seq
+		data.lodge = data.lodge or {}
+	end,
+} :: { [number]: (data: any) -> () }
 
 return Template

@@ -42,8 +42,12 @@ local HITS = {
 --- ¿Merece columna de luz? Épico o mejor, dorado, arcoíris o sombra. Las mutaciones
 --- que reparte el clima salen a montones: con columna para todas, ninguna destaca.
 function Cheer.rare(animal: Types.Animal): boolean
-	local rarity = Species.list[animal.species].rarity
-	return animal.mutation == 2 or animal.mutation >= 6 or (rarity ~= "Common" and rarity ~= "Rare")
+	return Cheer.special(Species.list[animal.species].rarity, animal.mutation)
+end
+
+--- La misma regla con la rareza y la mutación sueltas (la usa también Util/Pen).
+function Cheer.special(rarity: string, mutation: number): boolean
+	return mutation == 2 or mutation >= 6 or (rarity ~= "Common" and rarity ~= "Rare")
 end
 
 function Cheer.volley(): Volley

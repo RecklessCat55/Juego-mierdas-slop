@@ -701,8 +701,14 @@ local function stepFalls(dt: number)
 	end
 end
 
---- Animal bajo un punto de la pantalla (contra esferas: no gasta física).
-local function pick(point: Vector2): number?
+--- Lo que hay por delante en un punto de la pantalla (un animal propio del corral): a
+--- qué distancia. Si está más cerca que el del campo, el toque no apunta.
+Field.cover = function(_point: Vector2): number?
+	return nil
+end
+
+--- Animal bajo un punto de la pantalla (contra esferas: no gasta física) y distancia.
+function Field.pick(point: Vector2): (number?, number)
 	local ray = workspace.CurrentCamera:ScreenPointToRay(point.X, point.Y)
 	local best: number? = nil
 	local bestDistance = math.huge
@@ -717,7 +723,7 @@ local function pick(point: Vector2): number?
 			end
 		end
 	end
-	return best
+	return best, bestDistance
 end
 
 --- Zonas que merece la pena dibujar ahora mismo.
@@ -883,8 +889,10 @@ function Field.start()
 			input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch
 		then
-			local id = pick(Vector2.new(input.Position.X, input.Position.Y))
-			if id then
+			local point = Vector2.new(input.Position.X, input.Position.Y)
+			local id, along = Field.pick(point)
+			local cover = Field.cover(point)
+			if id and (not cover or along < cover) then
 				Field.setFocus(if Field.focus == id then 0 else id)
 				Sfx.play("target")
 			end

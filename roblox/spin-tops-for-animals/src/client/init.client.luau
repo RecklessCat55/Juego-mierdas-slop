@@ -61,6 +61,7 @@ local ORDER = {
 	"Drive",
 	"Launcher",
 	"Hud",
+	"PenView",
 	"PlotView",
 	"NyxView",
 	"Feed",
