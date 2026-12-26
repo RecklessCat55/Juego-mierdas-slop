@@ -53,6 +53,7 @@ local DRIVE_EVERY = 300
 
 local state = Hype.new()
 local volley = Cheer.volley()
+local joined = os.clock()
 local shown = 0
 local auto = false
 local melody = 0
@@ -178,9 +179,11 @@ function FeverView.event(event: Types.RunEvent, animal: Types.Animal?, driven: b
 		return
 	end
 	if not Store.get("fevered") then
-		points *= Cheer.ROOKIE
+		points *= Cheer.rookie(os.clock() - joined)
 	end
-	auto = Store.get("auto") == true and not driven
+	-- la primera Fiebre se concede siempre, también en automático
+	auto = Store.get("auto") == true and not driven and Store.get("fevered") == true
+	state.hold = not Store.get("fevered")
 	local now = time()
 	Hype.feed(state, points, now, auto)
 	paint()
@@ -293,6 +296,7 @@ local function stepScared(position: Vector3, heading: number)
 end
 
 local function step(dt: number)
+	state.hold = not Store.get("fevered")
 	Hype.step(state, time())
 	paint()
 	local now = os.clock()

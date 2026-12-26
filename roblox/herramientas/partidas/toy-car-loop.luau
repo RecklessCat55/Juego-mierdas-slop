@@ -866,7 +866,7 @@ return function(t)
 		local offline = t.publico(q, b, "offline")
 		t.vale(offline ~= nil, "no hay premio por la hora fuera")
 		if offline then
-			t.vale(offline.amount > porSegundo * 3600 * 0.4, `poco por una hora fuera: {offline.amount}`)
+			t.vale(offline.amount > porSegundo * 3600 * q:modulo(b, "Shared.Config").Offline.rate * 0.8, `poco por una hora fuera: {offline.amount}`)
 			t.vale(nuevos.cash >= offline.amount, "no se suma")
 		end
 		q:sale(b)

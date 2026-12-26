@@ -37,6 +37,9 @@ local Progress = {}
 Progress.settle = function(_player: Player) end
 
 local income: { [Player]: number } = {}
+--- tiradas automáticas desde la última zona abierta, y segundos para la siguiente compra
+local autoRuns: { [Player]: number } = {}
+local autoWait: { [Player]: number } = {}
 
 local function profileOf(player: Player): Types.Profile?
 	return Data.get(player) :: Types.Profile?
@@ -87,6 +90,7 @@ local function publish(player: Player, data: Types.Profile)
 	Pub.set(player, "rebirths", data.rebirths)
 	Pub.set(player, "nyxWins", data.nyxWins)
 	Pub.set(player, "auto", data.auto)
+	Pub.set(player, "autoBuy", data.autoBuy)
 	Pub.set(player, "step", data.step)
 	Pub.set(player, "launches", data.stats.launches or 0)
 	Pub.set(player, "pets", data.pets)
@@ -183,6 +187,8 @@ function Progress.openZone(player: Player, zone: number, wall: number)
 	end
 	if zone > data.zone then
 		data.zone = zone
+		-- muro abierto: el automático va a verlo
+		autoRuns[player] = nil
 		Stats.max(player, "bestZone", zone)
 		Pub.set(player, "zone", zone)
 		Analytics.event(player, "Zone_" .. zone)
@@ -263,6 +269,49 @@ local function setStart(player: Player, zone: number)
 		Herd.setZone(player, zone)
 	end
 	Plots.place(player, zone)
+end
+
+--- Antes de cada tirada automática: elige la zona donde más tumba (Economy.autoZone)
+--- y, una de cada `Config.Auto.frontier`, la más nueva, que es la que abre muros.
+function Progress.autoStart(player: Player)
+	local data = profileOf(player)
+	if not data then
+		return
+	end
+	local count = (autoRuns[player] or 0) + 1
+	autoRuns[player] = count
+	local farm = Economy.autoZone(Economy.stats(data, 1).power, data.zone)
+	local zone = if count % Config.Auto.frontier == 1 then data.zone else farm
+	if zone ~= data.start then
+		setStart(player, zone)
+	end
+end
+
+--- La compra del automático: por el mismo camino que un toque, y sólo con dinero.
+local function autoBuy(player: Player)
+	local data = profileOf(player)
+	if not data or not data.auto or not data.autoBuy then
+		autoWait[player] = nil
+		return
+	end
+	local wait = (autoWait[player] or Config.Auto.every) - 1
+	if wait <= 0 then
+		wait = Config.Auto.every
+		local kind = Economy.autoBuy(data, Wallet.balance(player, "cash"))
+		if kind then
+			buyUpgrade(player, kind, false)
+			Net.send(player, "Bought", kind)
+		end
+	end
+	autoWait[player] = wait
+end
+
+local function setAutoBuy(player: Player, on: boolean)
+	local data = profileOf(player)
+	if data then
+		data.autoBuy = on
+		Pub.set(player, "autoBuy", on)
+	end
 end
 
 local function rebirth(player: Player)
@@ -409,17 +458,21 @@ function Progress.init()
 	Net.handle("Rebirth", rebirth)
 	Net.handle("BuyPerk", buyPerk)
 	Net.handle("SetAuto", setAuto)
+	Net.handle("SetAutoBuy", setAutoBuy)
 	Net.handle("Step", setStep)
 end
 
 function Progress.start()
 	Players.PlayerRemoving:Connect(function(player)
 		income[player] = nil
+		autoRuns[player] = nil
+		autoWait[player] = nil
 	end)
 	-- cobro una vez por segundo; el cliente anima el contador entre medias
 	while true do
 		task.wait(1)
 		for _, player in Data.players() do
+			autoBuy(player)
 			local value = income[player] or 0
 			if value > 0 then
 				Wallet.add(player, "cash", value * Boosts.multiplier(player, "cash"), "Income")

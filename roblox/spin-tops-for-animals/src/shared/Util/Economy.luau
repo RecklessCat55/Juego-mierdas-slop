@@ -142,6 +142,44 @@ function Economy.rebirthCost(rebirths: number): number
 	return math.floor(costs[math.min(#costs, rebirths + 1)] * Config.Rebirth.costGrowth ^ extra)
 end
 
+--- Qué compra el automático con `cash`: la mejora más barata que pueda pagar, o nada
+--- si no le llega (o está ahorrando para renacer). Nunca gasta gemas ni Robux.
+function Economy.autoBuy(profile: Types.Profile, cash: number): string?
+	local levels: any = profile
+	local best: string? = nil
+	local price = math.huge
+	for _, kind in { "power", "spin", "magnet", "pen" } do
+		if levels[kind] < Economy.upgradeMax(kind) then
+			local cost = Economy.upgradeCost(kind, levels[kind])
+			if cost < price then
+				best, price = kind, cost
+			end
+		end
+	end
+	local rebirths = profile.rebirths
+	if price > cash then
+		return nil
+	elseif
+		profile.zone >= Economy.rebirthZone(rebirths)
+		and price > Economy.rebirthCost(rebirths) * Config.Auto.reserve
+	then
+		return nil
+	end
+	return best
+end
+
+--- La zona donde el automático tumba más: la más alta (hasta `unlocked`) en la que
+--- un animal común aguanta pocos golpes con esta fuerza.
+function Economy.autoZone(power: number, unlocked: number): number
+	local a = Config.Animals
+	for zone = unlocked, 2, -1 do
+		if a.hpBase * a.hpPerZone ^ (zone - 1) <= power * Config.Auto.hits then
+			return zone
+		end
+	end
+	return 1
+end
+
 function Economy.perkCost(kind: string, level: number): number
 	local def = (Config.Perks :: any)[kind]
 	return def.cost + def.costStep * level

@@ -13,6 +13,7 @@ local Net = require(Shared.Kit.Net)
 
 local Kit = script.Parent.Parent.Kit
 local Store = require(Kit.Store)
+local Guide = require(Kit.Guide)
 local Tips = require(Kit.Tips)
 
 local Field = require(script.Parent.Field)
@@ -83,6 +84,7 @@ function Coach.start()
 	end)
 	Launcher.Fired:Connect(function(power: number)
 		Tips.dismiss()
+		Guide.hush()
 		if fighting() then
 			return
 		end

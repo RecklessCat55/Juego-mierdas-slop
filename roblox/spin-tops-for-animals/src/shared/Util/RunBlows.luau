@@ -39,6 +39,12 @@ local function alive(state: State, animal: Types.Animal): boolean
 	return state.input.world.get(animal.id) ~= nil and animal.hp >= 0
 end
 
+--- Golpe mínimo: ninguno quita menos de `share` de la vida máxima, así que nunca se
+--- golpea en balde (los muros y Nyx no pasan por aquí). Con fuerza de sobra manda la fuerza.
+local function atLeast(animal: Types.Animal, amount: number, share: number): number
+	return math.max(amount, math.ceil(animal.maxHp * share - 1e-6))
+end
+
 --- Quita vida. Si cae, queda apuntado para `settle` (`angle` = hacia dónde iba el golpe).
 local function wound(state: State, animal: Types.Animal, amount: number, angle: number)
 	local world = state.input.world
@@ -83,8 +89,9 @@ local function zap(state: State, list: { Types.Animal }, amount: number, limit: 
 		if index > limit then
 			return
 		end
-		RunState.emit(state, KIND.Zap, animal.id, amount)
-		wound(state, animal, amount, angle)
+		local real = atLeast(animal, amount, Config.Run.minHit)
+		RunState.emit(state, KIND.Zap, animal.id, real)
+		wound(state, animal, real, angle)
 	end
 end
 
@@ -194,13 +201,14 @@ function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scal
 		end
 	end
 	amount = math.max(1, math.floor(amount * rng:range(0.92, 1.08) + 0.5))
-	RunState.emit(state, if carom then KIND.Carom elseif critical then KIND.Crit else KIND.Hit, animal.id, amount)
+	local real = atLeast(animal, amount, Config.Run.minHit)
+	RunState.emit(state, if carom then KIND.Carom elseif critical then KIND.Crit else KIND.Hit, animal.id, real)
 	if cracked then
 		state.cracks += 1
 		RunState.emit(state, KIND.Crack, animal.id, 0)
 	end
 	local x, z = RunState.where(state, animal)
-	wound(state, animal, amount, angle)
+	wound(state, animal, real, angle)
 	if stats.splash > 0 and not carom then
 		zap(state, around(state, x, z, 17, animal.id), math.floor(amount * stats.splash + 0.5), 4, angle)
 	end
@@ -229,6 +237,7 @@ function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackl
 		state.power * times * (1 + (state.mods.dashDamage or 0)) * strength(state) * state.input.rng:range(0.92, 1.08)
 			+ 0.5
 	)
+	amount = atLeast(animal, amount, Config.Dash.minHit)
 	if cracked then
 		state.cracks += 1
 		RunState.emit(state, KIND.Crack, animal.id, 0)

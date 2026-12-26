@@ -60,19 +60,28 @@ local BESIDE = UDim2.fromScale(-0.04, 0.5)
 
 local boosts: TextLabel
 
---- Lo enseña con un saltito la primera vez que se abre (no al cargar la partida).
-local loadedAt = 0
+--- Lo enseña con un saltito la primera vez que se abre (no al cargar la partida), y
+--- nunca dos a la vez: si acaba de salir otra cosa, ésta espera a la siguiente vuelta.
+local loadedAt, shownAt = 0, -math.huge
 function Dash.reveal(object: GuiObject, open: boolean)
+	local now = os.clock()
+	-- la primera vuelta es la de cargar la partida, se enseñe algo o no
+	if loadedAt == 0 then
+		loadedAt = now
+	end
 	if object.Visible or not open then
 		return
 	end
-	object.Visible = true
-	if loadedAt == 0 then
-		loadedAt = os.clock()
-	end
-	if os.clock() - loadedAt > 1 then
+	if now - loadedAt > 1 then
+		if now - shownAt < 1.2 then
+			return
+		end
+		shownAt = now
+		object.Visible = true
 		Ui.pop(object, 1.5)
 		Sfx.play("open")
+	else
+		object.Visible = true
 	end
 end
 
@@ -258,14 +267,15 @@ function Dash.menu(gui: Instance, items: { Item }, unlocked: Unlocked): Menu
 		end
 	end
 	return {
+		-- pedir el botón no lo enseña: sólo sus reglas (`unlocked`) lo abren
 		root = function(id: string): GuiObject
-			views[id].button.root.Visible = true
 			return views[id].button.root
 		end,
 		badge = setBadge,
 		tick = function()
-			for id, view in views do
-				Dash.reveal(view.button.root, unlocked(id))
+			-- en el orden de la rejilla, para que salgan siempre igual
+			for _, item in items do
+				Dash.reveal(views[item.id].button.root, unlocked(item.id))
 			end
 			setBadge("quests", Common.questReady())
 			setBadge("gifts", Common.giftReady())

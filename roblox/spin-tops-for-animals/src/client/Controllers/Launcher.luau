@@ -53,6 +53,7 @@ local blocked = 0
 
 local button: Ui.Button
 local autoButton: Ui.Button
+local buyButton: Ui.Button
 local wallButton: Ui.Button
 local meter: Frame
 local plus: TextLabel
@@ -173,6 +174,11 @@ function Launcher.autoButton(): GuiObject
 	return autoButton.root
 end
 
+--- El interruptor «Auto-compra», al lado de AUTO.
+function Launcher.autoBuyButton(): GuiObject
+	return buyButton.root
+end
+
 function Launcher.wallButton(): GuiObject
 	return wallButton.root
 end
@@ -180,6 +186,7 @@ end
 --- Los botones de los lados llegan cuando hacen falta: primero, sólo «lanza».
 local function paintSides()
 	autoButton.root.Visible = not nyx and Store.number("launches") >= Config.Run.autoAfter
+	buyButton.root.Visible = autoButton.root.Visible and Store.get("auto") == true
 	wallButton.root.Visible = not nyx and (Store.number("step") >= 4 or Store.number("zone") >= 2)
 end
 
@@ -255,6 +262,18 @@ local function build()
 		end,
 	})
 	autoButton.root.Visible = false
+	buyButton = Ui.button({
+		parent = gui,
+		text = Loc.t("auto_buy"),
+		color = Ui.GRAY,
+		size = UDim2.fromScale(0.1, 0.1),
+		position = UDim2.fromScale(0.73, 0.97),
+		anchor = Vector2.new(0, 1),
+		onClick = function()
+			Net.fire("SetAutoBuy", Store.get("autoBuy") ~= true)
+		end,
+	})
+	buyButton.root.Visible = false
 	wallButton = Ui.button({
 		parent = gui,
 		icon = "🧱",
@@ -413,7 +432,10 @@ function Launcher.start()
 	Store.on("auto", function(on: boolean)
 		autoButton.setColor(if on then Ui.GREEN else Ui.GRAY)
 	end)
-	for _, key in { "launches", "step", "zone" } do
+	Store.on("autoBuy", function(on: boolean)
+		buyButton.setColor(if on then Ui.GREEN else Ui.GRAY)
+	end)
+	for _, key in { "launches", "step", "zone", "auto" } do
 		Store.on(key, paintSides)
 	end
 	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)

@@ -24,14 +24,14 @@ local Runs = require(script.Parent.Runs)
 
 local Fever = {}
 
-type Seat = { state: Hype.State, volley: Cheer.Volley, level: number, fever: number }
+type Seat = { state: Hype.State, volley: Cheer.Volley, level: number, fever: number, joined: number }
 
 local seats: { [Player]: Seat } = {}
 
 local function seatOf(player: Player): Seat
 	local seat = seats[player]
 	if not seat then
-		seat = { state = Hype.new(), volley = Cheer.volley(), level = 0, fever = 0 }
+		seat = { state = Hype.new(), volley = Cheer.volley(), level = 0, fever = 0, joined = os.clock() }
 		seats[player] = seat
 	end
 	return seat
@@ -55,16 +55,20 @@ local function observe(player: Player, events: { Types.RunEvent }, fallen: { [nu
 	end
 	local seat = seatOf(player)
 	local now = workspace:GetServerTimeNow()
-	local auto = data.auto == true and not driven
+	-- la primera Fiebre se concede siempre, también en automático
+	local auto = data.auto == true and not driven and data.fevered
+	seat.state.hold = not data.fevered
 	for _, event in events do
 		local points = Cheer.points(event, fallen[event.id], seat.volley)
 		if points > 0 then
 			if not data.fevered then
-				points *= Cheer.ROOKIE
+				points *= Cheer.rookie(os.clock() - seat.joined)
 			end
 			Hype.feed(seat.state, points, now, auto)
 			if seat.state.fever > 0 and not data.fevered then
 				data.fevered = true
+				seat.state.hold = false
+				auto = data.auto == true and not driven
 				Pub.set(player, "fevered", true)
 			end
 		end
@@ -89,6 +93,7 @@ function Fever.init()
 	end
 	Data.onLoad(60, function(player)
 		local data = Data.get(player) :: any
+		seatOf(player).state.hold = not data.fevered
 		Pub.set(player, "fevered", data.fevered)
 		player:SetAttribute("Hype", 0)
 		Net.send(player, "Fever", 0, 0, 0)

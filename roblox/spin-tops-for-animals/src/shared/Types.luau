@@ -162,6 +162,7 @@ export type Profile = {
 	rebirths: number,
 	nyxWins: number,
 	auto: boolean,
+	autoBuy: boolean,
 	step: number,
 	--- launches, knocks, walls, perfects, combo, distance… y de la tirada en vivo:
 	--- smashes, cracks, pickups, strikes

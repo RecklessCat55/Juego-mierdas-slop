@@ -32,13 +32,15 @@ Config.Run = {
 	--- giro que cuesta avanzar un stud y dar un golpe
 	travelCost = 0.012,
 	hitCost = 1,
+	--- cada golpe quita al menos esta parte de la vida máxima del animal
+	minHit = 0.17,
 	moveSpeed = 55,
 	hitTime = 0.15,
 	hitTimeMin = 0.05,
 	launchTime = 0.55,
 	endTime = 0.55,
 	--- golpes que está dispuesta a gastar en un animal que no has elegido tú
-	patience = 8,
+	patience = 11,
 	maxEvents = 700,
 	--- en los primeros lanzamientos el imán es generoso: siempre hay premio
 	rookieRuns = 4,
@@ -107,6 +109,8 @@ Config.Dash = {
 	follow = 14,
 	--- daño del golpazo, contra un caparazón y contra el muro
 	damage = 2,
+	--- la embestida quita al menos esta parte de la vida máxima (ver Run.minHit)
+	minHit = 0.38,
 	shell = 3,
 	wall = 3,
 	--- animales caídos con una sola embestida para que cuente como «strike»
@@ -119,6 +123,8 @@ Config.Traits = {
 	shellMult = 0.35,
 	--- veces más lejos que lanza un saltarín, y giro que devuelve (con tope por tirada)
 	bouncyReach = 3,
+	--- sólo rebota si le quedan menos de estos golpes de fuerza
+	bouncyHits = 3,
 	bouncySpin = 1,
 	bouncyMax = 6,
 	--- explosión al caer: veces la fuerza y radio
@@ -174,7 +180,7 @@ Config.Animals = {
 	incomeBase = 1,
 	incomePerZone = 3.2,
 	hpBase = 20,
-	hpPerZone = 4,
+	hpPerZone = 3.2,
 	--- al vencerlo paga al instante estos segundos de su ingreso
 	bountySeconds = 4,
 	--- lo que paga un animal que no cabe en el corral
@@ -196,9 +202,9 @@ Config.Rebirth = {
 	firstZone = 4,
 	cashStep = 0.5,
 	powerStep = 0.3,
-	--- precio de cada renacer, medido con tests/balance: el primero a los 24 min y los
-	--- siguientes entre 13 y 35, sin rachas de 6 ni parones de 50; luego ×costGrowth
-	costs = { 8e6, 6e7, 9e8, 8e9, 4e10, 1.4e11, 8e11, 1.5e12, 2.6e12, 4.5e12 },
+	--- precio de cada renacer, medido con tests/balance conduciendo: el primero a los
+	--- 25 min y los siguientes entre 17 y 33; en automático, casi el doble. Luego ×costGrowth
+	costs = { 2.2e8, 2.6e9, 3e10, 3.5e11, 1.4e12, 1.5e12, 2.5e12, 3.5e12, 4.5e12, 6.2e12 },
 	costGrowth = 1.8,
 	--- animales que conservas
 	keep = 3,
@@ -208,7 +214,19 @@ Config.Rebirth = {
 	gems = 25,
 }
 
-Config.Offline = { rate = 0.5, hours = 8, minimumSeconds = 120 }
+--- Modo automático: compra sola la mejora más barata y elige dónde tirar
+Config.Auto = {
+	every = 6,
+	--- con la zona de renacer abierta, no gasta en nada que pase de esta parte de lo
+	--- que cuesta renacer: está ahorrando
+	reserve = 0.02,
+	--- tira a la zona más alta donde un común cae con `hits` golpes a pulso…
+	hits = 5,
+	--- …y una de cada `frontier` tiradas va a la más nueva (a por el muro)
+	frontier = 3,
+}
+
+Config.Offline = { rate = 0.15, hours = 8, minimumSeconds = 120 }
 
 Config.Index = { perSpecies = 0.02, perVariant = 0.005, gemsPerSpecies = 2, gemsPerZone = 15 }
 

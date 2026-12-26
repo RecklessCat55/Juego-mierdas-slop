@@ -13,7 +13,6 @@ return {
 		"settings",
 		"zones",
 		"offline",
-		"nyx",
 	},
 	gemas = "gems_s",
 	codigo = "RELEASE",

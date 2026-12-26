@@ -175,8 +175,9 @@ return function(t)
 		for _, linea in { "zone 4", "give cow/3/1", "give bear/2/1", "give fox/1/1", "give chick/1/1", "top saw" } do
 			t.orden(p, a, linea)
 		end
-		t.orden(p, a, "cash 8000000")
-		p:corre(2)
+		t.orden(p, a, "cash 230000000")
+		-- se abren varias cosas de golpe y salen de una en una
+		p:corre(12)
 		local gemas = t.datos(p, a).gems
 		local menu = boton(p, a, "rebirth")
 		t.vale(menu ~= nil and a:pulsa(menu), "no se puede abrir la ventana de renacer")
@@ -218,7 +219,7 @@ return function(t)
 		local offline = t.publico(q, b, "offline")
 		t.vale(offline ~= nil, "no hay premio por la hora fuera")
 		if offline then
-			t.cerca(offline.amount, porSegundo * 3600 * 0.5, porSegundo * 120, "dinero por una hora fuera")
+			t.cerca(offline.amount, porSegundo * 3600 * q:modulo(b, "Shared.Config").Offline.rate, porSegundo * 120, "dinero por una hora fuera")
 			dinero = t.datos(q, b).cash
 			t.vale(dinero >= offline.amount, "lo ganado fuera no se suma")
 			t.igual(q:modulo(b, "Kit.Panels").current(), "offline", "ventana de bienvenida")
@@ -873,8 +874,12 @@ return function(t)
 	t.caso("fiebre: el automático nunca llega, y ritmo en automático", function()
 		local p = t.nueva({ creador = 1001 })
 		local c = p:entra({ nombre = "Ana", id = 1001 })
+		-- la primera Fiebre se concede siempre (caso siguiente); después, ninguna sola
 		automatico(p, c)
-		p:corre(10)
+		p:hasta(90, function()
+			return t.datos(p, c).fevered
+		end)
+		p:corre(20)
 		local mide = ritmo(p, c)
 		local FeverView = p:modulo(c, "Controllers.FeverView")
 		local inicio, tope = p:ahora(), 0
@@ -892,9 +897,99 @@ return function(t)
 			tope = math.max(tope, FeverView.level())
 			p:como(c, p:modulo(c, "Kit.Panels").close)
 		end
-		t.vale(tope <= 4 and not t.datos(p, c).fevered, `el automático llega al nivel {tope}`)
+		t.vale(tope <= 4, `el automático llega al nivel {tope}`)
 		compara(mide(inicio, p:ahora()), { 2.5, 12, 45, 180, 720 }, "automático")
 		t.vale(p:modulo(c, "Kit.Loot").peak() <= 48, "Loot pasa de 48 en automático")
+	end)
+
+	t.caso("fiebre: en automático puro, la primera se concede", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		automatico(p, c)
+		local inicio = p:ahora()
+		p:hasta(90, function()
+			return t.datos(p, c).fevered
+		end)
+		t.vale(t.datos(p, c).fevered, `sin Fiebre tras {p:ahora() - inicio} s en automático`)
+	end)
+
+	t.caso("menús: al empezar sólo lanzar y Fuerza, y salen de uno en uno", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(5)
+		local Hud = p:modulo(c, "Controllers.Hud")
+		local menus = { "shop", "tops", "quests", "gifts", "index", "rebirth", "perks", "daily" }
+		local function vistos()
+			local lista = {}
+			for _, id in menus do
+				-- pedir el botón (tutorial, consejos, pruebas) no lo enseña
+				if Hud.menuButton(id).Visible then
+					table.insert(lista, id)
+				end
+			end
+			for _, id in { "power", "spin", "magnet", "pen" } do
+				if Hud.upgradeButton(id).Visible then
+					table.insert(lista, id)
+				end
+			end
+			return lista
+		end
+		t.igual(table.concat(vistos(), " "), "power", "lo que se ve al empezar")
+		local antes = #vistos()
+		local peor = 0
+		t.orden(p, c, "zone 2")
+		for _ = 1, 150 do
+			p:corre(0.1)
+			peor = math.max(peor, #vistos() - antes)
+			antes = #vistos()
+		end
+		t.vale(peor <= 1, `aparecen {peor} a la vez`)
+		t.vale(Hud.menuButton("shop").Visible, "sin tienda tras el primer muro")
+		t.vale(not Hud.menuButton("rebirth").Visible, "renacer antes de tiempo")
+		t.orden(p, c, "zone 3")
+		p:corre(3)
+		t.vale(Hud.menuButton("rebirth").Visible, "renacer no sale cuando falta una zona")
+	end)
+
+	t.caso("automático: compra la mejora más barata, sin gemas, y elige zona", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		automatico(p, c)
+		t.orden(p, c, "cash 100")
+		local datos = t.datos(p, c)
+		local gemas = datos.gems
+		p:corre(8)
+		t.vale(datos.power >= 1, "no compra la Fuerza, que es la más barata")
+		t.vale(datos.spin + datos.magnet + datos.pen == 0 or datos.power >= 2, "compra antes la cara")
+		t.igual(datos.gems >= gemas, true, "gasta gemas")
+		t.vale(p:modulo(c, "Controllers.Launcher").autoBuyButton().Visible, "no se ve «Auto-compra» junto a AUTO")
+		t.vale(c:pulsa(p:modulo(c, "Controllers.Launcher").autoBuyButton()), "no se puede apagar")
+		p:corre(1)
+		t.igual(datos.autoBuy, false, "apagado")
+		local nivel = datos.power
+		t.orden(p, c, "cash 100000")
+		p:corre(8)
+		t.igual(datos.power, nivel, "sigue comprando apagado")
+		local Economy = p:modulo(c.servidor, "Shared.Util.Economy")
+		t.igual(Economy.autoZone(20, 5), 2, "con poca fuerza, una zona que pueda")
+		t.igual(Economy.autoZone(1e9, 5), 5, "con fuerza, la más nueva")
+	end)
+
+	t.caso("datos sanos: ni NaN ni infinito llegan a guardarse", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(3)
+		local Data = p:modulo(c.servidor, "Kit.Data")
+		local mal = { cash = 0 / 0, gems = math.huge, perks = { cash = -math.huge }, stats = { x = 0 / 0 }, zone = 0 / 0 }
+		Data.sanitize(mal, { cash = 5, perks = { cash = 0 }, stats = {}, zone = 1 })
+		t.vale(mal.cash == 5 and mal.gems == 0 and mal.perks.cash == 0 and mal.stats.x == 0 and mal.zone == 1, "no limpia")
+		local datos = t.datos(p, c)
+		datos.cash, datos.stats.roto = 0 / 0, math.huge
+		p:como(c.servidor, function()
+			Data.save(c.jugadorServidor)
+		end)
+		p:corre(3)
+		t.vale(datos.cash == datos.cash and datos.stats.roto == 0, `se guarda roto: {datos.cash} {datos.stats.roto}`)
 	end)
 
 	--- Empuja la Fiebre por el mismo gancho que usan las tiradas.

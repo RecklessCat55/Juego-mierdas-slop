@@ -32,6 +32,8 @@ Template.data = {
 	rebirths = 0,
 	nyxWins = 0,
 	auto = false,
+	-- con el automático, compra sola la mejora más barata
+	autoBuy = true,
 	-- paso del tutorial
 	step = 0,
 	-- ya ha tenido su primera Fiebre

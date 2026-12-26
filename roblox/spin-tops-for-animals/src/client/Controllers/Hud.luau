@@ -22,6 +22,7 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Dash = require(Kit.Dash)
+local Guide = require(Kit.Guide)
 local Loot = require(Kit.Loot)
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
@@ -29,6 +30,7 @@ local Sfx = require(Kit.Sfx)
 local Show = require(Kit.Show)
 local Store = require(Kit.Store)
 local Tally = require(Kit.Tally)
+local Tips = require(Kit.Tips)
 local Ui = require(Kit.Ui)
 
 local FeverView = require(script.Parent.FeverView)
@@ -81,12 +83,14 @@ local function amount(map: { [any]: any }?): number
 	return count
 end
 
---- Menos es más: cada cosa aparece cuando ya sirve para algo. Quien acaba de entrar
---- sólo ve su dinero, una mejora y el botón de lanzar.
+--- Menos es más: cada cosa aparece cuando ya sirve para algo (de una en una, Dash.reveal).
+--- Quien acaba de entrar sólo ve su dinero, la Fuerza y el botón de lanzar.
 local function unlocked(id: string): boolean
 	local step, zone = Store.number("step"), Store.number("zone")
-	if Store.number("rebirths") > 0 or id == "shop" or id == "power" then
+	if Store.number("rebirths") > 0 or id == "power" then
 		return true
+	elseif id == "shop" then
+		return zone >= 2
 	elseif id == "spin" or id == "magnet" or id == "quests" or id == "sky" then
 		return step >= 3 or zone >= 2
 	elseif id == "gifts" or id == "daily" then
@@ -98,7 +102,8 @@ local function unlocked(id: string): boolean
 	elseif id == "index" then
 		return amount(Store.get("index")) >= 3
 	elseif id == "rebirth" then
-		return zone >= 3
+		-- cuando ya sólo falta una zona para poder
+		return zone >= Economy.rebirthZone(0) - 1
 	elseif id == "perks" then
 		return Store.number("gems") >= 8
 	end
@@ -429,6 +434,11 @@ local function setStage()
 	end
 	local moved = (next == "hidden") ~= (stage == "hidden")
 	stage = next
+	if next == "hidden" then
+		-- conduciendo no quedan globos
+		Tips.dismiss()
+		Guide.hush()
+	end
 	for _, aside in asides do
 		faded(aside, next == "half")
 		if moved then
@@ -454,7 +464,8 @@ local function tick()
 	menu.tick()
 	upgrades.tick()
 	Dash.reveal(skyChip, unlocked("sky"))
-	Dash.reveal(nyxButton.root, unlocked("sky"))
+	-- Nyx no abre ninguna ventana: su botón aparece (si no estaba) y late
+	Dash.reveal(nyxButton.root, unlocked("sky") or Hud.nyxOpen)
 	Dash.paintBoosts(Config.Friends)
 	menu.badge("rebirth", Hud.canRebirth())
 	menu.badge("tops", Hud.affordableTop() ~= nil)
@@ -551,8 +562,14 @@ function Hud.start()
 		end
 	end
 	Hud.tidy(Launcher.autoButton())
+	Hud.tidy(Launcher.autoBuyButton())
 	Hud.tidy(Launcher.wallButton())
 	RunService.Heartbeat:Connect(setStage)
+	-- que se vea qué compra el automático
+	Net.on("Bought", function(kind: string)
+		Dash.jump(upgrades.root(kind), 12)
+		Sfx.play("upgrade", 1.2, 0.35)
+	end)
 	-- al abrir una zona nueva se juega en ella: menos pasos para quien empieza
 	RunView.Ended:Connect(function()
 		-- se gasta al usarla: después se puede volver a una zona anterior

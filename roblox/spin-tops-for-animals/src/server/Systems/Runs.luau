@@ -268,6 +268,10 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 		settle(player)
 	end
 	local stats, mods = Runs.boons(player, base)
+	-- la potencia del automático es la suya: antes de lanzar elige zona
+	if data.auto and power == Config.Run.autoPower then
+		Progress.autoStart(player)
+	end
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local startX = 0

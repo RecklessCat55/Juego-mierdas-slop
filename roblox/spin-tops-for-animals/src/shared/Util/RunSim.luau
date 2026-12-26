@@ -332,8 +332,11 @@ local function tackle(state: State, animal: Types.Animal)
 	state.spin -= stats.hitCost * state.rules.spinCost
 	state.hitAt[animal.id] = state.t + pace(state)
 	local trait = Traits.of(animal.species)
+	-- sólo rebota si la golpea con fuerza: sin ella es un animal normal, que se empuja
+	-- y se persigue hasta que cae, en vez de salir disparada contra el muro
+	local springy = trait == "bouncy" and animal.maxHp <= state.power * Config.Traits.bouncyHits
 	local want = 0
-	if trait ~= "bouncy" then
+	if not springy then
 		want = math.clamp(cfg.push / ar, cfg.pushMin, cfg.pushMax) * (1 + (state.mods.push or 0))
 	end
 	local free, other = room(state, animal, angle, want)
@@ -352,7 +355,7 @@ local function tackle(state: State, animal: Types.Animal)
 			end
 		end
 	end
-	if trait == "bouncy" and landed then
+	if springy and landed then
 		local t = Config.Traits
 		if state.bounces < t.bouncyMax then
 			state.bounces += 1

@@ -18,8 +18,14 @@ Cheer.MANY = 6
 Cheer.RARE = 5
 Cheer.BREAK = 20
 Cheer.TACKLE = 2.5
---- quien empieza suma así hasta su primera Fiebre
+--- quien empieza suma así hasta su primera Fiebre, y cada vez más: el doble a los
+--- `ROOKIE_DOUBLES` segundos de juego. El medidor, mientras, no se enfría.
 Cheer.ROOKIE = 2.5
+Cheer.ROOKIE_DOUBLES = 25
+
+function Cheer.rookie(played: number): number
+	return Cheer.ROOKIE * (1 + played / Cheer.ROOKIE_DOUBLES)
+end
 
 export type Volley = { n: number, at: number }
 

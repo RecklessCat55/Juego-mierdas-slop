@@ -24,6 +24,8 @@ local list: Net.RemoteList = {
 	--- (valor, hora a la que acaba la Fiebre o 0, nivel)
 	Fever = { dir = "S2C" },
 	Shout = { dir = "S2C" },
+	--- lo que acaba de comprar el automático (para que se vea)
+	Bought = { dir = "S2C" },
 	NyxState = { dir = "S2C", unreliable = true },
 	NyxHit = { dir = "S2C", unreliable = true },
 	Nyx = { dir = "S2C" },
@@ -54,6 +56,7 @@ local list: Net.RemoteList = {
 	EquipTop = { dir = "C2S", args = { V.text(16) }, rate = calm },
 	SetStart = { dir = "C2S", args = { V.integer(0, Config.World.zones) }, rate = calm },
 	SetAuto = { dir = "C2S", args = { V.boolean }, rate = calm },
+	SetAutoBuy = { dir = "C2S", args = { V.boolean }, rate = calm },
 	Rebirth = { dir = "C2S", args = {}, rate = slow },
 	BuyPerk = { dir = "C2S", args = { V.keyOf(Config.Perks :: any) }, rate = calm },
 	JoinNyx = { dir = "C2S", args = { V.boolean }, rate = calm },

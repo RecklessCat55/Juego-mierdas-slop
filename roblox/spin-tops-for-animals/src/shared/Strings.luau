@@ -149,6 +149,7 @@ add("good", "Good!", "¡Bien!", "Boa!")
 add("weak", "Weak…", "Flojo…", "Fraco…")
 add("combo", "COMBO x{n}", "COMBO x{n}", "COMBO x{n}")
 add("auto", "AUTO", "AUTO", "AUTO")
+add("auto_buy", "Auto-buy", "Auto-compra", "Auto-compra")
 -- durante la tirada
 add("dash", "DASH!", "¡EMBISTE!", "INVESTIR!")
 add(
