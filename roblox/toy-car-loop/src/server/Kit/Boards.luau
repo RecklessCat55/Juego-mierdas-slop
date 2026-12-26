@@ -18,7 +18,9 @@ local Data = require(script.Parent.Data)
 --- fila publicada: nombre, valor, id
 type Row = { any }
 
-export type Board = { id: string, value: (player: Player, data: any) -> number }
+--- `weekly`: la tabla empieza de cero cada semana (cambia de almacén los lunes, UTC);
+--- `value` debe dar 0 a quien no haya hecho nada esta semana.
+export type Board = { id: string, value: (player: Player, data: any) -> number, weekly: boolean? }
 
 local Boards = {}
 
@@ -113,16 +115,30 @@ function Boards.start(boards: { Board }, version: string)
 	end
 	for index, board in boards do
 		task.spawn(function()
-			local ok, store = pcall(function()
-				return DataStoreService:GetOrderedDataStore(`Top_{board.id}_{version}`)
-			end)
-			if not ok then
+			local function open(suffix: string): OrderedDataStore?
+				local ok, store = pcall(function()
+					return DataStoreService:GetOrderedDataStore(`Top_{board.id}_{version}{suffix}`)
+				end)
+				return if ok then store else nil
+			end
+			--- el jueves 1/1/1970 fue el día 0: con +3 la semana empieza en lunes
+			local function suffixNow(): string
+				return if board.weekly then `_{(os.time() // 86400 + 3) // 7}` else ""
+			end
+			local suffix = suffixNow()
+			local store = open(suffix)
+			if not store then
 				return
 			end
 			-- escalonadas para no gastar el presupuesto de golpe
 			task.wait(5 + index * 7)
 			while true do
-				refresh(board, store, folder)
+				local now = suffixNow()
+				if now ~= suffix then
+					suffix = now
+					store = open(suffix) or store
+				end
+				refresh(board, store :: OrderedDataStore, folder)
 				task.wait(REFRESH)
 			end
 		end)

@@ -10,14 +10,18 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Loc = require(Shared.Kit.Loc)
 local Net = require(Shared.Kit.Net)
+local Pen = require(Shared.Util.Pen)
+local Species = require(Shared.Species)
 
 local Kit = script.Parent.Parent.Kit
 local Store = require(Kit.Store)
+local Guide = require(Kit.Guide)
 local Tips = require(Kit.Tips)
 
 local Field = require(script.Parent.Field)
 local Hud = require(script.Parent.Hud)
 local Launcher = require(script.Parent.Launcher)
+local PenView = require(script.Parent.PenView)
 local RunView = require(script.Parent.RunView)
 
 local Coach = {}
@@ -26,6 +30,8 @@ local Coach = {}
 local offGreen = 0
 local runsAtWall = 0
 local blocked = 0
+--- ha caído un raro y aún no se ha explicado el corazón
+local rareCaught = false
 
 local function fighting(): boolean
 	return Store.get("fighting") == true
@@ -33,7 +39,17 @@ end
 
 --- Al terminar una tirada es cuando se mira la pantalla: como mucho, un consejo.
 local function review()
-	if Store.number("step") < 5 or fighting() then
+	if fighting() or Store.get("dueling") == true then
+		return
+	end
+	-- la primera vez que se queda un raro: cómo no perderlo
+	if rareCaught and PenView.unpinned() then
+		local button = Hud.menuButton("pets")
+		if Tips.offer("fav", Loc.t("tip_fav"), if button.Visible then button else nil) then
+			return
+		end
+	end
+	if Store.number("step") < 5 then
 		return
 	end
 	if offGreen >= 4 and Tips.offer("green", Loc.t("tip_green"), Launcher.button()) then
@@ -72,6 +88,12 @@ local function review()
 end
 
 function Coach.start()
+	Net.on("Catch", function(species: number, size: number, mutation: number, kept: boolean)
+		local found = Species.list[species]
+		if kept and found and Pen.rare({ s = found.id, z = size, m = mutation }) then
+			rareCaught = true
+		end
+	end)
 	-- la primera tirada con cargas: se puede embestir (también con el automático)
 	RunView.Started:Connect(function()
 		task.delay(1.3, function()
@@ -83,6 +105,7 @@ function Coach.start()
 	end)
 	Launcher.Fired:Connect(function(power: number)
 		Tips.dismiss()
+		Guide.hush()
 		if fighting() then
 			return
 		end

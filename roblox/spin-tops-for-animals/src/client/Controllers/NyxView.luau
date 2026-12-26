@@ -21,8 +21,6 @@ local TopArt = require(Shared.Art.TopArt)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
-local Panels = require(Kit.Panels)
-local Preview = require(Kit.Preview)
 local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
 local Toast = require(Kit.Toast)
@@ -260,17 +258,10 @@ local function begin(at: number, _maxHp: number)
 	setRead(0)
 	Toast.show(Loc.t("nyx_here"), "bad", "😈")
 	Sfx.play("nyx")
-	-- cartel grande para entrar: es EL momento del servidor
-	if not fighting() then
-		Panels.open("nyx")
-	end
 end
 
 local function finish(won: boolean, best: string)
 	Hud.nyxOpen = false
-	if Panels.current() == "nyx" then
-		Panels.close()
-	end
 	if fighting() then
 		Toast.show(Loc.t(if won then "nyx_win" else "nyx_lose"), if won then "gold" else "info", "😈")
 		if best ~= "" then
@@ -351,35 +342,6 @@ local function build()
 		stroke = 3,
 		maxText = 40,
 		Parent = gui,
-	})
-	Panels.add({
-		name = "nyx",
-		title = function()
-			return Loc.t("nyx_here")
-		end,
-		color = Ui.RED,
-		size = Vector2.new(0.42, 0.56),
-		build = function(body: Frame)
-			Preview.new(TopArt.pieces("lanegra"), {
-				parent = body,
-				size = UDim2.fromScale(0.8, 0.62),
-				position = UDim2.fromScale(0.5, 0.02),
-				anchor = Vector2.new(0.5, 0),
-				spin = true,
-			})
-			Ui.button({
-				parent = body,
-				text = Loc.t("nyx_join"),
-				color = Ui.GREEN,
-				size = UDim2.fromScale(0.72, 0.28),
-				position = UDim2.fromScale(0.5, 0.96),
-				anchor = Vector2.new(0.5, 1),
-				onClick = function()
-					Net.fire("JoinNyx", true)
-					Panels.close()
-				end,
-			})
-		end,
 	})
 end
 

@@ -18,8 +18,14 @@ Cheer.MANY = 6
 Cheer.RARE = 5
 Cheer.BREAK = 20
 Cheer.TACKLE = 2.5
---- quien empieza suma así hasta su primera Fiebre
+--- quien empieza suma así hasta su primera Fiebre, y cada vez más: el doble a los
+--- `ROOKIE_DOUBLES` segundos de juego. El medidor, mientras, no se enfría.
 Cheer.ROOKIE = 2.5
+Cheer.ROOKIE_DOUBLES = 25
+
+function Cheer.rookie(played: number): number
+	return Cheer.ROOKIE * (1 + played / Cheer.ROOKIE_DOUBLES)
+end
 
 export type Volley = { n: number, at: number }
 
@@ -36,8 +42,12 @@ local HITS = {
 --- ¿Merece columna de luz? Épico o mejor, dorado, arcoíris o sombra. Las mutaciones
 --- que reparte el clima salen a montones: con columna para todas, ninguna destaca.
 function Cheer.rare(animal: Types.Animal): boolean
-	local rarity = Species.list[animal.species].rarity
-	return animal.mutation == 2 or animal.mutation >= 6 or (rarity ~= "Common" and rarity ~= "Rare")
+	return Cheer.special(Species.list[animal.species].rarity, animal.mutation)
+end
+
+--- La misma regla con la rareza y la mutación sueltas (la usa también Util/Pen).
+function Cheer.special(rarity: string, mutation: number): boolean
+	return mutation == 2 or mutation >= 6 or (rarity ~= "Common" and rarity ~= "Rare")
 end
 
 function Cheer.volley(): Volley

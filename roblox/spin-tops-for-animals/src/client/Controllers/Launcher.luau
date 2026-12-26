@@ -17,6 +17,8 @@ local Net = require(Shared.Kit.Net)
 local Signal = require(Shared.Kit.Signal)
 
 local Kit = script.Parent.Parent.Kit
+local Fx = require(Kit.Fx)
+local Guide = require(Kit.Guide)
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
@@ -25,18 +27,30 @@ local Store = require(Kit.Store)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
+local CameraRig = require(script.Parent.CameraRig)
 local Drive = require(script.Parent.Drive)
 local Field = require(script.Parent.Field)
 local RunView = require(script.Parent.RunView)
+local Stage = require(script.Parent.Stage)
 
 local Launcher = {}
 
 --- Potencia con la que acaba de lanzar el jugador (no el automático)
 Launcher.Fired = Signal.new() :: Signal.Signal<number>
 
+--- Un toque que ya es de otra cosa (abrir la ficha de un animal del corral) no lanza.
+Launcher.claimed = function(_point: Vector3): boolean
+	return false
+end
+
 local BAND_COLORS = { Ui.TEAL, Ui.YELLOW, Ui.RED }
 local BAND_EDGES = { 0, 0.4, 0.75, 1 }
 local BANDS = { "soft", "medium", "hard" }
+
+--- tocar el mundo: más largo o más movido que esto es girar la cámara, no un toque
+local TAP_SECONDS, TAP_PIXELS = 0.5, 14
+--- parado este rato, el botón de lanzar empieza a latir (y sigue cada `PULSE` s)
+local IDLE_SECONDS, PULSE = 3, 1.1
 
 type State = "idle" | "charging" | "waiting" | "flying"
 
@@ -46,6 +60,9 @@ local chargeClock = 0
 local waitingSince = 0
 local autoIn = 0
 local pressedAt = 0
+--- segundos sin hacer nada y dónde empezó el toque en el mundo
+local idleFor = 0
+local tap: { at: Vector3, clock: number, input: InputObject }? = nil
 
 --- peleando con Nyx: el medidor enseña las tres intensidades y cuál bloquea
 local nyx = false
@@ -53,6 +70,7 @@ local blocked = 0
 
 local button: Ui.Button
 local autoButton: Ui.Button
+local buyButton: Ui.Button
 local wallButton: Ui.Button
 local meter: Frame
 local plus: TextLabel
@@ -147,6 +165,9 @@ local function begin()
 end
 
 local function press()
+	if Store.get("dueling") == true then
+		return
+	end
 	if state == "flying" and not nyx then
 		-- responde al apretar, no al soltar
 		Drive.dash()
@@ -173,6 +194,11 @@ function Launcher.autoButton(): GuiObject
 	return autoButton.root
 end
 
+--- El interruptor «Auto-compra», al lado de AUTO.
+function Launcher.autoBuyButton(): GuiObject
+	return buyButton.root
+end
+
 function Launcher.wallButton(): GuiObject
 	return wallButton.root
 end
@@ -180,6 +206,7 @@ end
 --- Los botones de los lados llegan cuando hacen falta: primero, sólo «lanza».
 local function paintSides()
 	autoButton.root.Visible = not nyx and Store.number("launches") >= Config.Run.autoAfter
+	buyButton.root.Visible = autoButton.root.Visible and Store.get("auto") == true
 	wallButton.root.Visible = not nyx and (Store.number("step") >= 4 or Store.number("zone") >= 2)
 end
 
@@ -212,6 +239,11 @@ function Launcher.setFlying(on: boolean)
 	elseif not on and state == "flying" then
 		setState("idle")
 	end
+end
+
+--- Segundos que lleva parada, sin tirada, sin ventana y sin automático.
+function Launcher.idleSeconds(): number
+	return idleFor
 end
 
 function Launcher.isIdle(): boolean
@@ -255,6 +287,18 @@ local function build()
 		end,
 	})
 	autoButton.root.Visible = false
+	buyButton = Ui.button({
+		parent = gui,
+		text = Loc.t("auto_buy"),
+		color = Ui.GRAY,
+		size = UDim2.fromScale(0.1, 0.1),
+		position = UDim2.fromScale(0.73, 0.97),
+		anchor = Vector2.new(0, 1),
+		onClick = function()
+			Net.fire("SetAutoBuy", Store.get("autoBuy") ~= true)
+		end,
+	})
+	buyButton.root.Visible = false
 	wallButton = Ui.button({
 		parent = gui,
 		icon = "🧱",
@@ -305,6 +349,8 @@ local function build()
 		}, { Ui.corner(0.5), Ui.stroke(3, Ui.WHITE) })
 	end
 
+	-- el medidor lleva pantalla propia, por encima de todo: nada (ni la guía, ni un
+	-- aviso, ni un cartel) puede tapar dónde está el tiro perfecto
 	meter = Ui.frame({
 		Name = "Meter",
 		Size = UDim2.fromScale(0.34, 0.06),
@@ -312,8 +358,9 @@ local function build()
 		AnchorPoint = Vector2.new(0.5, 1),
 		BackgroundColor3 = Ui.INK,
 		Visible = false,
-		Parent = gui,
+		Parent = Ui.screen("Aim", 90),
 	}, { Ui.corner(0.4), Ui.stroke(3) })
+	Guide.reserve(meter)
 	local colors = Ui.frame({
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Ui.WHITE,
@@ -378,8 +425,51 @@ local function build()
 	}, { Ui.corner(0.5), Ui.stroke(2.5) })
 end
 
+--- El estreno de una peonza recién conseguida, en su primer lanzamiento: aros donde
+--- sale, confeti y un aviso arriba. Es de los momentos grandes, sin ventanas ni nada
+--- que tape la conducción.
+local function premieres()
+	local owned: { [string]: boolean }? = nil
+	local fresh: { [string]: boolean } = {}
+	Store.on("tops", function(tops: { [string]: boolean })
+		local before = owned
+		if before then
+			for id in tops do
+				if not before[id] then
+					fresh[id] = true
+				end
+			end
+		end
+		owned = table.clone(tops)
+	end)
+	RunView.Started:Connect(function()
+		local id = Store.get("top")
+		if nyx or not id or not fresh[id] then
+			return
+		end
+		fresh[id] = nil
+		Show.big(5, 1.6, function()
+			Show.mark(5, "premiere")
+			local character = (Players.LocalPlayer :: Player).Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				for index, color in BAND_COLORS do
+					task.delay((index - 1) * 0.18, function()
+						Stage.ring(root.Position, 1, 10 + index * 9, color, 0.55)
+						Fx.burst(root.Position + Vector3.new(0, index * 2, 0), color, 24, 1.6)
+					end)
+				end
+			end
+			Toast.show(Loc.t("top_" .. id), "gold", "🌀")
+			Sfx.play("jackpot")
+			Fx.confetti(40)
+		end)
+	end)
+end
+
 function Launcher.start()
 	build()
+	premieres()
 	RunView.Started:Connect(function()
 		if not nyx then
 			setState("flying")
@@ -413,9 +503,19 @@ function Launcher.start()
 	Store.on("auto", function(on: boolean)
 		autoButton.setColor(if on then Ui.GREEN else Ui.GRAY)
 	end)
-	for _, key in { "launches", "step", "zone" } do
+	Store.on("autoBuy", function(on: boolean)
+		buyButton.setColor(if on then Ui.GREEN else Ui.GRAY)
+	end)
+	for _, key in { "launches", "step", "zone", "auto" } do
 		Store.on(key, paintSides)
 	end
+	-- un medidor a medias no sobrevive a un duelo
+	Store.on("dueling", function(on: boolean)
+		if on and state ~= "flying" then
+			tap = nil
+			setState("idle")
+		end
+	end)
 	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)
 		if handled or Panels.current() then
 			return
@@ -429,8 +529,50 @@ function Launcher.start()
 			release()
 		end
 	end)
+	-- sin tirada ni ventana, tocar el mundo (no un botón) vale como el botón grande
+	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)
+		local kind = input.UserInputType
+		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		tap = nil
+		if handled or nyx or Panels.current() or not CameraRig.isFree() or Store.get("fighting") == true then
+			return
+		end
+		-- parado, el toque sobre un animal del corral abre su ficha; cargando, para la aguja
+		if state == "idle" and Launcher.claimed(input.Position) then
+			return
+		end
+		if state == "idle" or state == "charging" then
+			tap = { at = input.Position, clock = os.clock(), input = input }
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		local began = tap
+		if not began or began.input ~= input then
+			return
+		end
+		tap = nil
+		local moved = (input.Position - began.at).Magnitude
+		if moved <= TAP_PIXELS and os.clock() - began.clock <= TAP_SECONDS and not Panels.current() then
+			press()
+		end
+	end)
+	local beat = 0
 	RunService.Heartbeat:Connect(function(dt: number)
+		if state == "idle" and not nyx and not Panels.current() and Store.get("auto") ~= true then
+			idleFor += dt
+			beat -= dt
+			if idleFor >= IDLE_SECONDS and beat <= 0 then
+				beat = PULSE
+				button.pop()
+			end
+		else
+			idleFor, beat = 0, 0
+		end
 		if state == "charging" then
+			-- va por encima de todo: con una ventana abierta se aparta ella
+			meter.Visible = not Panels.current()
 			chargeClock += dt
 			power = wave(chargeClock)
 			needle.Position = UDim2.fromScale(power, 0.5)
@@ -439,7 +581,12 @@ function Launcher.start()
 			if os.clock() - waitingSince > 1.2 then
 				setState("idle")
 			end
-		elseif state == "idle" and Store.get("auto") == true and Store.get("fighting") ~= true then
+		elseif
+			state == "idle"
+			and Store.get("auto") == true
+			and Store.get("fighting") ~= true
+			and Store.get("dueling") ~= true
+		then
 			autoIn -= dt
 			if autoIn <= 0 and not Panels.current() then
 				autoIn = 0.6

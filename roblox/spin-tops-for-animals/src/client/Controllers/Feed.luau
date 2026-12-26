@@ -7,7 +7,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
-local AnimalArt = require(Shared.Art.AnimalArt)
+local Config = require(Shared.Config)
 local Fmt = require(Shared.Kit.Fmt)
 local Loc = require(Shared.Kit.Loc)
 local Names = require(Shared.Util.Names)
@@ -16,10 +16,12 @@ local Species = require(Shared.Species)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
-local Preview = require(Kit.Preview)
 local Sfx = require(Kit.Sfx)
+local Tally = require(Kit.Tally)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
+
+local Specials = require(script.Parent.Specials)
 
 local Hud = require(script.Parent.Hud)
 local RunView = require(script.Parent.RunView)
@@ -30,11 +32,13 @@ type Catch = {
 	mutation: number,
 	cash: number,
 	isNew: boolean,
+	held: boolean?,
 }
 
 local Feed = {}
 
-local LINES = 4
+-- un aviso a la vez: el mismo bicho suma en su línea y otro la sustituye
+local LINES = 1
 --- segundos que se queda una línea desde la última captura que suma
 local KEEP = 3.5
 type Line = { label: TextLabel, key: string, count: number, cash: number, dies: number }
@@ -90,20 +94,24 @@ end
 
 --- lo nuevo visto a media tirada: al acabar sale en grande
 local later: Catch? = nil
+--- recién acabada la tirada: el recuento aún está por salir
+local counting = false
 
 --- Tarjeta 3D: entra botando, brilla y se va sola.
 local function reveal(catch: Catch)
 	showing = true
+	-- un aviso a la vez: con la ficha en pantalla, la línea espera
+	holder.Visible = false
 	local color = colorOf(catch.species, catch.mutation)
 	-- con la peonza en marcha, la tarjeta se aparta: que no tape la jugada
 	local aside = RunView.isPlaying()
-	if aside then
+	if aside and not catch.held then
 		later = catch
 	end
 	local card: CanvasGroup = Ui.new("CanvasGroup", {
 		Size = if aside then UDim2.fromScale(0.17, 0.34) else UDim2.fromScale(0.24, 0.5),
 		-- durante la tirada, pequeña abajo a la izquierda
-		Position = if aside then UDim2.fromScale(0.012, 0.985) else UDim2.fromScale(0.5, 0.45),
+		Position = if aside then UDim2.fromScale(0.012, 0.985) else UDim2.fromScale(0.5, 0.42),
 		AnchorPoint = if aside then Vector2.new(0, 1) else Vector2.new(0.5, 0.5),
 		BackgroundColor3 = Ui.lighter(color, 0.35),
 		GroupTransparency = 1,
@@ -127,13 +135,13 @@ local function reveal(catch: Catch)
 			Parent = card,
 		})
 	end
-	Preview.new(AnimalArt.pieces(catch.species, catch.mutation), {
+	Specials.preview({
 		parent = card,
 		size = UDim2.fromScale(0.96, 0.6),
 		position = UDim2.fromScale(0.5, 0.13),
 		anchor = Vector2.new(0.5, 0),
 		spin = true,
-	})
+	}, catch.species, catch.mutation)
 	Ui.text({
 		Text = Names.pet(catch.species.id, catch.size, catch.mutation),
 		Size = UDim2.fromScale(0.94, 0.13),
@@ -163,11 +171,16 @@ local function reveal(catch: Catch)
 	Ui.tween(card, Ui.SMOOTH, { GroupTransparency = 1, Position = card.Position - UDim2.fromScale(0, 0.15) })
 	task.wait(0.25)
 	card:Destroy()
+	holder.Visible = true
 	showing = false
 end
 
 local function pump()
 	while #queue > 0 do
+		-- primero el recuento y luego la tarjeta grande, nunca a la vez
+		while not RunView.isPlaying() and (counting or Tally.active()) do
+			task.wait(0.05)
+		end
 		reveal(table.remove(queue, 1) :: Catch)
 	end
 end
@@ -230,7 +243,12 @@ function Feed.start()
 	RunView.Ended:Connect(function()
 		local held = later
 		later = nil
+		counting = true
+		task.delay(Config.Run.lag + 0.25, function()
+			counting = false
+		end)
 		if held then
+			held.held = true
 			table.insert(queue, 1, held)
 			if not showing then
 				task.spawn(pump)

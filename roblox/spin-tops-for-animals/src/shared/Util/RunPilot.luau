@@ -32,7 +32,8 @@ function RunPilot.braking(animal: Types.Animal): boolean
 end
 
 local function needed(state: State, animal: Types.Animal): number
-	local hits = animal.hp / (state.power * (1 + state.input.stats.multi))
+	-- ningún golpe quita menos de `minHit` de su vida (RunBlows)
+	local hits = animal.hp / math.max(state.power * (1 + state.input.stats.multi), animal.maxHp * cfg.minHit)
 	if Traits.of(animal.species) == "shell" and (animal.shell or 1) > 0 then
 		hits += 2
 	end
@@ -53,7 +54,8 @@ function RunPilot.target(state: State): Types.Animal?
 	end
 	local r = radiusOf(state)
 	local reach = cfg.reach + magnetOf(state)
-	local limit = math.min(cfg.patience, state.spin / state.input.stats.hitCost + 1)
+	-- todo golpe cuenta (el daño se conserva): vale ir a por cualquiera que no sea eterno
+	local limit = cfg.patience
 	local best: Types.Animal? = nil
 	local bestScore = math.huge
 	for index, animal in list do

@@ -13,6 +13,7 @@ local Config = require(Shared.Config)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
 local Net = require(Shared.Kit.Net)
+local Pen = require(Shared.Util.Pen)
 local Species = require(Shared.Species)
 local Tops = require(Shared.Tops)
 local Types = require(Shared.Types)
@@ -37,6 +38,13 @@ local Progress = {}
 Progress.settle = function(_player: Player) end
 
 local income: { [Player]: number } = {}
+--- tiradas automáticas desde la última zona abierta, y segundos para la siguiente compra
+local autoRuns: { [Player]: number } = {}
+local autoWait: { [Player]: number } = {}
+--- cuándo se avisó por última vez de una venta por casita llena
+local soldToldAt: { [Player]: number } = {}
+--- segundos sin repetir ese aviso
+local SOLD_QUIET = 60
 
 local function profileOf(player: Player): Types.Profile?
 	return Data.get(player) :: Types.Profile?
@@ -87,11 +95,62 @@ local function publish(player: Player, data: Types.Profile)
 	Pub.set(player, "rebirths", data.rebirths)
 	Pub.set(player, "nyxWins", data.nyxWins)
 	Pub.set(player, "auto", data.auto)
+	Pub.set(player, "autoBuy", data.autoBuy)
 	Pub.set(player, "step", data.step)
 	Pub.set(player, "launches", data.stats.launches or 0)
 	Pub.set(player, "pets", data.pets)
+	Pub.set(player, "lodge", data.lodge)
 	Plots.publishPets(player, data.pets)
 	Progress.refresh(player)
+end
+
+local function publishPen(player: Player, data: Types.Profile)
+	Pub.set(player, "pets", data.pets)
+	Plots.publishPets(player, data.pets)
+end
+
+--- Ha cambiado algo de un animal sin moverlo (una victoria de duelo): se vuelve a mandar.
+function Progress.touchPets(player: Player)
+	local data = profileOf(player)
+	if data then
+		publishPen(player, data)
+		Pub.set(player, "lodge", data.lodge)
+	end
+end
+
+--- Lo que multiplica el dinero de un animal ahora mismo (al cazarlo o venderlo).
+local function cashBoost(player: Player, data: Types.Profile): number
+	return Economy.cashMultiplier(data) * Boosts.multiplier(player, "cash") * LiveConfig.number("cash_mult")
+end
+
+local function slotsOf(player: Player, data: Types.Profile): number
+	return Economy.slots(data, extraSlots(player))
+end
+
+--- Avisos de la casita: cuando casi se llena y cuando se llena.
+local function lodgeNotice(player: Player, data: Types.Profile, before: number)
+	local after = #data.lodge
+	local full, warn = Config.Pen.lodge, Config.Pen.warn
+	if before < full and after >= full then
+		Net.send(player, "Toast", "lodge_full", "bad")
+	elseif before < warn and after >= warn then
+		Net.send(player, "Toast", "lodge_warn", "info", { n = after, max = full })
+	end
+end
+
+--- A la casita quien pierde su sitio. Devuelve el que se vende porque no cabe.
+local function stash(player: Player, data: Types.Profile, pet: Types.Pet): Types.Pet?
+	local before = #data.lodge
+	local sold = Pen.toLodge(data.pets, data.lodge, pet, Config.Pen.lodge)
+	if sold ~= pet then
+		Pub.set(player, "lodge", data.lodge)
+	end
+	lodgeNotice(player, data, before)
+	if sold and os.clock() - (soldToldAt[player] or -SOLD_QUIET) >= SOLD_QUIET then
+		soldToldAt[player] = os.clock()
+		Net.send(player, "Toast", "lodge_sold", "info")
+	end
+	return sold
 end
 
 function Progress.income(player: Player): number
@@ -110,6 +169,9 @@ function Progress.runStats(player: Player): Types.RunStats?
 	end
 	if (data.stats.launches or 0) < Config.Run.rookieRuns then
 		stats.magnet = math.max(stats.magnet, Config.Run.rookieMagnet)
+	end
+	if (data.stats.launches or 0) < Config.Run.guideRuns then
+		stats.guide = true
 	end
 	return stats
 end
@@ -147,33 +209,154 @@ local function discover(player: Player, data: Types.Profile, pet: Types.Pet): bo
 	return isNew
 end
 
---- Un animal vencido: al corral si mejora lo que hay; si no, se vende.
---- Devuelve (se queda, dinero ganado, especie nueva).
+--- Un animal vencido: al corral si mejora lo que hay; si no, se vende. Quien pierde
+--- su sitio va a la casita. Devuelve (se queda, dinero ganado, especie nueva).
 --- `mult` multiplica el dinero que paga esta caída.
 function Progress.addPet(player: Player, pet: Types.Pet, combo: number, mult: number?): (boolean, number, boolean)
 	local data = profileOf(player)
 	if not data then
 		return false, 0, false
 	end
-	local boost = Economy.cashMultiplier(data) * Boosts.multiplier(player, "cash") * LiveConfig.number("cash_mult")
+	data.petSeq += 1
+	pet.id, pet.fav = data.petSeq, nil
+	local boost = cashBoost(player, data)
 	local worth = Economy.petIncome(pet) * boost
 	local cash = if combo > 0 then Economy.bounty(worth, combo, data.perks.bounty) else 0
 	local isNew = discover(player, data, pet)
-	local stays, out = Economy.placePet(data.pets, pet, Economy.slots(data, extraSlots(player)))
-	local sold = if stays then out else pet
+	local stays, out = Economy.placePet(data.pets, pet, slotsOf(player, data))
+	local sold: Types.Pet? = nil
+	if not stays then
+		sold = pet
+	elseif out then
+		sold = stash(player, data, out)
+	end
 	if sold then
 		cash += Economy.sellValue(Economy.petIncome(sold) * boost)
 	end
 	cash = math.floor(cash * (mult or 1))
 	Wallet.add(player, "cash", cash, "Animals")
 	if stays then
-		Pub.set(player, "pets", data.pets)
-		Plots.publishPets(player, data.pets)
+		publishPen(player, data)
 	end
 	if stays or isNew then
 		Progress.refresh(player)
 	end
 	return stays, cash, isNew
+end
+
+-- ──────────────────── El corral (docs/CORRAL.md) ────────────────────
+-- Nada de esto espera a nadie: dos peticiones seguidas nunca ven el mismo animal a medias.
+
+--- Busca un animal por su número SÓLO en este perfil: (lista, sitio).
+local function locate(data: Types.Profile, id: number): ({ Types.Pet }?, number)
+	for _, list in { data.pets, data.lodge } do
+		local at = Pen.find(list, id)
+		if at then
+			return list, at
+		end
+	end
+	return nil, 0
+end
+
+--- De la casita al corral. Con el corral lleno, el peor sin fijar le cambia el sitio.
+local function bring(player: Player, data: Types.Profile, at: number): boolean
+	local pet = data.lodge[at]
+	if not Pen.awake(pet, data.zone) then
+		return false
+	end
+	local out: Types.Pet? = nil
+	if #data.pets >= slotsOf(player, data) then
+		local worst = Economy.worstFree(data.pets)
+		if not worst then
+			return false
+		end
+		out = table.remove(data.pets, worst)
+	end
+	table.remove(data.lodge, at)
+	if out then
+		table.insert(data.lodge, out)
+	end
+	Economy.insertPet(data.pets, pet)
+	Pub.set(player, "lodge", data.lodge)
+	return true
+end
+
+local function favPet(player: Player, id: number, on: boolean)
+	local data = profileOf(player)
+	if not data then
+		return
+	end
+	local list, at = locate(data, id)
+	if not list then
+		return
+	end
+	local pet = list[at]
+	if (pet.fav == true) == on then
+		return
+	end
+	if on then
+		if Pen.favCount(data.pets) >= Economy.favLimit(data.rebirths, slotsOf(player, data)) then
+			return
+		end
+		-- un fijado vive en el corral
+		if list == data.lodge and not bring(player, data, at) then
+			return
+		end
+		pet.fav = true
+	else
+		pet.fav = nil
+	end
+	publishPen(player, data)
+	Progress.refresh(player)
+end
+
+local function movePet(player: Player, id: number, to: string)
+	local data = profileOf(player)
+	if not data then
+		return
+	end
+	local list, at = locate(data, id)
+	if to == "pen" then
+		if list ~= data.lodge or not bring(player, data, at) then
+			return
+		end
+	else
+		if list ~= data.pets or data.pets[at].fav then
+			return
+		end
+		-- a mano no se vende a nadie para hacer sitio
+		if #data.lodge >= Config.Pen.lodge then
+			Net.send(player, "Toast", "lodge_full", "bad")
+			return
+		end
+		local before = #data.lodge
+		table.insert(data.lodge, table.remove(data.pets, at) :: Types.Pet)
+		Pub.set(player, "lodge", data.lodge)
+		lodgeNotice(player, data, before)
+	end
+	publishPen(player, data)
+	Progress.refresh(player)
+end
+
+local function sellPet(player: Player, id: number)
+	local data = profileOf(player)
+	if not data then
+		return
+	end
+	local list, at = locate(data, id)
+	if not list or list[at].fav then
+		return
+	end
+	-- primero sale de la lista: el mismo número ya no se puede volver a cobrar
+	local pet = table.remove(list, at) :: Types.Pet
+	local cash = math.floor(Economy.sellValue(Economy.petIncome(pet) * cashBoost(player, data)))
+	Wallet.add(player, "cash", cash, "Animals")
+	if list == data.pets then
+		publishPen(player, data)
+		Progress.refresh(player)
+	else
+		Pub.set(player, "lodge", data.lodge)
+	end
 end
 
 function Progress.openZone(player: Player, zone: number, wall: number)
@@ -183,6 +366,8 @@ function Progress.openZone(player: Player, zone: number, wall: number)
 	end
 	if zone > data.zone then
 		data.zone = zone
+		-- muro abierto: el automático va a verlo
+		autoRuns[player] = nil
 		Stats.max(player, "bestZone", zone)
 		Pub.set(player, "zone", zone)
 		Analytics.event(player, "Zone_" .. zone)
@@ -265,6 +450,49 @@ local function setStart(player: Player, zone: number)
 	Plots.place(player, zone)
 end
 
+--- Antes de cada tirada automática: elige la zona (Economy.autoStart).
+function Progress.autoStart(player: Player)
+	local data = profileOf(player)
+	if not data then
+		return
+	end
+	local count = (autoRuns[player] or 0) + 1
+	autoRuns[player] = count
+	local zone = Economy.autoStart(Economy.stats(data, 1).power, data.zone, count)
+	if zone ~= data.start then
+		setStart(player, zone)
+	end
+end
+
+--- La compra del automático: por el mismo camino que un toque, y sólo con dinero.
+local function autoBuy(player: Player)
+	local data = profileOf(player)
+	if not data or not data.auto or not data.autoBuy then
+		autoWait[player] = nil
+		return
+	end
+	local wait = (autoWait[player] or Config.Auto.every) - 1
+	if wait <= 0 then
+		wait = Config.Auto.every
+		local kind, id = Economy.autoBuy(data, Wallet.balance(player, "cash"))
+		if kind == "top" and id then
+			buyTop(player, id)
+		elseif kind then
+			buyUpgrade(player, kind, false)
+			Net.send(player, "Bought", kind)
+		end
+	end
+	autoWait[player] = wait
+end
+
+local function setAutoBuy(player: Player, on: boolean)
+	local data = profileOf(player)
+	if data then
+		data.autoBuy = on
+		Pub.set(player, "autoBuy", on)
+	end
+end
+
 local function rebirth(player: Player)
 	local data = profileOf(player)
 	if not data or data.rebirths >= Config.Rebirth.max then
@@ -283,9 +511,13 @@ local function rebirth(player: Player)
 	Wallet.set(player, "cash", 0)
 	data.power, data.spin, data.magnet, data.pen = 0, 0, 0, 0
 	data.zone, data.start, data.wall = 1, 1, Economy.wallHp(1)
-	while #data.pets > Config.Rebirth.keep do
-		table.remove(data.pets)
-	end
+	-- nadie se pierde al renacer: quien no se queda duerme en la casita, aunque rebose
+	local stay, leave = Pen.split(data.pets, Config.Rebirth.keep)
+	local before = #data.lodge
+	table.clear(data.pets)
+	table.move(stay, 1, #stay, 1, data.pets)
+	table.move(leave, 1, #leave, before + 1, data.lodge)
+	lodgeNotice(player, data, before)
 	Herd.setZone(player, 1)
 	Plots.place(player, 1)
 	publish(player, data)
@@ -336,11 +568,14 @@ end
 local function onLoad(player: Player, raw: any, isNew: boolean)
 	local data = raw :: Types.Profile
 	-- datos de versiones anteriores del catálogo: fuera lo que ya no exista
-	for slot = #data.pets, 1, -1 do
-		if not Species.byId[data.pets[slot].s] then
-			table.remove(data.pets, slot)
+	for _, list in { data.pets, data.lodge } do
+		for slot = #list, 1, -1 do
+			if not Species.byId[list[slot].s] then
+				table.remove(list, slot)
+			end
 		end
 	end
+	data.petSeq = Pen.repair(data.pets, data.lodge, data.petSeq)
 	if not Tops.byId[data.top] then
 		data.top = "wood"
 	end
@@ -383,7 +618,7 @@ function Progress.init()
 	--- id = especie/tamaño/mutación
 	Rewards.register("pet", function(player, reward)
 		local parts = string.split(reward.id or "", "/")
-		local pet = { s = parts[1], z = tonumber(parts[2]) or 1, m = tonumber(parts[3]) or 1 }
+		local pet: Types.Pet = { s = parts[1], z = tonumber(parts[2]) or 1, m = tonumber(parts[3]) or 1 }
 		if Species.byId[pet.s] then
 			Progress.addPet(player, pet, 0)
 		end
@@ -402,6 +637,9 @@ function Progress.init()
 			Net.send(player, "Toast", message, "epic")
 		end
 	end)
+	Net.handle("PetFav", favPet)
+	Net.handle("PetMove", movePet)
+	Net.handle("PetSell", sellPet)
 	Net.handle("Upgrade", buyUpgrade)
 	Net.handle("BuyTop", buyTop)
 	Net.handle("EquipTop", equipTop)
@@ -409,17 +647,22 @@ function Progress.init()
 	Net.handle("Rebirth", rebirth)
 	Net.handle("BuyPerk", buyPerk)
 	Net.handle("SetAuto", setAuto)
+	Net.handle("SetAutoBuy", setAutoBuy)
 	Net.handle("Step", setStep)
 end
 
 function Progress.start()
 	Players.PlayerRemoving:Connect(function(player)
 		income[player] = nil
+		autoRuns[player] = nil
+		autoWait[player] = nil
+		soldToldAt[player] = nil
 	end)
 	-- cobro una vez por segundo; el cliente anima el contador entre medias
 	while true do
 		task.wait(1)
 		for _, player in Data.players() do
+			autoBuy(player)
 			local value = income[player] or 0
 			if value > 0 then
 				Wallet.add(player, "cash", value * Boosts.multiplier(player, "cash"), "Income")

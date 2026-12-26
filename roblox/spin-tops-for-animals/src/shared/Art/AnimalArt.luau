@@ -2,8 +2,13 @@
 --[[
 	Convierte la descripción de una especie en piezas. Estilo «cubito adorable»:
 	cabeza grande, ojos grandes, colores planos. El frente mira a -Z.
-	Las mutaciones repintan el mismo modelo: 54 especies × 7 acabados sin un solo
-	modelo extra.
+	Las mutaciones repintan el mismo modelo y le añaden su forma propia (pinchos,
+	rayos, piruleta…): 54 especies × 7 acabados sin un solo modelo extra.
+
+	El nombre de una pieza dice quién la anima (Controllers/Specials):
+	`gest:<gesto>` es el gesto de un secreto y el sufijo `~x` lo que hace su
+	mutación (`~w` ola de color, `~g` brillo, `~k` parpadeo, `~b` rayo, `~v` velo).
+	Ninguna de estas piezas cuenta para el contacto (se mide sin mutación).
 ]]
 
 local Make = require(script.Parent.Parent.Kit.Make)
@@ -26,7 +31,15 @@ function AnimalArt.height(species: Species.Species): number
 	return (4.6 + ((look.neck or 1) - 1) * 1.7 + ((look.legs or 1) - 1) * 1.1) * (look.size or 1)
 end
 
-local function build(look: Look): { Piece }
+--- Caja de referencia (tronco o cabeza) de la que cuelgan los adornos.
+type Block = { y: number, z: number, w: number, h: number, d: number }
+type Anatomy = { trunk: Block, head: Block }
+
+local function block(y: number, z: number, w: number, h: number, d: number): Block
+	return { y = y, z = z, w = w, h = h, d = d }
+end
+
+local function build(look: Look): ({ Piece }, Anatomy)
 	local main, belly, accent = Color3.fromHex(look.main), Color3.fromHex(look.belly), Color3.fromHex(look.accent)
 	local list: { Piece } = {}
 	local function add(piece: Piece)
@@ -80,6 +93,8 @@ local function build(look: Look): { Piece }
 	local neck = ((look.neck or 1) - 1) * 1.7
 	-- centro y frente de la cabeza: los adornos se cuelgan de aquí
 	local headY, headZ, headTop, face = 0, 0, 0, 0
+	local trunk: Block = block(0, 0, 0, 0, 0)
+	local head: Block = block(0, 0, 0, 0, 0)
 
 	if look.body == "quad" then
 		pair(0.8, legs / 2, -1.05, 0.8, legs, 0.8, main)
@@ -92,6 +107,8 @@ local function build(look: Look): { Piece }
 		headY, headZ = legs + 2.45 + neck, -1.75 - (if neck > 0 then 0.3 else 0)
 		box(0, headY, headZ, 2.8, 2.4, 2.3, main)
 		headTop, face = headY + 1.2, headZ - 1.15
+		trunk = block(legs + 1.05, 0.1, 2.6, 2.1, 3.4)
+		head = block(headY, headZ, 2.8, 2.4, 2.3)
 		if look.pattern == "patch" then
 			box(-1.1, legs + 1.5, 0.7, 0.8, 1.0, 1.3, accent)
 			box(1.1, legs + 1.0, -0.4, 0.8, 1.1, 1.0, accent)
@@ -123,12 +140,16 @@ local function build(look: Look): { Piece }
 		headY, headZ = leg + 2.75 + neck, -0.75 - (if neck > 0 then 0.25 else 0)
 		box(0, headY, headZ, 2.1, 1.9, 1.9, main)
 		headTop, face = headY + 0.95, headZ - 0.95
+		trunk = block(leg + 1.2, 0.2, 2.4, 2.3, 2.7)
+		head = block(headY, headZ, 2.1, 1.9, 1.9)
 	elseif look.body == "blob" then
 		box(0, 0.8, 0, 3.4, 1.6, 3.2, main)
 		box(0, 2.0, -0.1, 2.7, 1.5, 2.5, main)
 		box(0, 0.75, -1.5, 2.2, 1.0, 0.5, belly)
 		headY, headZ = 2.0, -0.1
 		headTop, face = 2.75, -1.35
+		trunk = block(0.8, 0, 3.4, 1.6, 3.2)
+		head = block(2.0, -0.1, 2.7, 1.5, 2.5)
 	elseif look.body == "crab" then
 		for i = -1, 1 do
 			pair(1.9, 0.5, i * 0.75, 0.9, 0.3, 0.3, accent, Vector3.new(0, i * 14, 32))
@@ -139,6 +160,8 @@ local function build(look: Look): { Piece }
 		pair(2.2, 2.1, -2.1, 1.2, 1.5, 0.8, main, nil, nil, "Claw")
 		headY, headZ = 1.9, 0
 		headTop, face = 2.15, -1.2
+		trunk = block(1.35, 0, 3.4, 1.6, 2.4)
+		head = block(1.35, 0, 3.4, 1.6, 2.4)
 	elseif look.body == "turtle" then
 		pair(1.25, 0.45, -1.0, 0.9, 0.9, 0.9, main)
 		pair(1.25, 0.45, 1.2, 0.9, 0.9, 0.9, main)
@@ -148,6 +171,8 @@ local function build(look: Look): { Piece }
 		headY, headZ = 1.9, -2.6
 		box(0, headY, headZ, 1.9, 1.7, 1.6, main)
 		headTop, face = headY + 0.85, headZ - 0.8
+		trunk = block(2.15, 0.1, 3.3, 1.9, 3.8)
+		head = block(headY, headZ, 1.9, 1.7, 1.6)
 	elseif look.body == "fish" then
 		box(0, 1.5, 0, 2.8, 2.4, 4.0, main)
 		box(0, 0.75, -0.2, 2.4, 1.0, 3.8, belly)
@@ -156,6 +181,8 @@ local function build(look: Look): { Piece }
 		pair(1.8, 0.8, -0.3, 1.4, 0.3, 1.0, accent, Vector3.new(0, 20, 24), nil, "Wing")
 		headY, headZ = 1.7, -1.0
 		headTop, face = 2.7, -2.0
+		trunk = block(1.5, 0, 2.8, 2.4, 4.0)
+		head = block(1.7, -1.0, 2.8, 2.0, 2.0)
 	else -- lizard
 		pair(1.15, 0.45, -1.1, 0.8, 0.9, 0.8, main)
 		pair(1.15, 0.45, 1.2, 0.8, 0.9, 0.8, main)
@@ -166,6 +193,8 @@ local function build(look: Look): { Piece }
 		headY, headZ = 2.1, -2.2
 		box(0, headY, headZ, 2.3, 1.7, 2.0, main)
 		headTop, face = headY + 0.85, headZ - 1.0
+		trunk = block(1.35, 0.1, 2.2, 1.5, 3.8)
+		head = block(headY, headZ, 2.3, 1.7, 2.0)
 		for i = 0, 2 do
 			box(0, 2.3, -0.7 + i * 1.1, 0.4, 0.6, 0.6, accent, Vector3.new(45, 0, 0))
 		end
@@ -186,8 +215,9 @@ local function build(look: Look): { Piece }
 		eyes(0.78, headY + 0.2, face - 0.03, 1)
 	end
 
-	-- hocico
+	-- hocico (marcado: hay acabados que no lo tocan)
 	local snout = look.snout or "none"
+	local beforeSnout = #list
 	if snout == "short" then
 		box(0, headY - 0.55, face - 0.2, 1.2, 0.8, 0.5, belly)
 		box(0, headY - 0.32, face - 0.5, 0.5, 0.35, 0.2, if belly == main then accent else BLACK)
@@ -201,6 +231,10 @@ local function build(look: Look): { Piece }
 	elseif snout == "trunk" then
 		box(0, headY - 0.7, face - 0.4, 0.9, 1.4, 0.9, main)
 		box(0, headY - 1.8, face - 0.75, 0.75, 1.3, 0.75, main, Vector3.new(-18, 0, 0))
+	end
+
+	for index = beforeSnout + 1, #list do
+		list[index].g = "snout"
 	end
 
 	-- orejas
@@ -249,7 +283,24 @@ local function build(look: Look): { Piece }
 			p = Vector3.new(0, headTop + 1.5, headZ),
 			c = Color3.fromHex("E8F0FF"),
 			m = Enum.Material.Foil,
+			n = "gest:disco",
 		})
+		-- espejitos de colores alrededor de la bola: se ve que gira
+		for i = 0, 7 do
+			local angle = i / 8 * math.pi * 2
+			box(
+				math.sin(angle) * 1.02,
+				headTop + 1.5 + (i % 3 - 1) * 0.45,
+				headZ + math.cos(angle) * 1.02,
+				0.36,
+				0.36,
+				0.12,
+				if i % 2 == 0 then accent else belly,
+				Vector3.new(0, math.deg(angle), 0),
+				NEON,
+				"gest:disco"
+			)
+		end
 		box(0, headTop + 0.4, headZ, 0.2, 0.8, 0.2, accent, nil, NEON)
 		pair(0.78, headY + 0.25, face - 0.16, 1.1, 0.8, 0.2, accent, nil, NEON)
 	elseif extra == "hump" then
@@ -262,12 +313,39 @@ local function build(look: Look): { Piece }
 		pair(1.25, legs + 1.9, 0.2, 0.35, 2.4, 4.0, Color3.fromHex("FFB52E"), Vector3.new(0, 0, 16))
 		box(0, legs + 2.5, 0.2, 1.9, 0.7, 3.6, accent)
 		box(0, legs + 2.85, 0.5, 1.4, 0.5, 2.6, Color3.fromHex("FF4F4F"))
+		-- hojas de lechuga que asoman: las va perdiendo
+		for i = 1, 4 do
+			local side = if i % 2 == 0 then 1 else -1
+			box(
+				side * 1.55,
+				legs + 2.7,
+				-1.2 + i * 0.65,
+				0.95,
+				0.22,
+				1.0,
+				accent:Lerp(WHITE, 0.3),
+				Vector3.new(0, i * 20, side * -22),
+				nil,
+				`gest:leaf{i}`
+			)
+		end
 	elseif extra == "crest" then
 		box(0, headTop + 0.4, headZ + 0.3, 0.4, 1.0, 1.4, belly, Vector3.new(-14, 0, 0))
 	elseif extra == "mane" then
 		box(0, headY + 0.05, headZ + 0.75, 4.0, 3.7, 1.1, accent)
 	elseif extra == "banana" then
-		pair(1.0, headTop - 0.3, headZ + 0.6, 0.35, 2.0, 1.2, Color3.fromHex("FFF27A"), Vector3.new(0, 0, 34))
+		pair(
+			1.2,
+			headTop - 0.3,
+			headZ + 0.5,
+			0.35,
+			2.0,
+			1.2,
+			Color3.fromHex("FFF27A"),
+			Vector3.new(0, 0, 34),
+			nil,
+			"gest:peel"
+		)
 		box(0, headTop + 0.55, headZ, 0.6, 1.2, 0.6, accent, Vector3.new(-12, 0, 0))
 	elseif extra == "whiskers" then
 		pair(1.0, headY - 0.35, face - 0.1, 0.9, 0.1, 0.1, WHITE, Vector3.new(0, 0, 10))
@@ -291,21 +369,14 @@ local function build(look: Look): { Piece }
 		box(0.15, headTop + 1.2, headZ, 0.6, 0.12, 0.35, Color3.fromHex("4DB84A"), Vector3.new(0, 0, 16))
 	elseif extra == "crown" or extra == "unicorn" then
 		if extra == "crown" then
-			box(0, headTop + 0.35, headZ, 2.0, 0.7, 1.7, Color3.fromHex("FFD23B"), nil, Enum.Material.Foil)
+			-- la corona del rey va flotando sobre la cabeza
+			local up = headTop + 1.1
+			local gold = Color3.fromHex("FFD23B")
+			box(0, up, headZ, 2.0, 0.7, 1.7, gold, nil, Enum.Material.Foil, "gest:crown")
 			for i = -1, 1 do
-				box(
-					i * 0.75,
-					headTop + 0.95,
-					headZ - 0.65,
-					0.45,
-					0.7,
-					0.35,
-					Color3.fromHex("FFD23B"),
-					nil,
-					Enum.Material.Foil
-				)
+				box(i * 0.75, up + 0.6, headZ - 0.65, 0.45, 0.7, 0.35, gold, nil, Enum.Material.Foil, "gest:crown")
 			end
-			box(0, headTop + 0.35, headZ - 0.9, 0.5, 0.4, 0.15, accent, nil, NEON)
+			box(0, up, headZ - 0.9, 0.5, 0.4, 0.15, accent, nil, NEON, "gest:crown")
 		else
 			box(0, headTop + 0.9, headZ - 0.5, 0.45, 2.0, 0.45, Color3.fromHex("FFE14C"), Vector3.new(-16, 0, 0), NEON)
 			box(0, headTop - 0.2, headZ + 1.1, 0.7, 2.6, 0.9, accent, nil, NEON)
@@ -357,6 +428,8 @@ local function build(look: Look): { Piece }
 	elseif extra == "robot" then
 		box(0, headY - 0.35, face - 0.8, 1.9, 0.9, 1.6, main)
 		box(0, headY + 0.25, face - 0.12, 2.4, 0.5, 0.2, accent, nil, NEON)
+		-- la luz que barre el visor
+		box(0, headY + 0.25, face - 0.27, 0.5, 0.62, 0.14, WHITE:Lerp(accent, 0.15), nil, NEON, "gest:scan")
 		box(0, 1.5, 0.1, 2.3, 0.3, 2.6, belly, nil, NEON)
 		box(0, headTop + 0.6, headZ + 0.4, 0.2, 1.2, 0.2, belly)
 		box(0, headTop + 1.3, headZ + 0.4, 0.5, 0.5, 0.5, accent, nil, NEON)
@@ -397,77 +470,335 @@ local function build(look: Look): { Piece }
 		end
 	elseif extra == "galaxy" then
 		pair(0.78, headY + 0.2, face - 0.08, 0.7, 1.0, 0.26, accent, nil, NEON)
-		pair(1.35, legs + 1.6, 0.4, 0.15, 0.45, 0.45, accent, Vector3.new(45, 0, 0), NEON)
-		pair(1.35, legs + 1.0, -0.6, 0.15, 0.35, 0.35, WHITE, Vector3.new(45, 0, 0), NEON)
+		-- estrellas por dentro del pelaje: se mueven por los costados
+		local starry = Color3.fromHex("BFE6FF")
+		for i = 0, 3 do
+			local high, long = legs + 0.55 + (i * 0.37) % 1 * 1.1, -0.9 + i * 0.7
+			local edge = if i % 2 == 0 then 0.45 else 0.32
+			pair(
+				1.33,
+				high,
+				long,
+				0.12,
+				edge,
+				edge,
+				if i % 2 == 0 then accent else starry,
+				Vector3.new(45, 0, 0),
+				NEON,
+				"gest:orbit"
+			)
+		end
 		box(0, legs + 2.2, 0.4, 1.4, 0.2, 2.2, belly, nil, NEON)
 	end
 
-	local size = look.size or 1
-	if size ~= 1 then
-		for _, piece in list do
-			piece.z *= size
-			piece.p *= size
-		end
-	end
-	return list
+	return list, { trunk = trunk, head = head }
 end
 
-local GOLD, GOLD2 = Color3.fromHex("FFE88A"), Color3.fromHex("D98E04")
+local GOLD, GOLD2 = Color3.fromHex("FFF09A"), Color3.fromHex("F0A800")
 local ICE, ICE2 = Color3.fromHex("E8FBFF"), Color3.fromHex("5BB8EE")
-local VOLT, VOLT2 = Color3.fromHex("FFFBC2"), Color3.fromHex("E8B400")
-local SWEET, SWEET2 = Color3.fromHex("FFF0FA"), Color3.fromHex("FF5DB8")
-local DARK, DARK2 = Color3.fromHex("54408F"), Color3.fromHex("0F0820")
+local STORM, STORM2 = Color3.fromHex("4A5173"), Color3.fromHex("1B1E31")
+local VOLT = Color3.fromHex("FFF04C")
+local SWEET, SWEET2 = Color3.fromHex("FFF4FB"), Color3.fromHex("FF4FA8")
+local DARK, DARK2 = Color3.fromHex("2A1B45"), Color3.fromHex("07040F")
+local VIOLET = Color3.fromHex("C44BFF")
 
 local function luminance(color: Color3): number
 	return color.R * 0.3 + color.G * 0.59 + color.B * 0.11
 end
 
---- Repinta según la mutación.
-local function mutate(pieces: { Piece }, mutation: number): { Piece }
+local function tag(piece: Piece, suffix: string)
+	piece.n = (piece.n or "") .. suffix
+end
+
+--- Una barra de `a` a `b`.
+local function bar(a: Vector3, b: Vector3, thick: number, color: Color3, material: Enum.Material, name: string): Piece
+	local x, y, z = CFrame.lookAt(a, b):ToEulerAnglesXYZ()
+	return {
+		z = Vector3.new(thick, thick, (b - a).Magnitude + thick * 0.5),
+		p = (a + b) / 2,
+		r = Vector3.new(math.deg(x), math.deg(y), math.deg(z)),
+		c = color,
+		m = material,
+		n = name,
+	}
+end
+
+--- Lo que cada mutación añade al modelo: su silueta propia, que se reconoce en gris.
+local function decorate(out: { Piece }, id: string, anatomy: Anatomy, top: number)
+	local trunk, head = anatomy.trunk, anatomy.head
+	local headTop, back = head.y + head.h / 2, trunk.z + trunk.d / 2
+	local roof = trunk.y + trunk.h / 2
+	-- el lomo libre: desde donde acaba la cabeza (o a mitad, si la cabeza es el cuerpo)
+	local nape = math.min(head.z + head.d / 2 + 0.25, back - 1.4)
+	local function add(piece: Piece)
+		table.insert(out, piece)
+	end
+	local function box(
+		x: number,
+		y: number,
+		z: number,
+		size: Vector3,
+		color: Color3,
+		material: Enum.Material?,
+		name: string?
+	)
+		add({ z = size, p = Vector3.new(x, y, z), c = color, m = material, n = name })
+	end
+	local function turned(x: number, y: number, z: number, size: Vector3, turn: Vector3, color: Color3, name: string?)
+		add({ z = size, p = Vector3.new(x, y, z), r = turn, c = color, n = name })
+	end
+
+	if id == "Golden" then
+		box(0, head.y - head.h / 2 + 0.12, head.z + 0.1, Vector3.new(head.w + 0.16, 0.22, head.d + 0.16), GOLD, NEON)
+		-- destello flotante de ocho puntas, sobre la cabeza
+		local y = top + 1.2
+		for index, long in { 2.1, 1.1, 2.1, 1.1 } do
+			add({
+				z = Vector3.new(0.18, long, 0.18),
+				p = Vector3.new(0, y, head.z),
+				r = Vector3.new(0, 0, (index - 1) * 45),
+				c = GOLD,
+				m = NEON,
+			})
+		end
+		add({
+			z = Vector3.new(0.55, 0.55, 0.26),
+			p = Vector3.new(0, y, head.z),
+			r = Vector3.new(0, 0, 45),
+			c = GOLD,
+			m = NEON,
+		})
+	elseif id == "Frozen" then
+		--- un pico: dos cuñas espalda con espalda
+		local function spike(x: number, y: number, z: number, tall: number, lean: number)
+			for _, side in { -1, 1 } do
+				local tilt = CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.rad(lean))
+				local at = tilt * CFrame.new(0, tall / 2 - 0.15, side * 0.24)
+				local rx, ry, rz = (tilt.Rotation * CFrame.Angles(0, if side > 0 then math.pi else 0, 0)):ToEulerAnglesXYZ()
+				add({
+					s = "wedge",
+					z = Vector3.new(0.4, tall, 0.48),
+					p = at.Position,
+					r = Vector3.new(math.deg(rx), math.deg(ry), math.deg(rz)),
+					c = Color3.fromHex("BDEBFF"),
+					m = Enum.Material.Glass,
+					t = 0.15,
+					n = "fx:spike",
+				})
+			end
+		end
+		for i = 0, 2 do
+			local z = nape + (back - 0.3 - nape) * i / 2
+			spike(0, roof, z, 1.9 - i * 0.35, 0)
+		end
+		for _, side in { -1, 1 } do
+			spike(side * trunk.w * 0.4, roof, (nape + back) / 2, 1.3, side * -34)
+			spike(side * head.w * 0.3, headTop, head.z + head.d * 0.2, 1, side * -22)
+		end
+	elseif id == "Shocked" then
+		for _, k in { -0.3, 0.04, 0.36 } do
+			box(0, trunk.y, trunk.z + trunk.d * k, Vector3.new(trunk.w + 0.12, trunk.h + 0.12, 0.26), VOLT, NEON, "~k")
+		end
+		box(0, headTop + 0.04, head.z, Vector3.new(0.34, 0.1, head.d + 0.1), VOLT, NEON, "~k")
+		--- quebrada en zigzag por varios puntos
+		local function zigzag(points: { Vector3 }, thick: number, name: string, color: Color3)
+			for i = 1, #points - 1 do
+				add(bar(points[i], points[i + 1], thick, color, NEON, name))
+			end
+		end
+		local tips: { Vector3 } = {}
+		for _, side in { -1, 1 } do
+			local foot = Vector3.new(side * head.w * 0.3, headTop, head.z)
+			local tip = foot + Vector3.new(side * 0.5, 1.7, 0.1)
+			table.insert(tips, tip)
+			zigzag(
+				{ foot, foot + Vector3.new(side * 0.65, 0.75, 0), foot + Vector3.new(side * 0.1, 0.95, 0), tip },
+				0.24,
+				"~k",
+				VOLT
+			)
+		end
+		local rump = Vector3.new(0, roof - 0.2, back)
+		local tail = rump + Vector3.new(0, 1.9, 0.9)
+		zigzag({ rump, rump + Vector3.new(0, 0.9, 0.9), rump + Vector3.new(0, 1.05, 0.25), tail }, 0.3, "~k", VOLT)
+		-- el arco entre las orejas y la cola (sólo se ve cuando salta)
+		for index, tip in tips do
+			local side = if index == 1 then -1 else 1
+			local path = {
+				tip,
+				tip:Lerp(tail, 0.28) + Vector3.new(side * 0.7, 0.65, 0),
+				tip:Lerp(tail, 0.45) + Vector3.new(-side * 0.15, -0.35, 0),
+				tip:Lerp(tail, 0.76) + Vector3.new(side * 0.6, 0.7, 0),
+				tail,
+			}
+			for i = 1, #path - 1 do
+				local piece = bar(path[i], path[i + 1], 0.11, Color3.fromHex("DFFBFF"), NEON, "~b")
+				piece.t = 1
+				piece.shadow = false
+				add(piece)
+			end
+		end
+	elseif id == "Candy" then
+		-- rayas de bastón: en diagonal por los costados, el lomo y la cabeza
+		local wide = 0.42
+		for _, part in { trunk, head } do
+			local long = (part.h - wide * 0.57) / 0.82
+			local across = (part.w - wide * 0.57) / 0.82
+			for _, k in { -0.24, 0.24 } do
+				local z = part.z + part.d * k
+				for _, side in { -1, 1 } do
+					turned(
+						side * (part.w / 2 + 0.03),
+						part.y,
+						z,
+						Vector3.new(0.08, long, wide),
+						Vector3.new(35, 0, 0),
+						SWEET2
+					)
+				end
+				turned(0, part.y + part.h / 2 + 0.03, z, Vector3.new(across, 0.08, wide), Vector3.new(0, 35, 0), SWEET2)
+			end
+		end
+		-- piruleta en la cabeza
+		local x, y, z = head.w * 0.42, headTop + 1.45, head.z
+		box(x, headTop + 0.55, z, Vector3.new(0.2, 1.2, 0.2), SWEET)
+		for index, disc in { { 1.55, 0.3 }, { 1.05, 0.36 }, { 0.55, 0.42 } } do
+			add({
+				s = "cyl",
+				z = Vector3.new(disc[2], disc[1], disc[1]),
+				p = Vector3.new(x, y, z),
+				r = Vector3.new(0, 90, 0),
+				c = if index == 2 then SWEET else SWEET2,
+			})
+		end
+	elseif id == "Rainbow" then
+		-- franjas en los costados: el cuerpo entero enseña la ola, no solo las puntas
+		for i = 0, 3 do
+			local z = trunk.z - trunk.d * 0.36 + trunk.d * 0.24 * i
+			for _, side in { -1, 1 } do
+				box(
+					side * (trunk.w / 2 + 0.03),
+					trunk.y,
+					z,
+					Vector3.new(0.08, trunk.h * 0.62, trunk.d * 0.15),
+					Color3.fromHSV((1 - (i + 1) / 5 * 0.85) % 1, 0.75, 0.95),
+					NEON,
+					"~w"
+				)
+			end
+		end
+		-- cresta en arco, de la frente a la cola: su silueta, y por ella se ve correr la ola
+		local from = head.z - head.d / 2 + 0.3
+		for i = 0, 6 do
+			local z = from + (back - 0.2 - from) * i / 6
+			local y = if z <= head.z + head.d / 2 then math.max(headTop, roof) else roof
+			local tall = 0.5 + math.sin(i / 6 * math.pi) * 1.15
+			box(
+				0,
+				y + tall / 2,
+				z,
+				Vector3.new(0.34, tall, 0.4),
+				Color3.fromHSV((1 - i / 6 * 0.85) % 1, 0.7, 0.95),
+				NEON,
+				"~w"
+			)
+		end
+	elseif id == "Shadow" then
+		local edge = 0.1
+		for _, part in { trunk, head } do
+			local y = part.y + part.h / 2
+			for _, side in { -1, 1 } do
+				box(side * part.w / 2, y, part.z, Vector3.new(edge, edge, part.d), VIOLET, NEON)
+				box(0, y, part.z + side * part.d / 2, Vector3.new(part.w, edge, edge), VIOLET, NEON)
+				box(side * part.w / 2, part.y, part.z + part.d / 2, Vector3.new(edge, part.h, edge), VIOLET, NEON)
+			end
+		end
+	end
+end
+
+--- Repinta según la mutación y le añade su forma.
+local function mutate(pieces: { Piece }, mutation: number, anatomy: Anatomy): { Piece }
 	if mutation <= 1 then
 		return pieces
 	end
 	local id = Species.MUTATIONS[mutation].id
 	local out: { Piece } = {}
+	local top = 0
+	local low: number, high: number = math.huge, -math.huge
+	for _, piece in pieces do
+		low = math.min(low, piece.p.Z)
+		high = math.max(high, piece.p.Z)
+		if (piece.t or 0) < 0.5 then
+			top = math.max(top, piece.p.Y + piece.z.Y / 2)
+		end
+	end
 	for index, piece in pieces do
 		local copy = table.clone(piece)
 		local isEye = piece.c == BLACK or (piece.c == WHITE and piece.z.X < 0.7)
 		if not isEye then
 			local light = luminance(piece.c)
+			local glass = (piece.t or 0) >= 0.5
 			if id == "Golden" then
 				copy.c = GOLD2:Lerp(GOLD, light)
-				copy.m = Enum.Material.Foil
+				copy.m = if piece.m == NEON then NEON else Enum.Material.Metal
+				tag(copy, "~g")
 			elseif id == "Frozen" then
 				copy.c = ICE2:Lerp(ICE, light)
 				copy.m = Enum.Material.Ice
-				copy.t = 0.08
+				copy.t = if glass then piece.t else 0.2
 			elseif id == "Shocked" then
-				copy.c = VOLT2:Lerp(VOLT, light)
-				copy.m = if index % 3 == 0 then NEON else piece.m
+				if piece.m == NEON then
+					copy.c = VOLT
+					tag(copy, "~k")
+				elseif not glass then
+					copy.c = STORM2:Lerp(STORM, light)
+				end
 			elseif id == "Candy" then
-				copy.c = if index % 2 == 0 then SWEET2:Lerp(SWEET, light) else SWEET:Lerp(SWEET2, light)
+				copy.c = SWEET2:Lerp(SWEET, math.clamp(light * 1.15 - 0.1, 0.35, 1))
 			elseif id == "Rainbow" then
-				copy.c = Color3.fromHSV((piece.p.Z * 0.11 + piece.p.Y * 0.07) % 1, 0.72, 1)
+				if piece.g ~= "snout" and not glass then
+					-- neón suave en lo pequeño; lo grande, mate: la forma y la cara se siguen leyendo
+					local u = (piece.p.Z - low) / math.max(0.1, high - low)
+					local small = piece.z.X * piece.z.Y * piece.z.Z < 2.4
+					copy.c = Color3.fromHSV((1 - u * 0.85) % 1, if small then 0.7 else 0.62, if small then 0.92 else 1)
+					copy.m = if small then NEON else Enum.Material.SmoothPlastic
+					tag(copy, "~w")
+				end
 			elseif id == "Shadow" then
-				copy.c = DARK2:Lerp(DARK, light)
+				if piece.m == NEON then
+					copy.c = VIOLET
+				elseif not glass then
+					copy.c = DARK2:Lerp(DARK, light)
+					tag(copy, "~v")
+				end
 			end
 		elseif id == "Shadow" and piece.c == BLACK then
-			copy.c = Color3.fromHex("FF3FD8")
+			copy.c = Color3.fromHex("E04CFF")
 			copy.m = NEON
 		end
-		table.insert(out, copy)
+		out[index] = copy
 	end
+	decorate(out, id, anatomy, top)
 	return out
 end
 
 --- Piezas de una especie con su mutación (en caché: se describen una sola vez).
 function AnimalArt.pieces(species: Species.Species, mutation: number): { Piece }
 	local key = `{species.id}/{mutation}`
-	local pieces = cache[key]
-	if not pieces then
-		pieces = mutate(build(species.look), mutation)
-		cache[key] = pieces
+	local found = cache[key]
+	if found then
+		return found
 	end
+	local base, anatomy = build(species.look)
+	local pieces = mutate(base, mutation, anatomy)
+	local size = species.look.size or 1
+	if size ~= 1 then
+		for _, piece in pieces do
+			piece.z *= size
+			piece.p *= size
+		end
+	end
+	cache[key] = pieces
 	return pieces
 end
 

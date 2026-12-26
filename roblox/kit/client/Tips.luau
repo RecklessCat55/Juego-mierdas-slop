@@ -17,7 +17,7 @@ local Store = require(script.Parent.Store)
 local Tips = {}
 
 --- segundos en pantalla y silencio mínimo entre un consejo y el siguiente
-local SHOW = 6
+local SHOW = Guide.SHOW
 local QUIET = 20
 
 local seen: { [string]: boolean } = {}

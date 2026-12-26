@@ -332,8 +332,11 @@ local function tackle(state: State, animal: Types.Animal)
 	state.spin -= stats.hitCost * state.rules.spinCost
 	state.hitAt[animal.id] = state.t + pace(state)
 	local trait = Traits.of(animal.species)
+	-- sólo rebota si la golpea con fuerza: sin ella es un animal normal, que se empuja
+	-- y se persigue hasta que cae, en vez de salir disparada contra el muro
+	local springy = trait == "bouncy" and animal.maxHp <= state.power * Config.Traits.bouncyHits
 	local want = 0
-	if trait ~= "bouncy" then
+	if not springy then
 		want = math.clamp(cfg.push / ar, cfg.pushMin, cfg.pushMax) * (1 + (state.mods.push or 0))
 	end
 	local free, other = room(state, animal, angle, want)
@@ -352,7 +355,7 @@ local function tackle(state: State, animal: Types.Animal)
 			end
 		end
 	end
-	if trait == "bouncy" and landed then
+	if springy and landed then
 		local t = Config.Traits
 		if state.bounces < t.bouncyMax then
 			state.bounces += 1
@@ -484,6 +487,8 @@ local function ram(state: State)
 		state.backAt = state.t + pace(state) / 2
 		if RunBlows.wall(state, 1) then
 			broke(state)
+		elseif state.hits % cfg.debrisEvery == 0 then
+			RunBlows.debris(state)
 		end
 	elseif state.t >= state.backAt then
 		state.backAt = math.huge
@@ -517,6 +522,34 @@ end
 
 ----- embestida -----
 
+--- Con ayuda (RunBlows.guided): si por donde se pide embestir no se toca a nadie, se
+--- va al animal razonable más cercano (delante, al alcance; antes el ya herido).
+local function guide(state: State, x: number, z: number): (number, number)
+	if not RunBlows.guided(state) then
+		return x, z
+	end
+	local d = Config.Dash
+	local dx, dz = x - state.x, z - state.z
+	local heading = math.clamp(math.atan2(dx, math.max(0, dz)), -CONE, CONE)
+	local length = math.clamp(lengthOf(dx, dz) + d.follow, d.min, d.reach)
+	local x1, z1 = state.x + math.sin(heading) * length, state.z + math.cos(heading) * length
+	local bestX, bestZ, best = x, z, math.huge
+	for _, animal in state.input.world.inZone(state.zone) do
+		if meets(state, animal, x1, z1, length / (speedOf(state) * d.speed)) then
+			return x, z
+		end
+		local ax, az = where(state, animal)
+		local away = lengthOf(ax - state.x, az - state.z)
+		if away <= d.reach and math.abs(math.atan2(ax - state.x, az - state.z)) <= CONE then
+			local score = away - (if state.damage[animal.id] then d.reach else 0)
+			if score < best then
+				bestX, bestZ, best = ax, az, score
+			end
+		end
+	end
+	return bestX, bestZ
+end
+
 local function launch(state: State, wanted: { x: number, z: number })
 	local d = Config.Dash
 	state.charges -= 1
@@ -524,7 +557,8 @@ local function launch(state: State, wanted: { x: number, z: number })
 	state.engaged = 0
 	state.ramming = false
 	state.flight = nil
-	local dx, dz = wanted.x - state.x, wanted.z - state.z
+	local x, z = guide(state, wanted.x, wanted.z)
+	local dx, dz = x - state.x, z - state.z
 	-- detrás o al lado sale por el borde del cono
 	state.heading = math.clamp(math.atan2(dx, math.max(0, dz)), -CONE, CONE)
 	emit(state, KIND.Dash, state.charges, state.heading)

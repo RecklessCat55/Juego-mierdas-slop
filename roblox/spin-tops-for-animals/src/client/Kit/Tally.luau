@@ -28,6 +28,8 @@ export type Props = {
 }
 
 local COUNT, EVERY = 0.45, 0.32
+--- por debajo de este alto de pantalla, el recuento sube al centro
+local COMPACT = 500
 local HEAT = {
 	Color3.fromRGB(255, 255, 255),
 	Color3.fromRGB(255, 230, 80),
@@ -53,6 +55,24 @@ function Tally.finish()
 	end
 end
 
+--- En pantallas bajas (móvil) las compras ocupan la derecha: el recuento va centrado en
+--- la franja alta libre o, si es tan estrecha que no cabe, pegado a la izquierda.
+local function place(small: boolean)
+	local screen = (root.Parent :: ScreenGui).AbsoluteSize
+	root.Size = if small then UDim2.fromScale(0.16, 0.18) else UDim2.fromScale(0.19, 0.24)
+	if screen.Y >= COMPACT then
+		-- a la derecha del centro: el centro es de las cartas y la izquierda de los menús
+		root.Position = if small then UDim2.fromScale(0.72, 0.36) else UDim2.fromScale(0.715, 0.37)
+		return
+	end
+	if not small then
+		root.Size = UDim2.fromScale(0.26, 0.25)
+	end
+	root.Position = if screen.X > screen.Y * 1.4
+		then UDim2.fromScale(0.5, 0.22 + root.Size.Y.Scale / 2)
+		else UDim2.fromScale(0.01 + root.Size.X.Scale / 2, 0.5)
+end
+
 function Tally.play(props: Props)
 	Tally.finish()
 	local mults = props.mults
@@ -64,9 +84,7 @@ function Tally.play(props: Props)
 	local calm = Fx.isCalm()
 	local record = props.record
 	local seconds = if #mults == 0 and not record then 0.6 else 1.8
-	-- a la derecha del centro: el centro es de las cartas y la izquierda de los menús
-	root.Position = if props.small then UDim2.fromScale(0.72, 0.36) else UDim2.fromScale(0.715, 0.37)
-	root.Size = if props.small then UDim2.fromScale(0.16, 0.18) else UDim2.fromScale(0.19, 0.24)
+	place(props.small == true)
 	for index, row in rows do
 		row.Visible = false
 		if mults[index] then

@@ -95,6 +95,21 @@ function Data.deepCopy(value: any): any
 	return copy
 end
 
+--- Cambia todo número NaN o infinito por el de la plantilla (0 si no hay), entrando
+--- en las tablas. Uno solo estropea las cuentas para siempre y no deja guardar.
+function Data.sanitize(data: { [any]: any }, template: any)
+	for key, value in data do
+		local default: any = if type(template) == "table" then template[key] else nil
+		if type(value) == "number" then
+			if value ~= value or value == math.huge or value == -math.huge then
+				data[key] = if type(default) == "number" then default else 0
+			end
+		elseif type(value) == "table" then
+			Data.sanitize(value, default)
+		end
+	end
+end
+
 function Data.migrate(data: any, version: number, migrations: { [number]: (data: any) -> () })
 	while (data.version or 1) < version do
 		local from = data.version or 1
@@ -134,6 +149,7 @@ local function load(player: Player)
 	end
 	profile:AddUserId(player.UserId)
 	profile:Reconcile()
+	Data.sanitize(profile.Data, options.template)
 	profile.OnSessionEnd:Connect(function()
 		profiles[player] = nil
 		-- al cerrar el servidor ya avisa Roblox: «otro sitio» sería falso
@@ -142,6 +158,7 @@ local function load(player: Player)
 		end
 	end)
 	profile.OnSave:Connect(function()
+		Data.sanitize(profile.Data, options.template)
 		profile.Data.lastSeen = os.time()
 	end)
 	if player.Parent ~= Players then
@@ -160,6 +177,7 @@ local function load(player: Player)
 				warn(`[Data] error al cerrar a {player.Name}: {err}`)
 			end
 		end
+		Data.sanitize(profile.Data, options.template)
 	end)
 	for _, hook in loadHooks do
 		local fine, err = Try(function()

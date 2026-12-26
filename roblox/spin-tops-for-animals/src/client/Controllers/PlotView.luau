@@ -8,22 +8,49 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
 local AnimalArt = require(Shared.Art.AnimalArt)
 local Config = require(Shared.Config)
+local Contact = require(Shared.Util.Contact)
+local DuelBook = require(Shared.Util.DuelBook)
 local Economy = require(Shared.Util.Economy)
 local Fmt = require(Shared.Kit.Fmt)
 local Layout = require(Shared.Util.Layout)
+local Loc = require(Shared.Kit.Loc)
 local Make = require(Shared.Kit.Make)
+local MedalArt = require(Shared.Art.MedalArt)
 local Species = require(Shared.Species)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
+local Panels = require(Kit.Panels)
+local Sfx = require(Kit.Sfx)
 local Store = require(Kit.Store)
 local Ui = require(Kit.Ui)
 
-type Pet = { root: BasePart, model: Model, home: CFrame, key: string, phase: number, income: number, height: number }
+local CameraRig = require(script.Parent.CameraRig)
+local Field = require(script.Parent.Field)
+local Launcher = require(script.Parent.Launcher)
+local PenView = require(script.Parent.PenView)
+local Specials = require(script.Parent.Specials)
+
+type Pet = {
+	root: BasePart,
+	model: Model,
+	home: CFrame,
+	key: string,
+	phase: number,
+	income: number,
+	height: number,
+	--- su número, para abrir la ficha
+	id: number,
+}
+--- un toque es corto y no se mueve; arrastrando se gira la cámara
+local TAP_PIXELS, TAP_SECONDS = 16, 0.5
+--- desde más lejos no se toca (se ven diminutos)
+local REACH = 110
 
 local PlotView = {}
 
@@ -34,10 +61,19 @@ local frames: { CFrame } = {}
 --- tamaño en el corral: los gigantes no caben a escala real
 local PEN_SCALE = { 0.62, 0.8, 1.02, 1.3 }
 
-local function makePet(id: string, size: number, mutation: number, home: CFrame, slot: number): Pet
+local function makePet(
+	id: string,
+	size: number,
+	mutation: number,
+	fav: boolean,
+	medal: number,
+	home: CFrame,
+	slot: number
+): Pet
 	local species = Species.byId[id]
 	local scale = PEN_SCALE[size] / math.max(1, (species.look.size or 1) * 0.8)
-	local model, root = Make.rig(id, AnimalArt.pieces(species, mutation), scale)
+	local pieces = MedalArt.add(AnimalArt.pieces(species, mutation), medal, AnimalArt.height(species))
+	local model, root = Make.rig(id, pieces, scale)
 	local height = AnimalArt.height(species) * scale
 	-- estrellitas de mareo alrededor de la cabeza
 	for i = 1, 3 do
@@ -60,15 +96,42 @@ local function makePet(id: string, size: number, mutation: number, home: CFrame,
 		star.Parent = model
 	end
 	root.CFrame = home
+	if fav then
+		-- el corazón se ve desde donde se mira el corral
+		local gui: BillboardGui = Ui.new("BillboardGui", {
+			Name = "Heart",
+			Size = UDim2.fromScale(2.2, 2.2),
+			StudsOffsetWorldSpace = Vector3.new(0, height + 2.2, 0),
+			MaxDistance = 90,
+			LightInfluence = 0,
+			Adornee = root,
+			Parent = model,
+		})
+		Ui.text({ Text = "❤️", stroke = false, maxText = 100, Parent = gui })
+	end
 	model.Parent = folder
+	local aura = Specials.attach(model, root, {
+		species = species,
+		mutation = mutation,
+		size = size,
+		scale = scale,
+		radius = Contact.animalRadius(Species.indexOf[id], size)
+			* scale
+			/ (Species.SIZES[size].scale * Contact.ANIMAL_SCALE),
+		walks = false,
+	})
+	if aura and aura.ring then
+		aura.ring.CFrame = CFrame.new(home.Position + Vector3.new(0, 0.15, 0))
+	end
 	return {
 		root = root,
 		model = model,
 		home = home,
-		key = `{id}/{size}/{mutation}`,
+		key = `{id}/{size}/{mutation}/{fav}/{medal}`,
 		phase = slot * 0.7,
-		income = Economy.petIncome({ s = id, z = size, m = mutation }),
+		income = 0,
 		height = height,
+		id = 0,
 	}
 end
 
@@ -85,18 +148,32 @@ local function sync(index: number, plot: Instance)
 	local pets = plots[index] or {}
 	plots[index] = pets
 	for slot = #pets, limit + 1, -1 do
+		Specials.detach(pets[slot].model)
 		pets[slot].model:Destroy()
 		table.remove(pets, slot)
 	end
+	-- un fijado cobra como mínimo lo del peor sin fijar: se calcula con el corral entero
+	local all: { any } = {}
+	for slot, row in rows do
+		all[slot] = { s = row[1], z = row[2], m = row[3], fav = row[4] == 1 }
+	end
+	local incomes = Economy.penIncomes(all)
 	for slot = 1, limit do
 		local row = rows[slot]
-		local key = `{row[1]}/{row[2]}/{row[3]}`
+		local fav = row[4] == 1
+		local medal = DuelBook.medal(row[6])
+		local key = `{row[1]}/{row[2]}/{row[3]}/{fav}/{medal}`
 		local old = pets[slot]
 		if (not old or old.key ~= key) and Species.byId[row[1]] then
 			if old then
+				Specials.detach(old.model)
 				old.model:Destroy()
 			end
-			pets[slot] = makePet(row[1], row[2], row[3], Layout.pen(index, slot), slot)
+			old = makePet(row[1], row[2], row[3], fav, medal, Layout.pen(index, slot), slot)
+			pets[slot] = old
+		end
+		if old then
+			old.income, old.id = incomes[slot], row[5] or 0
 		end
 	end
 end
@@ -141,6 +218,123 @@ local function payday()
 	Fx.number(pet.home.Position + Vector3.new(0, pet.height, 0), "+" .. Fmt.cash(share), Ui.GREEN, 0.7)
 end
 
+--- Cuántos duermen, sobre tu casita (sólo la tuya).
+local sign: BillboardGui? = nil
+local signText: TextLabel
+
+local function paintLodge()
+	local index = Store.get("plot")
+	local lodge = Store.get("lodge")
+	if not index or not lodge then
+		return
+	end
+	if not sign then
+		local anchor = Make.part({
+			name = "LodgeAnchor",
+			size = Vector3.one,
+			cframe = CFrame.new(Layout.lodge(index) + Vector3.new(0, 12, 0)),
+			color = Ui.WHITE,
+			transparency = 1,
+			shadow = false,
+			parent = folder.Parent :: Instance,
+		})
+		local gui: BillboardGui = Ui.new("BillboardGui", {
+			Name = "LodgeSign",
+			Size = UDim2.fromScale(10, 2.4),
+			MaxDistance = 110,
+			LightInfluence = 0,
+			Adornee = anchor,
+			Parent = anchor,
+		})
+		sign = gui
+		signText = Ui.text({ maxText = 60, Parent = gui })
+	end
+	signText.Text = "💤 " .. Loc.t("pets_lodge", { a = #lodge, b = Config.Pen.lodge })
+end
+
+--- Tu animal (o tu casita: número nil) bajo un punto de la pantalla, y a qué distancia.
+local function under(point: Vector2): (number?, number?)
+	local index = Store.get("plot")
+	if
+		not index
+		or Panels.current()
+		or not CameraRig.isFree()
+		or Store.get("fighting") == true
+		or Launcher.isCharging()
+	then
+		return nil, nil
+	end
+	local ray = workspace.CurrentCamera:ScreenPointToRay(point.X, point.Y)
+	local best: number? = nil
+	local nearest: number? = nil
+	local function try(center: Vector3, radius: number, id: number?)
+		local offset = center - ray.Origin
+		local along = offset:Dot(ray.Direction)
+		if along > 0 and along < REACH and (offset - ray.Direction * along).Magnitude < radius then
+			if not nearest or along < nearest then
+				best, nearest = id, along
+			end
+		end
+	end
+	local none: { Pet } = {}
+	for _, pet in plots[index] or none do
+		try(pet.home.Position + Vector3.new(0, pet.height * 0.5, 0), math.max(2.4, pet.height * 0.6), pet.id)
+	end
+	-- la casita abre la ventana, pero sólo cuando ya hay algo que mirar en ella
+	local lodge = Store.get("lodge")
+	if lodge and #lodge > 0 then
+		try(Layout.lodge(index) + Vector3.new(0, 4, 0), 5, nil)
+	end
+	return best, nearest
+end
+
+local function watchTaps()
+	Field.cover = function(point: Vector2): number?
+		local _, along = under(point)
+		return along
+	end
+	--- ¿El toque es para algo tuyo y no hay un animal del campo por delante?
+	local function mine(point: Vector2): (boolean, number?)
+		local id, along = under(point)
+		if not along then
+			return false, nil
+		end
+		local field, far = Field.pick(point)
+		return field == nil or along < far, id
+	end
+	Launcher.claimed = function(point: Vector3): boolean
+		local claimed = mine(Vector2.new(point.X, point.Y))
+		return claimed
+	end
+	local tap: { input: InputObject, at: Vector3, clock: number, id: number? }? = nil
+	UserInputService.InputBegan:Connect(function(input: InputObject, handled: boolean)
+		local kind = input.UserInputType
+		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then
+			return
+		end
+		tap = nil
+		if handled then
+			return
+		end
+		local claimed, id = mine(Vector2.new(input.Position.X, input.Position.Y))
+		if claimed then
+			tap = { input = input, at = input.Position, clock = os.clock(), id = id }
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		local began = tap
+		if not began or began.input ~= input then
+			return
+		end
+		tap = nil
+		local still = (input.Position - began.at).Magnitude <= TAP_PIXELS
+		if still and os.clock() - began.clock <= TAP_SECONDS and not Panels.current() then
+			Sfx.play("target")
+			PenView.open(began.id)
+		end
+	end)
+end
+
 function PlotView.start()
 	folder = Instance.new("Folder")
 	folder.Name = "Pens"
@@ -158,6 +352,10 @@ function PlotView.start()
 			sync(index, plot)
 		end)
 	end
+	for _, key in { "plot", "lodge" } do
+		Store.on(key, paintLodge)
+	end
+	watchTaps()
 	RunService.Heartbeat:Connect(step)
 	task.spawn(function()
 		while true do

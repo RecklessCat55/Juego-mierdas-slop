@@ -313,6 +313,56 @@ return function()
 		expect(math.abs(state.heading)).to.be.near(math.rad(Config.Run.cone), 0.01)
 	end)
 
+	it("quien empieza: la embestida mal apuntada va al animal cercano y lo vence", function()
+		--- Una tirada con un solo animal delante, embistiendo al lado contrario.
+		local function miss(zone: number, guide: boolean, seed: number): (boolean, boolean)
+			Herding.reset()
+			local herd, all = world(zone, seed)
+			local animal = herd.inZone(zone)[1]
+			for _, other in table.clone(herd.inZone(zone)) do
+				if other ~= animal then
+					herd.hurt(other.id, other.hp)
+				end
+			end
+			local given = input(seed, 15, nil)
+			given.world, given.startZone, given.unlocked = herd, zone, zone
+			given.wallHp, given.startX = Economy.wallHp(zone), 0
+			given.stats.guide = guide
+			given.stats.power = 1
+			local state = RunSim.begin(given)
+			RunSim.step(state, Config.Run.launchTime)
+			local x, z = Herding.at(animal.seed, zone, given.now + state.t)
+			local dx, dz = x - state.x, z - state.z
+			-- sólo vale si lo tiene delante, al alcance y lejos de donde va a apuntar
+			if dz < 15 or dz > 40 or math.abs(dx) > dz * 0.5 then
+				return false, false
+			end
+			RunSim.dash(state, state.x + (if dx > 0 then -40 else 40), state.z + 5)
+			RunSim.step(state, state.t + 2)
+			local smashed = false
+			for _, event in state.events do
+				smashed = smashed or (event.kind == KIND.Smash or event.kind == KIND.Tackle) and event.id == animal.id
+			end
+			return true, smashed and all[animal.id] == nil
+		end
+		local tried = 0
+		for seed = 1, 400 do
+			local ready, knocked = miss(1, false, seed)
+			if ready then
+				tried += 1
+				expect(knocked).to.equal(true)
+			end
+			-- fuera de la zona 1, sólo en las primeras tiradas
+			local far, guided = miss(3, true, seed)
+			if far then
+				expect(guided).to.equal(true)
+				local _, alone = miss(3, false, seed)
+				expect(alone).to.equal(false)
+			end
+		end
+		expect(tried > 10).to.equal(true)
+	end)
+
 	it("¡placaje!: embestir justo antes de tocar pega x3 y devuelve la carga", function()
 		local tackles = 0
 		for seed = 1, 40 do

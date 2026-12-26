@@ -20,13 +20,20 @@ local Store = require(Kit.Store)
 
 local Hud = require(script.Parent.Hud)
 local Launcher = require(script.Parent.Launcher)
+local Menus = require(script.Parent.Menus)
 local RunView = require(script.Parent.RunView)
 
 local Tutorial = {}
 
 local STEP = { launch = 1, knock = 2, upgrade = 3, upgrade3 = 4, wall = 5, top = 6, zone2 = 7, quest = 8, done = 9 }
 
+--- parada este rato y sin otra cosa que señalar, la mano vuelve al botón de lanzar
+local IDLE = 4
+--- vista la ventana de peonzas, no se vuelve a insistir en ella hasta pasado esto
+local AGAIN = 90
+
 local shown = ""
+local sawTops = -AGAIN
 
 local function show(id: string, fn: () -> ())
 	if shown ~= id then
@@ -51,6 +58,18 @@ end
 --- Decide qué señalar ahora mismo.
 local function update()
 	local step = Store.number("step")
+	if Panels.current() == "tops" then
+		sawTops = os.clock()
+		-- dentro de la ventana, la mano sigue hasta el botón de comprar la primera
+		local best = if step < STEP.top then Hud.affordableTop() else nil
+		local buy = if best then Menus.topButton(best) else nil
+		if buy then
+			show("buy", function()
+				Guide.point(buy, Loc.t("tuto_top"))
+			end)
+			return
+		end
+	end
 	if step >= STEP.done or Panels.current() or Store.get("fighting") then
 		hide()
 		return
@@ -77,13 +96,17 @@ local function update()
 		show("upgrade", function()
 			Guide.point(Hud.upgradeButton("power"), Loc.t("tuto_upgrade"))
 		end)
-	elseif step < STEP.top and Hud.affordableTop() ~= nil then
+	elseif step < STEP.top and Hud.affordableTop() ~= nil and os.clock() - sawTops > AGAIN then
 		show("top", function()
 			Guide.point(Hud.menuButton("tops"), Loc.t("tuto_top"))
 		end)
 	elseif step >= STEP.top and step < STEP.quest and Common.questReady() then
 		show("quest", function()
 			Guide.point(Hud.menuButton("quests"), Loc.t("claim"))
+		end)
+	elseif Launcher.idleSeconds() >= IDLE then
+		show("again", function()
+			Guide.point(Launcher.button(), Loc.t("tuto_launch"))
 		end)
 	else
 		hide()
@@ -122,6 +145,14 @@ function Tutorial.start()
 			count += 1
 		end
 		if count >= 2 then
+			-- recién estrenada la primera: fuera la ventana, a probarla
+			if Store.number("step") < STEP.top and Panels.current() == "tops" then
+				task.delay(0.8, function()
+					if Panels.current() == "tops" then
+						Panels.close()
+					end
+				end)
+			end
 			done(STEP.top)
 		end
 	end)

@@ -38,7 +38,7 @@ local Tutorial = require(script.Parent.Tutorial)
 local Coach = {}
 
 --- segundos que se ve un consejo (como en `Tips`) y margen alrededor de lo que no se tapa
-local TIP_SHOW = 6
+local TIP_SHOW = Guide.SHOW
 local GAP = 8
 --- alturas de reserva para el globo, en partes de la pantalla
 local ROWS = { 0.17, 0.3, 0.45, 0.58 }

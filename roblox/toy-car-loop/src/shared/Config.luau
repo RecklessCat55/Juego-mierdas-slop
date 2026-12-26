@@ -122,7 +122,7 @@ Config.Rebirth = {
 	gems = 25,
 }
 
-Config.Offline = { rate = 0.5, hours = 8, minimumSeconds = 120 }
+Config.Offline = { rate = 0.15, hours = 8, minimumSeconds = 120 }
 
 Config.Index = { perCar = 0.02, perVariant = 0.005, gemsPerCar = 2, gemsPerRarity = 20 }
 

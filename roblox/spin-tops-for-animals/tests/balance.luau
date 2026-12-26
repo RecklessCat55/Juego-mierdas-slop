@@ -9,6 +9,7 @@ local Tree = require("./tree")
 local shared, load = Tree.mount("src/shared")
 local Config = load(shared.Config)
 local Economy = load(shared.Util.Economy)
+local Pen = load(shared.Util.Pen)
 local Herding = load(shared.Util.Herding)
 local RunSim = load(shared.Util.RunSim)
 local Pickups = load(shared.Util.Pickups)
@@ -23,17 +24,27 @@ local MINUTES = tonumber(process.args[1]) or 150
 -- ajustes de prueba sin tocar el código:  lune run tests/balance 90 Animals.sellSeconds=8
 -- media del primer renacer con N semillas:  lune run tests/balance 60 media=12
 local average = 0
+local SEEDS = 2
+local ONLY_ACTIVE = 0
+--- quien conduce saca de la casita lo que mejora su corral en cuanto despierta (sacar=0 no)
+local WAKE = 1
 for index = 2, #process.args do
 	local path, value = string.match(process.args[index], "^([%w%.]+)=([%-%d%.e]+)$")
 	local at: any = Config
 	local keys = string.split(path :: string, ".")
 	for i = 1, #keys - 1 do
-		at = at[keys[i]]
+		at = at[tonumber(keys[i]) or keys[i]]
 	end
-	if path == "media" then
+	if path == "soloactivo" then
+		ONLY_ACTIVE = tonumber(value) :: number
+	elseif path == "sacar" then
+		WAKE = tonumber(value) :: number
+	elseif path == "semillas" then
+		SEEDS = tonumber(value) :: number
+	elseif path == "media" then
 		average = tonumber(value) :: number
 	else
-		at[keys[#keys]] = tonumber(value)
+		at[tonumber(keys[#keys]) or keys[#keys]] = tonumber(value)
 	end
 end
 
@@ -84,7 +95,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	local rng = Rng.new(seed)
 	local p: any = {
 		cash = 0, gems = 0, power = 0, spin = 0, magnet = 0, pen = 0, top = "wood", tops = { wood = true },
-		pets = {}, zone = 1, wall = Economy.wallHp(1), start = 1, index = {},
+		pets = {}, lodge = {}, zone = 1, wall = Economy.wallHp(1), start = 1, index = {},
 		perks = { cash = 0, power = 0, bounty = 0, offline = 0 }, rebirths = 0,
 	}
 	local animals: { [number]: any } = {}
@@ -93,6 +104,8 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		byZone[zone] = {}
 	end
 	local used: { [number]: boolean } = {}
+	local hurtAt: { [number]: number } = {}
+	local now = 0
 	local world = {
 		inZone = function(zone: number)
 			return byZone[zone]
@@ -102,6 +115,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		end,
 		hurt = function(id: number, amount: number): number
 			local a = animals[id]
+			hurtAt[id] = now
 			a.hp = math.max(0, a.hp - amount)
 			if a.hp == 0 then
 				animals[id] = nil
@@ -123,7 +137,6 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	Herding.reset()
 	local nextId = 1
 	local pending: { { at: number, zone: number } } = {}
-	local now = 0
 
 	local function spawn(zone: number)
 		local star = true
@@ -158,9 +171,39 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	local spent: { [string]: number } = {}
 	local firstBuy, lastBuy, longestWait, runs, knocks = nil :: number?, 0, 0, 0, 0
 	local cycleBest = 0
+	--- por tramos de 10 min: tiradas, con algún vencido, vencidos
+	local buckets: { { runs: number, with: number, kos: number } } = {}
 
 	local function income(): number
 		return Economy.baseIncome(p)
+	end
+	--- «Sacar»: quien está pendiente recupera de la casita lo que ya ha despertado y
+	--- mejora su corral (el automático no lo hace nunca).
+	local function wake()
+		if not active or WAKE ~= 1 then
+			return
+		end
+		local slots = Economy.slots(p, 0)
+		while true do
+			local at: number?, best = nil, 0
+			for index, pet in p.lodge do
+				local value = Economy.petIncome(pet)
+				if value > best and Pen.awake(pet, p.zone) then
+					at, best = index, value
+				end
+			end
+			if not at then
+				return
+			end
+			if #p.pets >= slots then
+				local worst, least = Economy.worstFree(p.pets)
+				if not worst or best <= least then
+					return
+				end
+				table.insert(p.lodge, table.remove(p.pets, worst))
+			end
+			Economy.insertPet(p.pets, table.remove(p.lodge, at))
+		end
 	end
 	local function bought()
 		firstBuy = firstBuy or now
@@ -169,46 +212,44 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		end
 		lastBuy = now
 	end
+	--- Compra lo que sea (mejora o peonza) al precio que marca el juego.
+	local function pay(kind: string, id: string?, cost: number)
+		p.cash -= cost
+		if kind == "top" then
+			p.tops[id :: string] = true
+			p.top = id
+		else
+			p[kind] += 1
+			if p[kind] == Economy.upgradeMax(kind) and not spent[kind] then
+				spent[kind] = now
+			end
+		end
+		bought()
+	end
+	--- El automático compra solo, con la función del juego: una cada `Config.Auto.every` s.
+	local nextBuy = 0
+	local function autoBuy()
+		while nextBuy <= now do
+			nextBuy += Config.Auto.every
+			local kind, id, cost = Economy.autoBuy(p, p.cash)
+			if kind then
+				pay(kind, id, cost)
+			end
+		end
+	end
 	local function shopping()
+		if not active then
+			autoBuy()
+			return
+		end
+		-- compra todo lo que alcanza, pero con renacer a mano ahorra como cualquiera
+		-- (la misma regla que el automático: Economy.autoBuy)
 		for _ = 1, 60 do
-			local options: { { cost: number, value: number, buy: () -> () } } = {}
-			for _, kind in { "power", "spin", "magnet", "pen" } do
-				if p[kind] < Economy.upgradeMax(kind) then
-					local weight = if kind == "power" then 1 elseif kind == "pen" then 1.6 else 1.25
-					table.insert(options, {
-						cost = Economy.upgradeCost(kind, p[kind]),
-						value = weight,
-						buy = function()
-							p[kind] += 1
-							if p[kind] == Economy.upgradeMax(kind) and not spent[kind] then
-								spent[kind] = now
-							end
-						end,
-					})
-				end
-			end
-			for _, top in Tops.list do
-				if not top.how and not p.tops[top.id] and top.zone <= p.zone then
-					table.insert(options, {
-						cost = top.price,
-						value = 14,
-						buy = function()
-							p.tops[top.id] = true
-							p.top = top.id
-						end,
-					})
-				end
-			end
-			table.sort(options, function(a, b)
-				return a.cost / a.value < b.cost / b.value
-			end)
-			local best = options[1]
-			if not best or best.cost > p.cash then
+			local kind, id, cost = Economy.autoBuy(p, p.cash)
+			if not kind then
 				return
 			end
-			p.cash -= best.cost
-			best.buy()
-			bought()
+			pay(kind, id, cost)
 		end
 	end
 
@@ -216,7 +257,25 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	local hype, volley, fevers = Hype.new(), Cheer.volley(), 0
 	local firstFever: number? = nil
 
+	--- dinero ganado (sin restar compras) a los 10, 25 y 33 min
+	local earned, marks = 0, {}
+	local autoRuns, seenZone = 0, 1
+	local function earn(amount: number)
+		p.cash += amount
+		earned += amount
+	end
+
 	while now < MINUTES * 60 do
+		-- como en el servidor: quien lleva un rato sin golpes se recupera
+		for id, at in hurtAt do
+			if now - at >= Config.Animals.regenAfter then
+				hurtAt[id] = nil
+				local a = animals[id]
+				if a then
+					a.hp, a.shell = a.maxHp, nil
+				end
+			end
+		end
 		-- los que caigan en esta tirada hay que recordarlos
 		local dead = table.clone(animals)
 		-- lanzamiento: el jugador humano acierta el perfecto según su habilidad
@@ -225,6 +284,12 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			elseif rng:chance(0.5) then Config.Run.perfectMult
 			else rng:range(0.85, 1)
 		local stats = Economy.stats(p, 1)
+		if not active then
+			-- la zona, con la función del juego (muro recién abierto: empieza la cuenta)
+			autoRuns = if p.zone ~= seenZone then 1 else autoRuns + 1
+			seenZone = p.zone
+			p.start = Economy.autoStart(stats.power, p.zone, autoRuns)
+		end
 		if runs < Config.Run.rookieRuns then
 			stats.magnet = math.max(stats.magnet, Config.Run.rookieMagnet)
 		end
@@ -234,13 +299,21 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			focus = 0, rng = rng, top = p.top,
 		}, pilot)
 		runs += 1
+		local slot = math.floor(now / 600) + 1
+		local bucket = buckets[slot] or { runs = 0, with = 0, kos = 0 }
+		buckets[slot] = bucket
+		bucket.runs += 1
+		bucket.kos += #r.knocked
+		if #r.knocked > 0 then
+			bucket.with += 1
+		end
 		seconds += r.duration
 		longest = math.max(longest, r.duration)
 		local perSecond = income()
 		for _, event in r.events do
 			if event.kind == RunSim.KIND.Pickup and event.value == Pickups.CLASS.coins then
 				local c = Config.Pickups
-				p.cash += math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds))
+				earn(math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds)))
 			end
 		end
 		--- qué vencidos caen con la Fiebre encendida
@@ -249,7 +322,9 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			local points = Cheer.points(event, dead[event.id], volley)
 			if points > 0 then
 				local was = hype.fever
-				Hype.feed(hype, if firstFever then points else points * Cheer.ROOKIE, now + event.t, not active)
+				-- como en el servidor: la primera Fiebre no se enfría y se concede también en automático
+				hype.hold = firstFever == nil
+				Hype.feed(hype, if firstFever then points else points * Cheer.rookie(now + event.t), now + event.t, not active and firstFever ~= nil)
 				if hype.fever > 0 and was == 0 then
 					fevers += 1
 					firstFever = firstFever or now + event.t
@@ -265,14 +340,14 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			local pet = { s = Species.list[a.species].id, z = a.size, m = a.mutation }
 			local worth = Economy.petIncome(pet) * Economy.cashMultiplier(p)
 			knocks += 1
-			p.cash += Economy.bounty(worth, ko.combo, p.perks.bounty) * fever
+			earn(Economy.bounty(worth, ko.combo, p.perks.bounty) * fever)
 			local seen = p.index[pet.s] or {}
 			p.index[pet.s] = seen
 			seen[Economy.variantKey(pet.z, pet.m)] = true
 			local stays, out = Economy.placePet(p.pets, pet, Economy.slots(p, 0))
-			local sold = if not stays then pet else out
+			local sold = if not stays then pet elseif out then Pen.toLodge(p.pets, p.lodge, out, Config.Pen.lodge) else nil
 			if sold then
-				p.cash += Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p)) * fever
+				earn(Economy.sellValue(Economy.petIncome(sold) * Economy.cashMultiplier(p)) * fever)
 			end
 			table.insert(pending, { at = now + ko.t + rng:range(5, 11), zone = a.zone })
 		end
@@ -284,18 +359,20 @@ local function play(active: boolean, seed: number, verbose: boolean)
 				end
 			end
 			p.zone = r.unlocked
+			wake()
 		end
-		-- elige zona de salida: la más alta donde aún vence comunes en ≤ 4 golpes
-		local power = Economy.stats(p, 1).power
-		p.start = 1
-		for z = 1, p.zone do
-			if Config.Animals.hpBase * Config.Animals.hpPerZone ^ (z - 1) <= power * 5 then
-				p.start = z
-			end
+		-- la gente va siempre a la zona más nueva
+		if active then
+			p.start = p.zone
 		end
 		local dt = r.duration + 1.4
-		p.cash += perSecond * dt
+		earn(perSecond * dt)
 		now += dt
+		for i, minute in { 10, 25, 33 } do
+			if not marks[i] and now >= minute * 60 then
+				marks[i] = earned
+			end
+		end
 		for i = #pending, 1, -1 do
 			if pending[i].at <= now then
 				spawn(pending[i].zone)
@@ -309,9 +386,10 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			table.insert(rebirthAt, now)
 			p.cash, p.power, p.spin, p.magnet, p.pen = 0, 0, 0, 0, 0
 			p.zone, p.wall, p.start = 1, Economy.wallHp(1), 1
-			while #p.pets > Config.Rebirth.keep do
-				table.remove(p.pets)
-			end
+			local stay, leave = Pen.split(p.pets, Config.Rebirth.keep)
+			p.pets = stay
+			table.move(leave, 1, #leave, #p.lodge + 1, p.lodge)
+			wake()
 		end
 		cycleBest = math.max(cycleBest, p.zone)
 	end
@@ -333,6 +411,14 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			out ..= if spent[kind] then ` {kind}@{clock(spent[kind])}` else ""
 		end
 		print(out)
+		local tramos = "  vencidos (min: % tiradas con alguno/media):"
+		for i, b in buckets do
+			tramos ..= string.format(" %d:%.0f%%/%.1f", (i - 1) * 10, 100 * b.with / b.runs, b.kos / b.runs)
+		end
+		print(tramos)
+		if marks[3] then
+			print(string.format("  ganado/min: 0-10 %.3g · 25-33 %.3g", marks[1] / 10, (marks[3] - marks[2]) / 8))
+		end
 		print(`  Fiebres: {fevers}, la primera a los {clock(firstFever or 0)}`)
 		print(re .. `(total {#rebirthAt}, zona máx. {cycleBest}, ingreso final {string.format("%.3g", income())}/s)`)
 	end
@@ -354,8 +440,8 @@ if average > 0 then
 	return
 end
 
-for _, active in { true, false } do
-	for seed = 1, 2 do
+for _, active in if ONLY_ACTIVE == 1 then { true } else { true, false } do
+	for seed = 1, SEEDS do
 		play(active, seed * 101, true)
 	end
 end

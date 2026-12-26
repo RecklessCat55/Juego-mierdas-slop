@@ -149,6 +149,7 @@ add("good", "Good!", "¡Bien!", "Boa!")
 add("weak", "Weak…", "Flojo…", "Fraco…")
 add("combo", "COMBO x{n}", "COMBO x{n}", "COMBO x{n}")
 add("auto", "AUTO", "AUTO", "AUTO")
+add("auto_buy", "Auto-buy", "Auto-compra", "Auto-compra")
 -- durante la tirada
 add("dash", "DASH!", "¡EMBISTE!", "INVESTIR!")
 add(
@@ -221,9 +222,15 @@ add(
 add("rebirth_slot", "+1 pen spot · ", "+1 hueco de corral · ", "+1 vaga no curral · ")
 add(
 	"rebirth_keep",
-	"You keep: tops, gems, index and your best {n} animals",
-	"Conservas: peonzas, gemas, álbum y tus {n} mejores animales",
-	"Você mantém: piões, gemas, álbum e seus {n} melhores animais"
+	"You keep tops, gems, index and:",
+	"Conservas peonzas, gemas, álbum y:",
+	"Você mantém piões, gemas, álbum e:"
+)
+add(
+	"rebirth_sleep",
+	"{n} more go to sleep in the lodge: nobody is lost",
+	"Otros {n} van a la casita: no pierdes a ninguno",
+	"Mais {n} vão para a casinha: você não perde nenhum"
 )
 add("rebirth_need_zone", "Reach {zone} first", "Primero llega a {zone}", "Primeiro chegue em {zone}")
 add("rebirth_go", "REBIRTH · {cash}", "RENACER · {cash}", "RENASCER · {cash}")
@@ -359,9 +366,9 @@ add(
 )
 add(
 	"tip_pens",
-	"Pen full! Make room or the weakest animal is sold",
-	"¡Corral lleno! Amplíalo o se venderá el animal más flojo",
-	"Curral cheio! Aumente ou o animal mais fraco é vendido"
+	"Pen full! Make room: the weakest goes to the lodge",
+	"¡Corral lleno! Amplíalo: el más flojo se va a la casita",
+	"Curral cheio! Aumente: o mais fraco vai para a casinha"
 )
 add(
 	"tip_auto",
@@ -388,6 +395,58 @@ add(
 	"Bloqueado! Pare a agulha em outra cor"
 )
 
+-- el corral y la casita (docs/CORRAL.md)
+add("pets_btn", "Animals", "Animales", "Animais")
+add("pets_t", "My animals", "Mis animales", "Meus animais")
+add("pets_pen", "Pen {a}/{b} · ❤️ {c}/{d}", "Corral {a}/{b} · ❤️ {c}/{d}", "Curral {a}/{b} · ❤️ {c}/{d}")
+add("pets_lodge", "Lodge {a}/{b}", "Casita {a}/{b}", "Casinha {a}/{b}")
+add(
+	"pets_lodge_empty",
+	"Whoever loses their spot sleeps here",
+	"Quien pierde su sitio duerme aquí",
+	"Quem perde o lugar dorme aqui"
+)
+add("pet_fav", "❤️ Pin", "❤️ Fijar", "❤️ Fixar")
+add("pet_unfav", "💔 Unpin", "💔 Desfijar", "💔 Soltar")
+add("pet_to_pen", "⬆️ Take out", "⬆️ Sacar", "⬆️ Tirar")
+add("pet_to_lodge", "🏠 Store", "🏠 Guardar", "🏠 Guardar")
+add("pet_sell", "Sell {cash}", "Vender {cash}", "Vender {cash}")
+add("pet_sure_sell", "Sure? Sell", "¿Seguro? Vender", "Certeza? Vender")
+add("pet_sure_store", "Sure? It'll sleep", "¿Seguro? Dormirá", "Certeza? Vai dormir")
+add("pet_earns", "Earns {cash}/s", "Gana {cash}/s", "Ganha {cash}/s")
+add("pet_would", "Would earn {cash}/s", "Ganaría {cash}/s", "Ganharia {cash}/s")
+add("pet_in_pen", "In the pen", "En el corral", "No curral")
+add("pet_in_lodge", "In the lodge", "En la casita", "Na casinha")
+add("pet_asleep", "💤 Sleeps until {zone}", "💤 Duerme hasta abrir {zone}", "💤 Dorme até abrir {zone}")
+add(
+	"pet_hint_fav",
+	"Pinned: never leaves, never sold",
+	"Fijado: no sale solo ni se vende",
+	"Fixado: não sai nem é vendido"
+)
+add(
+	"pet_hint_limit",
+	"You can only pin {n} for now",
+	"De momento solo puedes fijar {n}",
+	"Por enquanto só dá para fixar {n}"
+)
+add("pet_hint_full", "The lodge is full", "La casita está llena", "A casinha está cheia")
+add("pet_hint_pen", "Your whole pen is pinned", "Todo tu corral está fijado", "Seu curral todo está fixado")
+add("tip_fav", "Tap it to pin it", "Tócalo para fijarlo", "Toque nele para fixar")
+add("lodge_warn", "Lodge almost full: {n}/{max}", "Casita casi llena: {n}/{max}", "Casinha quase cheia: {n}/{max}")
+add(
+	"lodge_full",
+	"Lodge full: the cheapest ones will be sold",
+	"Casita llena: se venderán los que menos valen",
+	"Casinha cheia: os mais baratos serão vendidos"
+)
+add(
+	"lodge_sold",
+	"Lodge full: one of the cheapest was sold",
+	"Casita llena: se ha vendido uno de los baratos",
+	"Casinha cheia: um dos baratos foi vendido"
+)
+
 -- tutorial
 add("tuto_launch", "Tap to launch your top!", "¡Toca para lanzar tu peonza!", "Toque para lançar seu pião!")
 add("tuto_power", "Stop it in the GREEN!", "¡Páralo en lo VERDE!", "Pare no VERDE!")
@@ -411,5 +470,76 @@ add("tally_record", "RECORD!", "¡RÉCORD!", "RECORDE!")
 add("tally_combo", "Caroms ×{n}", "Carambolas ×{n}", "Carambolas ×{n}")
 add("tally_fever", "Fever ×{n}", "Fiebre ×{n}", "Febre ×{n}")
 add("levels_up", "+{n} LEVELS", "+{n} NIVELES", "+{n} NÍVEIS")
+
+-- duelos de animales (docs/DUELOS.md)
+add("duel_btn", "Duel", "Duelo", "Duelo")
+add("duel_t", "Animal duels", "Duelos de animales", "Duelos de animais")
+add("duel_any", "🔔 Challenge anyone", "🔔 Retar a quien sea", "🔔 Desafiar alguém")
+add("duel_ask", "⚔️ Challenge", "⚔️ Retar", "⚔️ Desafiar")
+add("duel_busy", "Busy", "Ocupado", "Ocupado")
+add("duel_off", "🔕 Quiet", "🔕 No molestar", "🔕 Não perturbe")
+add("duel_quiet_on", "🔕 Do not disturb: ON", "🔕 No molestar: SÍ", "🔕 Não perturbe: SIM")
+add("duel_quiet_off", "🔔 Do not disturb: OFF", "🔔 No molestar: NO", "🔔 Não perturbe: NÃO")
+add("duel_alone", "No one else here yet", "Aún no hay nadie más", "Ainda não há mais ninguém")
+add("duel_today", "Prizes today {n}/{max}", "Premios hoy {n}/{max}", "Prêmios hoje {n}/{max}")
+add("duel_cups", "🏆 {n} this week", "🏆 {n} esta semana", "🏆 {n} nesta semana")
+add("duel_invite", "{who}: duel?", "{who}: ¿Duelo?", "{who}: duelo?")
+add("duel_searching", "Finding a rival… {n}", "Buscando rival… {n}", "Procurando rival… {n}")
+add("duel_waiting", "Waiting for {who}… {n}", "Esperando a {who}… {n}", "Esperando {who}… {n}")
+add("duel_house", "🏠 House rival", "🏠 Rival de la casa", "🏠 Rival da casa")
+add("duel_house_note", "It's the game, not a person", "Es el juego, no una persona", "É o jogo, não uma pessoa")
+add("duel_pick", "Pick {n} · vs {who}", "Elige {n} · contra {who}", "Escolha {n} · contra {who}")
+add("duel_go", "⚔️ Fight!", "⚔️ ¡A luchar!", "⚔️ Lutar!")
+add("duel_ready", "Ready! Waiting…", "¡Listo! Esperando…", "Pronto! Esperando…")
+add("duel_foe_ready", "Rival is ready", "El rival ya está listo", "O rival está pronto")
+add("duel_ram", "Charge", "Embestir", "Investir")
+add("duel_plant", "Stand firm", "Plantarse", "Firmar")
+add("duel_aim", "Aim", "Apuntar", "Mirar")
+add("duel_beats", "beats {x}", "gana a {x}", "vence {x}")
+add("duel_choose", "Choose! {n}", "¡Elige! {n}", "Escolha! {n}")
+add("duel_chosen", "✔ Chosen", "✔ Elegido", "✔ Escolhido")
+add("duel_foe_chosen", "Rival has chosen", "El rival ya ha elegido", "O rival já escolheu")
+add("duel_random", "Too slow: random!", "Sin elegir: ¡al azar!", "Sem escolher: sorteado!")
+add("duel_push", "You push!", "¡Empujas tú!", "Você empurra!")
+add("duel_pushed", "You get pushed!", "¡Te empujan!", "Empurraram você!")
+add("duel_tie", "Crash! Both dizzy", "¡Chocan! Los dos se marean", "Bateram! Os dois ficam tontos")
+add("duel_t_dodge", "Dodge", "Esquiva", "Esquiva")
+add("duel_t_shell", "Shell", "Caparazón", "Casco")
+add("duel_t_bouncy", "Bounce", "Rebota", "Quica")
+add("duel_t_boom", "Boom", "Explota", "Explode")
+add("duel_t_heavy", "Heavy", "Pesado", "Pesado")
+add("duel_t_grit", "Stubborn", "Terco", "Teimoso")
+add("duel_d_dodge", "Dodges one lost clash", "Esquiva un choque perdido", "Esquiva uma batida perdida")
+add("duel_d_shell", "Takes half of one lost clash", "Aguanta la mitad de un choque", "Aguenta metade de uma batida")
+add("duel_d_bouncy", "Bounces one push back", "Devuelve un empujón", "Devolve um empurrão")
+add("duel_d_boom", "Dizzies the rival when it falls", "Marea al rival al caer", "Deixa o rival tonto ao cair")
+add(
+	"duel_d_heavy",
+	"First push is stronger: double if standing firm",
+	"Su primer empujón es fuerte: doble si se planta",
+	"O primeiro empurrão é forte: dobro se firmar"
+)
+add("duel_d_grit", "Wins its first tie", "Gana su primer empate", "Ganha o primeiro empate")
+add("duel_win", "VICTORY!", "¡VICTORIA!", "VITÓRIA!")
+add("duel_lose", "Defeat", "Derrota", "Derrota")
+add("duel_draw", "Draw", "Empate", "Empate")
+add("duel_nopay", "No prize: today's limit", "Sin premio: límite de hoy", "Sem prêmio: limite de hoje")
+add("duel_left", "Your rival left", "El rival se ha ido", "O rival saiu")
+add("duel_sure_quit", "Give up?", "¿Rendirse?", "Desistir?")
+add("duel_wins", "⚔️ Duel wins: {n}", "⚔️ Duelos ganados: {n}", "⚔️ Duelos vencidos: {n}")
+add("duel_medal", "{icon} {who}!", "¡{icon} para {who}!", "{icon} para {who}!")
+add("duel_no_pets", "Catch an animal first", "Caza un animal primero", "Pegue um animal primeiro")
+add("duel_in_run", "Finish your launch first", "Termina primero tu tirada", "Termine primeiro o lançamento")
+add("duel_not_now", "{who} can't right now", "{who} ahora no puede", "{who} não pode agora")
+add("duel_self_busy", "Not right now", "Ahora no puedes", "Agora não dá")
+add(
+	"duel_later",
+	"Wait a bit before asking {who} again",
+	"Espera un poco antes de retar otra vez a {who}",
+	"Espere um pouco para desafiar {who} de novo"
+)
+add("duel_declined", "{who} said no", "{who} ha dicho que no", "{who} disse não")
+add("duel_cancel", "Duel cancelled", "Duelo cancelado", "Duelo cancelado")
+add("board_cups", "🏆 Duel cups this week", "🏆 Copas de la semana", "🏆 Taças da semana")
 
 return strings

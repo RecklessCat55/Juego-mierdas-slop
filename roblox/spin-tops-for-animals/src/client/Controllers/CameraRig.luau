@@ -16,7 +16,7 @@ local Fx = require(script.Parent.Parent.Kit.Fx)
 
 local CameraRig = {}
 
-type Mode = "walk" | "run" | "nyx"
+type Mode = "walk" | "run" | "nyx" | "duel"
 local mode: Mode = "walk"
 local goal = CFrame.identity
 local blend = 1
@@ -35,6 +35,8 @@ local wide = 0
 local kick = 0
 --- apertura fija (la Fiebre)
 local lift = 0
+--- en un duelo la cámara es del duelo: nadie más la mueve ni la suelta
+local held = false
 
 local function camera(): Camera
 	return workspace.CurrentCamera
@@ -52,7 +54,7 @@ local function showRoad(on: boolean)
 end
 
 local function enter(next: Mode)
-	if mode == next then
+	if mode == next or held then
 		return
 	end
 	showRoad(next ~= "nyx")
@@ -65,6 +67,9 @@ end
 --- Sigue a la peonza: detrás y arriba, con sitio por delante para ver adónde se va.
 --- Gira un poco con su rumbo (radianes, 0 = adelante) y se abre cuando va lanzada.
 function CameraRig.follow(position: Vector3, heading: number, speed: number)
+	if held then
+		return
+	end
 	enter("run")
 	-- en los bordes del campo la cámara no se va tan a un lado como la peonza
 	local side = position.X * math.min(0.2, 8 / Config.World.laneWidth)
@@ -95,14 +100,32 @@ function CameraRig.lift(degrees: number)
 end
 
 function CameraRig.stadium(center: Vector3, angle: number)
+	if held then
+		return
+	end
 	enter("nyx")
 	local offset = Vector3.new(math.sin(angle) * 66, 58, math.cos(angle) * 66)
 	goal = CFrame.lookAt(center + offset, center + Vector3.new(0, 2, 0))
 end
 
+--- El duelo: un plano fijo del cuenco hasta `endDuel`.
+function CameraRig.duel(at: CFrame)
+	held = false
+	enter("duel")
+	held = true
+	goal = at
+end
+
+function CameraRig.endDuel()
+	if held then
+		held = false
+		CameraRig.release()
+	end
+end
+
 --- Devuelve la cámara al jugador.
 function CameraRig.release()
-	if mode == "walk" then
+	if mode == "walk" or held then
 		return
 	end
 	showRoad(true)

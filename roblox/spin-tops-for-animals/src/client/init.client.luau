@@ -52,6 +52,7 @@ Guide.start()
 local ORDER = {
 	"CameraRig",
 	"Stage",
+	"Specials",
 	"Field",
 	"Walls",
 	"PickupsView",
@@ -61,8 +62,10 @@ local ORDER = {
 	"Drive",
 	"Launcher",
 	"Hud",
+	"PenView",
 	"PlotView",
 	"NyxView",
+	"DuelView",
 	"Feed",
 	"Menus",
 	"Tutorial",

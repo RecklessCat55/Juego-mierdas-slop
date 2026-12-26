@@ -22,6 +22,7 @@ local Zones = require(Shared.Zones)
 
 local Kit = script.Parent.Parent.Kit
 local Dash = require(Kit.Dash)
+local Guide = require(Kit.Guide)
 local Loot = require(Kit.Loot)
 local Panels = require(Kit.Panels)
 local Pop = require(Kit.Pop)
@@ -29,6 +30,7 @@ local Sfx = require(Kit.Sfx)
 local Show = require(Kit.Show)
 local Store = require(Kit.Store)
 local Tally = require(Kit.Tally)
+local Tips = require(Kit.Tips)
 local Ui = require(Kit.Ui)
 
 local FeverView = require(script.Parent.FeverView)
@@ -42,6 +44,10 @@ local Hud = {}
 local gui: ScreenGui
 local cashPill: GuiObject
 local menu: Dash.Menu
+--- «Animales»: el botón de «Mis animales»
+local petsButton: Ui.Button
+--- «Duelo»: aparece con los primeros tres animales
+local duelButton: Ui.Button
 local upgrades: Dash.Upgrades
 local topBar: Frame
 local zoneTitle: TextLabel
@@ -68,7 +74,7 @@ function Hud.upgradeButton(id: string): GuiObject
 end
 
 function Hud.menuButton(id: string): GuiObject
-	return menu.root(id)
+	return if id == "pets" then petsButton.root elseif id == "duel" then duelButton.root else menu.root(id)
 end
 
 local function amount(map: { [any]: any }?): number
@@ -81,16 +87,20 @@ local function amount(map: { [any]: any }?): number
 	return count
 end
 
---- Menos es más: cada cosa aparece cuando ya sirve para algo. Quien acaba de entrar
---- sólo ve su dinero, una mejora y el botón de lanzar.
+--- Menos es más: cada cosa aparece cuando ya sirve para algo (de una en una, Dash.reveal).
+--- Quien acaba de entrar sólo ve su dinero, la Fuerza y el botón de lanzar.
 local function unlocked(id: string): boolean
 	local step, zone = Store.number("step"), Store.number("zone")
-	if Store.number("rebirths") > 0 or id == "shop" or id == "power" then
+	if Store.number("rebirths") > 0 or id == "power" then
 		return true
+	elseif id == "shop" then
+		return zone >= 2
 	elseif id == "spin" or id == "magnet" or id == "quests" or id == "sky" then
 		return step >= 3 or zone >= 2
 	elseif id == "gifts" or id == "daily" then
 		return step >= 4 or zone >= 2
+	elseif id == "pets" or id == "duel" then
+		return amount(Store.get("pets")) + amount(Store.get("lodge")) >= 3
 	elseif id == "pen" then
 		return zone >= 2 or amount(Store.get("pets")) >= 5
 	elseif id == "tops" then
@@ -98,7 +108,8 @@ local function unlocked(id: string): boolean
 	elseif id == "index" then
 		return amount(Store.get("index")) >= 3
 	elseif id == "rebirth" then
-		return zone >= 3
+		-- cuando ya sólo falta una zona para poder
+		return zone >= Economy.rebirthZone(0) - 1
 	elseif id == "perks" then
 		return Store.number("gems") >= 8
 	end
@@ -115,6 +126,35 @@ local MENU: { Dash.Item } = {
 	{ id = "perks", icon = "💎", color = Ui.PURPLE },
 	{ id = "daily", icon = "📅", color = Ui.BLUE },
 }
+
+--- Como los de la rejilla del kit, pero fuera de ella: una quinta fila caería bajo el
+--- joystick, así que va en una tercera columna, por debajo del medidor de Fiebre.
+local function buildSide(icon: string, name: string, panel: string, color: Color3, x: number, y: number): Ui.Button
+	local button = Ui.button({
+		parent = gui,
+		icon = icon,
+		color = color,
+		size = UDim2.fromScale(0.072, 0.131),
+		position = UDim2.fromScale(x, y),
+		onClick = function()
+			Panels.toggle(panel)
+		end,
+	})
+	button.label.Size = UDim2.fromScale(0.8, 0.56)
+	button.label.Position = UDim2.fromScale(0.5, 0.36)
+	Ui.text({
+		Text = Loc.t(name),
+		Size = UDim2.fromScale(0.92, 0.3),
+		Position = UDim2.fromScale(0.5, 0.8),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 4,
+		maxText = 20,
+		Parent = button.root,
+	})
+	Ui.new("UISizeConstraint", { MinSize = Vector2.new(44, 44), Parent = button.root })
+	button.root.Visible = false
+	return button
+end
 
 local function paintZone()
 	local start = math.max(1, Store.number("start"))
@@ -248,7 +288,7 @@ local function buildCombo()
 	end)
 	RunView.Combo:Connect(function(combo: number)
 		count = combo
-		if Store.get("fighting") ~= true then
+		if Store.get("fighting") ~= true and Store.get("dueling") ~= true then
 			Pop.combo(combo, best, Store.get("auto") == true)
 		end
 	end)
@@ -261,7 +301,7 @@ local function buildCombo()
 		local mine = round
 		-- los últimos cobros llegan un instante después
 		task.delay(Config.Run.lag + 0.15, function()
-			if mine ~= round or Store.get("fighting") == true then
+			if mine ~= round or Store.get("fighting") == true or Store.get("dueling") == true then
 				return
 			end
 			Pop.comboHide()
@@ -413,7 +453,12 @@ local function wanted(): string
 	taken = taken or RunView.steering()
 	local character = (Players.LocalPlayer :: Player).Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if Panels.current() or Store.get("fighting") == true or (humanoid and humanoid.Health <= 0) then
+	if
+		Panels.current()
+		or Store.get("fighting") == true
+		or Store.get("dueling") == true
+		or (humanoid and humanoid.Health <= 0)
+	then
 		return "full"
 	end
 	if Store.get("auto") ~= true or taken then
@@ -429,6 +474,11 @@ local function setStage()
 	end
 	local moved = (next == "hidden") ~= (stage == "hidden")
 	stage = next
+	if next == "hidden" then
+		-- conduciendo no quedan globos
+		Tips.dismiss()
+		Guide.hush()
+	end
 	for _, aside in asides do
 		faded(aside, next == "half")
 		if moved then
@@ -452,9 +502,12 @@ end
 --- Una vez por segundo: relojes, avisos y globos rojos.
 local function tick()
 	menu.tick()
+	Dash.reveal(petsButton.root, unlocked("pets"))
+	Dash.reveal(duelButton.root, unlocked("duel"))
 	upgrades.tick()
 	Dash.reveal(skyChip, unlocked("sky"))
-	Dash.reveal(nyxButton.root, unlocked("sky"))
+	-- Nyx no abre ninguna ventana: su botón aparece (si no estaba) y late
+	Dash.reveal(nyxButton.root, unlocked("sky") or Hud.nyxOpen)
 	Dash.paintBoosts(Config.Friends)
 	menu.badge("rebirth", Hud.canRebirth())
 	menu.badge("tops", Hud.affordableTop() ~= nil)
@@ -531,6 +584,9 @@ function Hud.start()
 	cashPill = Dash.money(gui, true)
 	Dash.corner(gui)
 	menu = Dash.menu(gui, MENU, unlocked)
+	petsButton = buildSide("🐾", "pets_btn", "pets", Ui.ORANGE, 0.176, 0.669)
+	-- encima y al lado: más abajo pisaría el medidor del tiro
+	duelButton = buildSide("⚔️", "duel_btn", "duel", Ui.RED, 0.214, 0.525)
 	upgrades = Dash.upgrades(gui, UPGRADES, {
 		cost = Economy.upgradeCost,
 		max = Economy.upgradeMax,
@@ -551,20 +607,36 @@ function Hud.start()
 		end
 	end
 	Hud.tidy(Launcher.autoButton())
+	Hud.tidy(Launcher.autoBuyButton())
 	Hud.tidy(Launcher.wallButton())
 	RunService.Heartbeat:Connect(setStage)
+	-- que se vea qué compra el automático
+	Net.on("Bought", function(kind: string)
+		Dash.jump(upgrades.root(kind), 12)
+		Sfx.play("upgrade", 1.2, 0.35)
+	end)
 	-- al abrir una zona nueva se juega en ella: menos pasos para quien empieza
+	--- la última zona que se ha pedido sola (su `start` puede no haber llegado aún)
+	local asked = 0
 	RunView.Ended:Connect(function()
 		-- se gasta al usarla: después se puede volver a una zona anterior
 		local follow = Hud.followFrontier
 		Hud.followFrontier = false
 		local zone, start = Store.number("zone"), Store.number("start")
 		if follow and zone > start then
+			asked = zone
 			Net.fire("SetStart", zone)
 		end
 	end)
+	-- quien jugaba en la última zona la sigue aunque en una tirada caigan varios muros
+	-- (tras renacer): si no, se quedaba lanzando desde la primera y todo caía de un golpe
 	Store.on("zone", function(zone: number, old: number?)
-		Hud.followFrontier = old ~= nil and Store.number("start") == old and zone == old + 1
+		if old == nil or zone <= old then
+			Hud.followFrontier, asked = false, 0
+			return
+		end
+		local start = Store.number("start")
+		Hud.followFrontier = Hud.followFrontier or start == old or asked == old
 	end)
 	task.spawn(function()
 		while true do

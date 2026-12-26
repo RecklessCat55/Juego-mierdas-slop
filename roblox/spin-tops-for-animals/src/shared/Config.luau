@@ -32,20 +32,25 @@ Config.Run = {
 	--- giro que cuesta avanzar un stud y dar un golpe
 	travelCost = 0.012,
 	hitCost = 1,
+	--- cada golpe quita al menos esta parte de la vida máxima del animal
+	minHit = 0.17,
 	moveSpeed = 55,
 	hitTime = 0.15,
 	hitTimeMin = 0.05,
 	launchTime = 0.55,
 	endTime = 0.55,
 	--- golpes que está dispuesta a gastar en un animal que no has elegido tú
-	patience = 8,
+	patience = 11,
 	maxEvents = 700,
 	--- en los primeros lanzamientos el imán es generoso: siempre hay premio
 	rookieRuns = 4,
 	rookieMagnet = 46,
+	--- lanzamientos en los que (además de siempre en la zona 1) la embestida ayuda:
+	--- corrige la mala puntería y vence al primero que toca (`Dash.guidedHit`)
+	guideRuns = 30,
 	--- lanzamientos necesarios para desbloquear el lanzamiento automático (gratis)
 	autoAfter = 12,
-	autoPower = 0.1,
+	autoPower = 0.3,
 	--- el servidor calcula este margen por delante de lo que se ve, cada `tick` s
 	--- el servidor calcula con este retraso, para que quepa el volante de quien juega
 	lag = 0.25,
@@ -68,6 +73,10 @@ Config.Run = {
 	squash = 0.25,
 	--- retroceso al embestir el muro
 	ramBack = 2.2,
+	--- cada tantos golpes al muro cae un cascote sobre el animal más cercano (a menos
+	--- de `debrisRadius`): el giro gastado contra la piedra también vence animales
+	debrisEvery = 8,
+	debrisRadius = 45,
 	--- daño y giro que cuesta golpear de rebote a otro con el animal empujado
 	caromDamage = 0.75,
 }
@@ -107,6 +116,11 @@ Config.Dash = {
 	follow = 14,
 	--- daño del golpazo, contra un caparazón y contra el muro
 	damage = 2,
+	--- la embestida quita al menos esta parte de la vida máxima (ver Run.minHit)
+	minHit = 0.38,
+	--- lo mismo para quien empieza: con el 38 % atravesaba, lo dejaba herido atrás y
+	--- embestir era tirar el lanzamiento
+	guidedHit = 1,
 	shell = 3,
 	wall = 3,
 	--- animales caídos con una sola embestida para que cuente como «strike»
@@ -119,6 +133,8 @@ Config.Traits = {
 	shellMult = 0.35,
 	--- veces más lejos que lanza un saltarín, y giro que devuelve (con tope por tirada)
 	bouncyReach = 3,
+	--- sólo rebota si le quedan menos de estos golpes de fuerza
+	bouncyHits = 3,
 	bouncySpin = 1,
 	bouncyMax = 6,
 	--- explosión al caer: veces la fuerza y radio
@@ -174,7 +190,7 @@ Config.Animals = {
 	incomeBase = 1,
 	incomePerZone = 3.2,
 	hpBase = 20,
-	hpPerZone = 4,
+	hpPerZone = 3.2,
 	--- al vencerlo paga al instante estos segundos de su ingreso
 	bountySeconds = 4,
 	--- lo que paga un animal que no cabe en el corral
@@ -196,8 +212,10 @@ Config.Rebirth = {
 	firstZone = 4,
 	cashStep = 0.5,
 	powerStep = 0.3,
-	cost = 8e6,
-	costPerZone = 5,
+	--- precio de cada renacer, medido con tests/balance conduciendo: el primero a los
+	--- 22-27 min jugando (en automático, más tarde) y los siguientes entre 12 y 40.
+	costs = { 4e8, 8e9, 4e10, 4.5e11, 1.5e12, 2.4e12, 3.5e12, 4.8e12, 6.2e12, 8e12 },
+	costGrowth = 1.8,
 	--- animales que conservas
 	keep = 3,
 	--- renaceres que aún dan un hueco de corral más
@@ -206,7 +224,31 @@ Config.Rebirth = {
 	gems = 25,
 }
 
-Config.Offline = { rate = 0.5, hours = 8, minimumSeconds = 120 }
+--- El corral es tuyo (docs/CORRAL.md): animales fijados y la casita
+Config.Pen = {
+	--- fijados al empezar, uno más cada `favEvery` renaceres, hasta `favMax`
+	favBase = 3,
+	favEvery = 2,
+	favMax = 8,
+	--- sitios de la casita y desde cuántos ocupados se avisa
+	lodge = 60,
+	warn = 50,
+}
+
+--- Modo automático: compra sola (mejoras y peonzas de monedas) y elige dónde tirar
+Config.Auto = {
+	every = 6,
+	--- lo que aporta cada compra: se elige la de menor precio por punto (Economy.bestBuy)
+	value = { power = 1, spin = 1.2, magnet = 1.2, pen = 1.6, top = 14 },
+	--- con la zona de renacer abierta, si con estos segundos de ingresos ya llega, ahorra
+	saveSeconds = 120,
+	--- tira a la zona más nueva, salvo una de cada `farm` tiradas, que va a la más alta
+	--- donde un común cae con `hits` golpes a pulso
+	farm = 4,
+	hits = 5,
+}
+
+Config.Offline = { rate = 0.15, hours = 8, minimumSeconds = 120 }
 
 Config.Index = { perSpecies = 0.02, perVariant = 0.005, gemsPerSpecies = 2, gemsPerZone = 15 }
 
@@ -237,6 +279,48 @@ Config.Nyx = {
 	loseGems = 4,
 	--- victorias para llevarse su peonza
 	winsForTop = 7,
+}
+
+--- Duelos de animales (docs/DUELOS.md). Los números del choque están medidos con miles de
+--- duelos simulados (Util/DuelSim.spec): si se tocan, pasar las pruebas.
+Config.Duel = {
+	team = 3,
+	--- segundos: el reto en pantalla, lo que se busca antes del rival de la casa, elegir
+	--- equipo, elegir jugada, ver el choque y el duelo entero
+	inviteTime = 10,
+	searchTime = 15,
+	teamTime = 15,
+	moveTime = 5,
+	revealTime = 1.7,
+	introTime = 2,
+	limit = 120,
+	--- para que nadie moleste: segundos entre dos retos a la misma persona (de quien
+	--- sea) y antes de que alguien pueda volver a retar a la misma
+	quiet = 20,
+	again = 90,
+	--- premio en minutos de ingreso; contra la casa, `houseShare` y sin copas
+	winMinutes = 3,
+	loseMinutes = 1,
+	houseShare = 1 / 3,
+	--- duelos con premio al día (UTC) y contra la misma persona
+	daily = 10,
+	perRival = 3,
+	--- el choque: mareo que aguanta cada animal, empujón al ganar y al empatar
+	full = 100,
+	hit = 30,
+	tie = 8,
+	--- rareza, tamaño y mutación: el mejor empuja como mucho esto más que el peor
+	spread = 0.08,
+	--- el carácter, una vez por animal
+	dodge = 0.35,
+	shell = 0.5,
+	bounce = 0.5,
+	boom = 18,
+	heavy = 2,
+	--- el pesado que gana su primer choque sin estar plantado (si el doble fuera sólo
+	--- plantado, repetir 🛡️ ganaba 7 de cada 10 duelos entre pesados)
+	heavyElse = 1.4,
+	grit = 2,
 }
 
 Config.Friends = { perFriend = 0.15, maxFriends = 5 }

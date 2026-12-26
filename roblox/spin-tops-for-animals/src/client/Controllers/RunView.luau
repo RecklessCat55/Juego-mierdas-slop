@@ -224,6 +224,7 @@ local function close(userId: number, run: Run)
 		settling = if run.predict then run else nil
 		PickupsView.setExtra(false)
 		Field.setRun(nil)
+		PickupsView.setRun(nil)
 		Walls.setRunning(false)
 		CameraRig.release()
 		Pop.avoid(nil)
@@ -343,7 +344,7 @@ local function struck(run: Run, event: Types.RunEvent)
 		local text = Fmt.short(event.value)
 		local above = point + Vector3.new(0, 3.5, 0)
 		if smash then
-			Fx.number(above, text .. "!", Ui.ORANGE, 1.7)
+			Fx.number(above, text .. "!", Ui.ORANGE, 1.7, event.value)
 			Fx.burst(point, Ui.WHITE, 16, 1.3)
 			Fx.burst(point + Vector3.new(dx, 0, dz), Ui.ORANGE, 14, 1.1)
 			Stage.ring(point, 1, 11, Ui.ORANGE)
@@ -361,7 +362,7 @@ local function struck(run: Run, event: Types.RunEvent)
 			Fx.shake(if tackle then 0.9 else 0.65)
 			run.pause = if tackle then 0.1 else 0.07
 		elseif kind == KIND.Crit then
-			Fx.number(above, text .. "!", Ui.YELLOW, 1.45)
+			Fx.number(above, text .. "!", Ui.YELLOW, 1.45, event.value)
 			Fx.burst(point, Ui.YELLOW, 14, 1.1)
 			Stage.ring(point, 0.5, 6, Ui.YELLOW, 0.25)
 			Sfx.play("crit")
@@ -369,11 +370,11 @@ local function struck(run: Run, event: Types.RunEvent)
 			CameraRig.impact(0.9)
 			run.pause = 0.04
 		elseif kind == KIND.Zap then
-			Fx.number(above, text, Ui.TEAL, 0.8)
+			Fx.number(above, text, Ui.TEAL, 0.8, event.value)
 			Fx.burst(point, Ui.TEAL, 7)
 			Sfx.play("zap")
 		else
-			Fx.number(above, text, Ui.WHITE, 0.95)
+			Fx.number(above, text, Ui.WHITE, 0.95, event.value)
 			-- las chispas salen hacia donde empuja
 			Fx.burst(point + Vector3.new(dx, 0.2, dz), run.color, 6, 0.7)
 			CameraRig.impact(0.5)
@@ -516,7 +517,8 @@ local function rammed(run: Run, event: Types.RunEvent)
 		end
 		run.tenth = tenth
 	end
-	Fx.number(where + Vector3.new(0, 5, -2), Fmt.short(event.value), Ui.ORANGE, if hard then 1.6 else 1.1)
+	local at = where + Vector3.new(0, 5, -2)
+	Fx.number(at, Fmt.short(event.value), Ui.ORANGE, if hard then 1.6 else 1.1, event.value)
 	Fx.burst(where, Ui.ORANGE, if hard then 22 else 7, if hard then 1.6 else 1)
 	Sfx.play("wall", 0.8 + math.min(run.hits, 30) * 0.018)
 	Fx.shake(if hard then 0.8 else 0.25)
@@ -886,6 +888,7 @@ local function pose(userId: number, run: Run, dt: number)
 		CameraRig.follow(position, run.heading, speed)
 		Pop.avoid(Vector3.new(x, y + 1.5, z))
 		Field.setRun(position)
+		PickupsView.setRun(position)
 	end
 end
 
@@ -1051,6 +1054,11 @@ local function extend(userId: number, data: buffer)
 		table.insert(run.events, event)
 		run.closed = run.closed or event.kind == KIND.End
 	end
+end
+
+--- Cierra la tirada propia sin más efectos (la ha cobrado el servidor: un duelo).
+function RunView.stop()
+	cut(me())
 end
 
 function RunView.topOf(userId: number): string

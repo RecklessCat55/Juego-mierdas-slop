@@ -28,6 +28,8 @@ export type State = {
 	dropped: number,
 	--- hora a la que acaba la Fiebre (0 = sin Fiebre)
 	fever: number,
+	--- no se enfría (hasta la primera Fiebre de quien empieza)
+	hold: boolean?,
 }
 
 local function levelFor(value: number): number
@@ -61,6 +63,10 @@ local function cool(state: State, now: number)
 		state.value = Hype.AFTER
 		state.level = levelFor(Hype.AFTER)
 		state.at, state.seen, state.dropped = ended, ended, ended
+	end
+	if state.hold then
+		state.seen = now
+		return
 	end
 	local from = math.max(state.seen, state.at + Hype.GRACE)
 	if now <= from then

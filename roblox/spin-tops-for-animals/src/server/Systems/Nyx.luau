@@ -27,6 +27,11 @@ local Plots = require(script.Parent.Plots)
 
 local Nyx = {}
 
+--- Quien está en un duelo no entra a la pelea (lo rellena Duels).
+Nyx.blocked = function(_player: Player): boolean
+	return false
+end
+
 local SEND = 1 / 12
 type Fight = {
 	state: Bowl.State,
@@ -190,7 +195,7 @@ end
 
 local function join(player: Player, on: boolean)
 	local current = fight
-	if not current or not Data.get(player) then
+	if not current or not Data.get(player) or (on and Nyx.blocked(player)) then
 		return
 	end
 	if on and not joined[player] then
