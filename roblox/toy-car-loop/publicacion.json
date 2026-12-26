@@ -92,5 +92,30 @@
 		},
 		"iconos": "marketing/tienda"
 	},
-	"ids": {}
+	"ids": {
+		"universo": 10795077214,
+		"lugar": 96072675648994,
+		"audio": {
+			"sfx": {
+				"id": 99986334843305,
+				"huella": "1f544f30d149bd0e",
+				"estado": "Reviewing"
+			},
+			"music": {
+				"id": 105830303257458,
+				"huella": "691ec1c04491fca8",
+				"estado": "Reviewing"
+			},
+			"nyx": {
+				"id": 77111113085070,
+				"huella": "d07f070a179c24e2",
+				"estado": "Approved"
+			}
+		},
+		"subido": {
+			"version": "2",
+			"huella": "9e88e6a65170b244"
+		},
+		"traducido": "136015720798030b"
+	}
 }

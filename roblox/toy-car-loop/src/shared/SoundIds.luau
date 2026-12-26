@@ -5,9 +5,9 @@
 	definen los sonidos del cliente. `regions` es el tramo de cada efecto dentro de efectos.ogg.
 ]]
 return {
-	sfx = 0,
-	music = 0,
-	nyx = 0,
+	sfx = 99986334843305,
+	music = 105830303257458,
+	nyx = 77111113085070,
 	regions = {
 		click = NumberRange.new(0.096, 0.123),
 		deny = NumberRange.new(0.296, 0.443),
