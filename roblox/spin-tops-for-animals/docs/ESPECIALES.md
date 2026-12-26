@@ -98,26 +98,14 @@ El anillo sustituye al aro de piezas del suelo (menos piezas). Si coinciden vari
 - **Encendido suave:** entran poco a poco (partículas en tamaño y transparencia; anillos y alas creciendo de grosor). Al perder el turno
   entre los 12 se quitan de golpe.
 
-### Dibujos propios (tercera parte, planificada)
+### Dibujos (tercera parte)
 
-El dueño no las quiere **por ahora**, pero sí planificadas para que las haga Claude de principio a fin. Van después de los voladores. Antes de subir nada a
-su cuenta se le enseñan y se le pregunta. Hasta entonces todo sale sin ellas.
+Estado: **programado y subido**, menos las plumas. Al final no se dibujan: quien encarga el juego pidió buscarlos y eligió, tras ver un montaje, siete del
+paquete de partículas de Kenney (dominio público). Cuáles son y para qué, en `texturas/LEEME.md`.
 
-| Dibujo | Tamaño | Para | Cómo es |
-|---|---|---|---|
-| `glow` | 256×256 | Auras | Resplandor redondo que se apaga hacia el borde |
-| `feather` | 256×512 | Alas | Una pluma con nervio central y punta suave |
-| `flow` | 512×128 | Anillos, cintas | Banda de energía que se repite sin costura a lo largo |
-
-1. **Dibujar** con un programa propio, `herramientas/texturas.py`, igual que los sonidos: en blanco y gris con fondo transparente, para que el juego les ponga
-   el color de cada especial. Con tres basta para todos.
-2. **Comprobar** antes de enseñar: `flow` casa por los dos lados, los bordes llegan a transparente del todo, y se leen a 32 píxeles.
-3. **Enseñar** al dueño una foto de antes y después en el arcoíris, un legendario y un secreto. **Sin su sí, no se sube.**
-4. **Subir** con un paso nuevo `texturas` de `publicar.py`, que apunta los números en `publicacion.json` y genera `src/shared/TextureIds.luau`
-   (0 = sin dibujo). Repetir la orden no sube nada dos veces.
-5. **Usar:** con número, el emisor o el `Beam` lleva `Texture`, y los anillos usan `TextureSpeed` para que la energía fluya. Con 0, como ahora. Si Roblox
-   rechaza uno, ese sigue sin dibujo y los demás funcionan.
-6. **Probar:** con los tres, con ninguno y con uno rechazado; los mismos topes de partículas y `Beam`.
+- Se suben con el paso `texturas` de `publicar.py`, que genera `src/shared/TextureIds.luau` (0 = sin dibujo: sale el de serie de Roblox).
+- Cada aura lleva el suyo; en el eléctrico, un rayo corre por los anillos y las alas.
+- **Pendiente:** el paquete no trae plumas. Habría que dibujar una para las alas y enseñarla antes de subirla.
 
 ### Límites
 

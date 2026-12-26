@@ -22,6 +22,7 @@ local Aura = require(Shared.Util.Aura)
 local Config = require(Shared.Config)
 local Make = require(Shared.Kit.Make)
 local Species = require(Shared.Species)
+local TextureIds = require(Shared.TextureIds)
 
 local Kit = script.Parent.Parent.Kit
 local Fx = require(Kit.Fx)
@@ -45,7 +46,7 @@ type Tracked = {
 }
 
 --- Un anillo: dos medios círculos entre dos puntos opuestos.
-type Ring = { a: Attachment, b: Attachment, beams: { Beam } }
+type Ring = { a: Attachment, b: Attachment, beams: { Beam }, wide: number }
 type Feather = {
 	tip: Attachment,
 	beam: Beam,
@@ -140,6 +141,18 @@ local WHITE, DARK = Color3.new(1, 1, 1), Color3.fromHex("14101F")
 local DUST = Color3.fromRGB(215, 196, 165)
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local SPARKLES = "rbxasset://textures/particles/sparkles_main.dds"
+--- el dibujo de cada aura (texturas/) y su tamaño; sin subir, el de serie de Roblox
+local DRAWINGS: { [string]: { id: number, size: number } } = {
+	rare = { id = TextureIds.gold, size = 1 },
+	coins = { id = TextureIds.gold, size = 1 },
+	frost = { id = TextureIds.ice, size = 0.9 },
+	sparks = { id = TextureIds.spark, size = 1.6 },
+	sprinkles = { id = TextureIds.heart, size = 1.1 },
+	spectrum = { id = TextureIds.star, size = 1.1 },
+	smoke = { id = TextureIds.smoke, size = 2.2 },
+}
+--- el rayo dibujado sólo ocupa el centro de la cinta: se ensancha para que abulte igual
+local BOLT_WIDE = 2.5
 local RAINBOW = { "FF3B3B", "FF9A2E", "FFE13B", "4DDB5A", "35C8FF", "5A6BFF", "C44BFF" }
 local SWEETS = { "FF4FA8", "FFFFFF", "7CE8FF", "FFE13B", "8CF27A" }
 --- cuerpos que no se velan ni se apagan: los ojos y las estrellas siguen ahí
@@ -540,6 +553,17 @@ local function curve(from: Attachment, to: Attachment, name: string, props: { [s
 	return Ui.new("Beam", props)
 end
 
+--- El rayo del eléctrico corre por sus anillos y sus alas. Devuelve cuánto ensanchar.
+local function electrify(handle: Handle, beam: Beam): number
+	if handle.mutation ~= Species.MUTATION_INDEX.Shocked or TextureIds.bolt == 0 then
+		return 1
+	end
+	beam.Texture = `rbxassetid://{TextureIds.bolt}`
+	beam.TextureMode = Enum.TextureMode.Stretch
+	beam.TextureSpeed = if Fx.isCalm() then 0 else 1.5
+	return BOLT_WIDE
+end
+
 local function tintOf(handle: Handle): ColorSequence
 	if handle.mutation == Species.MUTATION_INDEX.Rainbow then
 		return colors(RAINBOW)
@@ -565,10 +589,12 @@ local function emit(handle: Handle)
 				NumberSequenceKeypoint.new(1, 1),
 			})
 	end
-	local size, see = puff(0.6)
+	local drawing = DRAWINGS[name]
+	local drawn = drawing.id > 0
+	local size, see = puff(if drawn then drawing.size else 0.6)
 	local props: { [string]: any } = {
 		Name = "Aura",
-		Texture = SPARKLES,
+		Texture = if drawn then `rbxassetid://{drawing.id}` else SPARKLES,
 		Rate = Aura.RATE,
 		Lifetime = NumberRange.new(1.2, 1.7),
 		Speed = NumberRange.new(0.8, 1.6),
@@ -586,22 +612,27 @@ local function emit(handle: Handle)
 		props.Lifetime = NumberRange.new(0.2, 0.35)
 		props.Speed = NumberRange.new(7, 10)
 		props.SpreadAngle = Vector2.new(180, 180)
+		props.Rotation = NumberRange.new(0, 360)
 		props.Color = ColorSequence.new(handle.tint, WHITE)
 	elseif name == "sprinkles" then
 		props.LockedToPart = false
 		props.Speed = NumberRange.new(0.3, 1)
 		props.SpreadAngle = Vector2.new(60, 60)
-		props.Rotation = NumberRange.new(0, 360)
-		props.RotSpeed = NumberRange.new(-120, 120)
+		-- los corazones, casi derechos
+		props.Rotation = if drawn then NumberRange.new(-25, 25) else NumberRange.new(0, 360)
+		props.RotSpeed = if drawn then NumberRange.new(-20, 20) else NumberRange.new(-120, 120)
 		props.LightEmission = 0.3
 		props.Color = colors(SWEETS)
 	elseif name == "smoke" then
-		props.Texture = SMOKE
+		if not drawn then
+			props.Texture = SMOKE
+		end
+		props.Rotation = NumberRange.new(0, 360)
 		props.LockedToPart = false
 		props.Acceleration = Vector3.new(0, 1.5, 0)
 		props.LightEmission = 0
 		props.LightInfluence = 0
-		props.Size, props.Transparency = puff(1.8, 0.4)
+		props.Size, props.Transparency = puff(if drawn then drawing.size else 1.8, 0.4)
 		props.Color = ColorSequence.new(Color3.fromHex("8A3FE0"), Color3.fromHex("2A1045"))
 	end
 	-- con «menos movimiento», la mitad
@@ -622,6 +653,7 @@ end
 local function ringOf(handle: Handle, index: number): Ring
 	local a, b = point(handle, "AuraRing", CFrame.identity), point(handle, "AuraRing", CFrame.identity)
 	local beams: { Beam } = {}
+	local wide = 1
 	-- un Beam por cada medio círculo: con esta curva se desvía un 1,8 % del círculo
 	local bow = ringRadius(handle, index) * 4 / 3
 	for i = 1, Aura.RING_BEAMS do
@@ -633,8 +665,9 @@ local function ringOf(handle: Handle, index: number): Ring
 			Width0 = 0,
 			Width1 = 0,
 		})
+		wide = electrify(handle, beams[i])
 	end
-	return { a = a, b = b, beams = beams }
+	return { a = a, b = b, beams = beams, wide = wide }
 end
 
 --- Cada forma de ala: dónde acaba cada una de sus tres plumas (en envergaduras, hacia
@@ -709,14 +742,15 @@ local function wingsOf(handle: Handle): Wings
 				Width0 = 0,
 				Width1 = 0,
 			})
+			local more = electrify(handle, beam)
 			table.insert(wings.feathers, {
 				tip = tip,
 				beam = beam,
 				side = side,
 				at = at,
 				u = (i - 1) / 2,
-				width = wide,
-				tail = tail,
+				width = wide * more,
+				tail = tail * more,
 			})
 			last = tip
 		end
@@ -773,7 +807,7 @@ local function float(handle: Handle, now: number, dt: number, calm: boolean, qui
 		ring.b.CFrame = frame * CFrame.new(-radius, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)
 		if growing then
 			for _, beam in ring.beams do
-				local wide = 0.3 * math.max(0.7, handle.scale) * grown
+				local wide = 0.3 * ring.wide * math.max(0.7, handle.scale) * grown
 				beam.Width0, beam.Width1 = wide, wide
 				beam.Transparency = NumberSequence.new(1 - 0.85 * grown)
 			end

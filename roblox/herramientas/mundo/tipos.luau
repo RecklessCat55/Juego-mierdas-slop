@@ -150,6 +150,7 @@ local FALTAN: { [string]: { [string]: any } } = {
 	},
 	Part = { Shape = E.PartType.Block },
 	Trail = { Texture = "" },
+	Beam = { Texture = "" },
 	ParticleEmitter = { Texture = "rbxasset://textures/particles/sparkles_main.dds" },
 	Workspace = { Gravity = 196.2, FallenPartsDestroyHeight = -500, StreamingEnabled = true },
 	Lighting = { ClockTime = 14 },

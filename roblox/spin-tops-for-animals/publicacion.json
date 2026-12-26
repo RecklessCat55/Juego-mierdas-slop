@@ -85,6 +85,15 @@
 			"titulo": "Spin Tops For Animals Nyx Battle"
 		}
 	},
+	"texturas": {
+		"gold": "texturas/gold.png",
+		"ice": "texturas/ice.png",
+		"spark": "texturas/spark.png",
+		"bolt": "texturas/bolt.png",
+		"heart": "texturas/heart.png",
+		"star": "texturas/star.png",
+		"smoke": "texturas/smoke.png"
+	},
 	"tienda": {
 		"textos": {
 			"prod_ad_x2": "x2 Cash 10 min",
@@ -143,6 +152,43 @@
 				"estado": "Reviewing"
 			}
 		},
-		"traducido": "5c936a46dcfbdc60"
+		"traducido": "5c936a46dcfbdc60",
+		"texturas": {
+			"gold": {
+				"id": 111553167729686,
+				"huella": "ba8728f594d06380",
+				"estado": "Approved"
+			},
+			"ice": {
+				"id": 120307010066062,
+				"huella": "4ab0f78d79918b42",
+				"estado": "Approved"
+			},
+			"spark": {
+				"id": 125159339909510,
+				"huella": "827c0f78bcaa9a6b",
+				"estado": "Approved"
+			},
+			"bolt": {
+				"id": 128102331475652,
+				"huella": "51453b88cedebb9b",
+				"estado": "Approved"
+			},
+			"heart": {
+				"id": 87750171260360,
+				"huella": "c2bc6f114f76ff01",
+				"estado": "Approved"
+			},
+			"star": {
+				"id": 134729772361248,
+				"huella": "11720533d7e3f1a8",
+				"estado": "Approved"
+			},
+			"smoke": {
+				"id": 122161954915185,
+				"huella": "4d3421b37820def9",
+				"estado": "Approved"
+			}
+		}
 	}
 }

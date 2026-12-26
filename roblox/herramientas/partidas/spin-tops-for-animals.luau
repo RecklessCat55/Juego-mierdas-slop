@@ -2056,6 +2056,36 @@ return function(t)
 		t.igual(puntos(raiz, "AuraRing")[1].CFrame, antes, "con menos efectos el anillo gira")
 	end)
 
+	t.caso("especiales: cada aura lleva su dibujo y el rayo corre por los anillos del eléctrico", function()
+		local ids = require("../../spin-tops-for-animals/src/shared/TextureIds")
+		local p = t.nueva({ creador = 1001 })
+		local a = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		vaciaCampo(p, a)
+		local lista = {}
+		for mutacion = 1, 7 do
+			lista[mutacion] = { "galaxy_cat", 1, mutacion }
+		end
+		suelta(p, a, lista)
+		p:corre(2)
+		local vistos, rayos = {}, 0
+		for _, d in a.servicios.Workspace.Animals:GetDescendants() do
+			if d.ClassName == "ParticleEmitter" and d.Name == "Aura" then
+				vistos[d.Texture] = true
+			elseif d.ClassName == "Beam" and d.Name == "AuraRing" and d.Texture ~= "" then
+				t.igual(d.Texture, `rbxassetid://{ids.bolt}`, "el dibujo del anillo")
+				rayos += 1
+			end
+		end
+		for nombre, id in ids do
+			t.vale(id > 0, `{nombre} sin subir`)
+			if nombre ~= "bolt" then
+				t.vale(vistos[`rbxassetid://{id}`], `nadie lleva {nombre}`)
+			end
+		end
+		t.vale(rayos >= 2, "el eléctrico no lleva el rayo en el anillo")
+	end)
+
 	t.caso("especiales: una explosión al aparecer, al llegar al corral y al fijarlo", function()
 		local p = t.nueva({ creador = 1001 })
 		local a = p:entra({ nombre = "Ana", id = 1001 })

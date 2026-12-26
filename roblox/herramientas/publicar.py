@@ -7,6 +7,7 @@ Los pasos van en este orden y cada uno mira lo que ya está hecho para no repeti
 
     universo    crea la experiencia (nace privada) y apunta sus números
     audio       sube efectos y músicas y pone sus números en SoundIds.luau
+    texturas    sube los dibujos de los efectos y escribe TextureIds.luau
     imagenes    sube el icono y las miniaturas
     tienda      crea o actualiza pases y productos y escribe ProductIds.luau
     lugar       compila con rojo, revisa el paquete y sube el .rbxl
@@ -778,6 +779,26 @@ class Juego:
         if nuevo != texto:
             escribe(ruta, nuevo)
 
+    def paso_texturas(self) -> str:
+        """Dibujos de los efectos. El juego funciona igual si falta alguno (0 = sin dibujo)."""
+        dibujos = self.ficha.get("texturas", {})
+        if not dibujos:
+            return "este juego no tiene"
+        puestos, faltan = self.sube_todo(
+            "texturas", [(k, f, f"{self.limpio} {k}", f"Particle texture for {self.limpio}") for k, f in dibujos.items()]
+        )
+        if faltan:
+            self.avisa(f"Sin subir porque no están: {', '.join(faltan)}.")
+        if not self.api.ensayo:
+            hechos = self.ids.get("texturas", {})
+            filas = "".join(f"\t{k} = {hechos.get(k, {}).get('id', 0)},\n" for k in dibujos)
+            escribe(
+                self.carpeta / "src/shared/TextureIds.luau",
+                "--!strict\n-- GENERADO por roblox/herramientas/publicar.py: no editar a mano.\n"
+                f"-- Dibujos de texturas/. 0 = sin subir: el efecto sale sin él.\nreturn {{\n{filas}}}\n",
+            )
+        return f"{cuenta(puestos, 'dibujo', 'dibujos')} en Roblox"
+
     def paso_imagenes(self) -> str:
         cosas = [(self.ficha["icono"], self.ficha["icono"], f"{self.limpio} icon", "Icon")] if self.ficha.get("icono") else []
         for n, m in enumerate(self.ficha.get("miniaturas", []), 1):
@@ -1273,6 +1294,11 @@ class Juego:
         if "audio" in pasos:
             for dato in ficha.get("audio", {}).values():
                 mal += self.revisa_audio(dato["fichero"])
+        if "texturas" in pasos:
+            for fichero in ficha.get("texturas", {}).values():
+                ruta = self.carpeta / fichero
+                if ruta.is_file() and max(medidas(ruta.read_bytes()) or (9999,)) > 1024:
+                    mal.append(f"{fichero} no es un PNG de 1024 o menos")
         if "imagenes" in pasos:
             mal += self.revisa_imagen(ficha.get("icono"), True)
             for m in ficha.get("miniaturas", []):
