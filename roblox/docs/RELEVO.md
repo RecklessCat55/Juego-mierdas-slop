@@ -35,9 +35,10 @@ enteras. Resultados y lo que queda, al final de [VEREDICTO.md](VEREDICTO.md).
 
 **Animales voladores: hechos y subidos** (versión 13).
 
-**Lo siguiente:** el paso 1 de la lista; los especiales de cada peonza, la racha y el último tirón
-(PARTIDA.md §12) están **a medias y sin revisar** en `docs/a-medias/especiales-peonza.patch` (`git apply` desde la raíz): fallaba
-la partida de la Fiebre en automático. Parado a petición de quien encarga el juego: no seguir hasta que lo pida.
+**Especiales de cada peonza, lanzamiento de oro y último tirón: hechos y subidos** (versión 16).
+
+**Lo siguiente:** el resto del paso 1 (PARTIDA.md): apuntar al lanzar, copiloto, clima, mundos con portal, cartas y jefe. Poco presupuesto
+semanal: entregas cortas, y parar cuando quien encarga el juego lo diga.
 
 ## Qué viene después
 
@@ -59,7 +60,7 @@ Un paso cada vez, por este orden:
 
 ## Lo publicado
 
-Peonzas, **privada**, versión 15 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
+Peonzas, **privada**, versión 16 (con las tres rondas, el corral nuevo, los especiales, los duelos, las auras y los voladores):
 universo `10794669476`, lugar `92047407272623`, https://www.roblox.com/games/92047407272623.
 Toy Car Loop, **privada**, versión 3, con su audio y sin icono, miniaturas ni tienda: universo `10795077214`, lugar
 `96072675648994`, https://www.roblox.com/games/96072675648994. Ninguna persona ha confirmado cómo van de sonido, tacto y fluidez las

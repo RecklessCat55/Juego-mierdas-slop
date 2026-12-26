@@ -84,22 +84,38 @@ local function around(state: State, x: number, z: number, radius: number, except
 	return list
 end
 
-local function zap(state: State, list: { Types.Animal }, amount: number, limit: number, angle: number)
+local function zap(state: State, list: { Types.Animal }, amount: number, limit: number, angle: number, share: number?)
 	for index, animal in list do
 		if index > limit then
 			return
 		end
-		local real = atLeast(animal, amount, Config.Run.minHit)
+		local real = atLeast(animal, amount, share or Config.Run.minHit)
 		RunState.emit(state, KIND.Zap, animal.id, real)
 		wound(state, animal, real, angle)
 	end
 end
 
+RunBlows.around = around
+
+--- Golpe de un especial: a todos los de la lista, `times` veces la fuerza y como
+--- poco `share` de su vida (por defecto `Run.minHit`). No se esquiva y ningún
+--- caparazón lo para.
+function RunBlows.hit(state: State, list: { Types.Animal }, times: number, share: number?)
+	zap(state, list, blast(state, times), math.huge, state.heading, share)
+end
+
+--- Después del martillazo tiembla el suelo alrededor de donde ha caído.
+local function quake(state: State, x: number, z: number, except: number)
+	local h = Config.Special.hammer
+	RunState.emit(state, KIND.Quake, 0, h.radius)
+	zap(state, around(state, x, z, h.radius, except), blast(state, h.times), math.huge, 0)
+end
+
 --- Explosión centrada en un punto. `id` = quien explota (0 = bomba).
-function RunBlows.boom(state: State, id: number, x: number, z: number, radius: number, times: number)
+function RunBlows.boom(state: State, id: number, x: number, z: number, radius: number, times: number, share: number?)
 	local list = around(state, x, z, radius, id)
 	RunState.emit(state, KIND.Boom, id, radius)
-	zap(state, list, blast(state, times), math.huge, 0)
+	zap(state, list, blast(state, times), math.huge, 0, share)
 end
 
 --- Cascotes del muro: caen sobre el animal más cercano, para que chocar contra la
@@ -142,6 +158,9 @@ function RunBlows.settle(state: State)
 		index += 1
 		local animal = down.animal
 		state.combo += 1
+		if state.input.stats.special then
+			state.meter = math.min(Config.Special.combo, state.meter + 1)
+		end
 		table.insert(state.knocked, { id = animal.id, t = state.t, combo = state.combo })
 		RunState.emit(state, KIND.Knock, animal.id, state.combo)
 		if state.engaged == animal.id then
@@ -188,9 +207,11 @@ function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scal
 	local multi = stats.multi + (if state.t < state.clonesUntil then Config.Pickups.cloneHits else 0)
 	amount *= 1 + math.floor(multi) + (if rng:chance(multi % 1) then 1 else 0)
 	amount *= 1 + (mods.echo or 0)
+	local hammer = state.hammer and not carom
 	if not carom then
 		amount *= state.boost
 		state.boost = 1
+		state.hammer = state.hammer and not hammer
 	end
 	local cracked = false
 	if trait == "shell" then
@@ -208,7 +229,9 @@ function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scal
 		end
 	end
 	amount = math.max(1, math.floor(amount * rng:range(0.92, 1.08) + 0.5))
-	local real = atLeast(animal, amount, Config.Run.minHit)
+	-- el martillazo multiplica el golpe de verdad, con su mínimo: si no, contra los
+	-- duros no se notaría
+	local real = atLeast(animal, amount, Config.Run.minHit) * (if hammer then Config.Special.hammer.hit else 1)
 	RunState.emit(state, if carom then KIND.Carom elseif critical then KIND.Crit else KIND.Hit, animal.id, real)
 	if cracked then
 		state.cracks += 1
@@ -216,6 +239,9 @@ function RunBlows.strike(state: State, animal: Types.Animal, angle: number, scal
 	end
 	local x, z = RunState.where(state, animal)
 	wound(state, animal, real, angle)
+	if hammer then
+		quake(state, x, z, animal.id)
+	end
 	if stats.splash > 0 and not carom then
 		zap(state, around(state, x, z, 17, animal.id), math.floor(amount * stats.splash + 0.5), 4, angle)
 	end
@@ -246,11 +272,14 @@ function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackl
 		times = math.max(times, Config.Dash.shell)
 	end
 	state.dodged[animal.id] = true
+	local hammer = state.hammer
+	state.hammer = false
 	local amount = math.floor(
 		state.power * times * (1 + (state.mods.dashDamage or 0)) * strength(state) * state.input.rng:range(0.92, 1.08)
 			+ 0.5
 	)
 	amount = atLeast(animal, amount, if RunBlows.guided(state) then Config.Dash.guidedHit else Config.Dash.minHit)
+		* (if hammer then Config.Special.hammer.hit else 1)
 	if cracked then
 		state.cracks += 1
 		RunState.emit(state, KIND.Crack, animal.id, 0)
@@ -262,7 +291,11 @@ function RunBlows.smash(state: State, animal: Types.Animal, angle: number, tackl
 		state.smashes += 1
 		RunState.emit(state, KIND.Smash, animal.id, amount)
 	end
+	local x, z = RunState.where(state, animal)
 	wound(state, animal, amount, angle)
+	if hammer then
+		quake(state, x, z, animal.id)
+	end
 end
 
 --- Toque en el aire a un volador: cuenta uno, pegue lo que pegue la peonza (el primero
@@ -280,6 +313,11 @@ end
 function RunBlows.wall(state: State, times: number): boolean
 	local stats = state.input.stats
 	local critical = state.input.rng:chance(stats.crit)
+	local hammer = state.hammer
+	if hammer then
+		state.hammer = false
+		times *= Config.Special.hammer.hit
+	end
 	local amount = math.floor(
 		state.power
 				* times
@@ -294,6 +332,9 @@ function RunBlows.wall(state: State, times: number): boolean
 	state.wallHp -= real
 	state.wallDamage += real
 	RunState.emit(state, KIND.Wall, state.zone, amount)
+	if hammer then
+		quake(state, state.x, state.z, 0)
+	end
 	return state.wallHp <= 0
 end
 

@@ -452,10 +452,26 @@ local function conduce(P)
 			cerrarVentana(P)
 		end
 		local en = RunView.pose()
+		-- el aro del último tirón: lo pulsa en cuanto lo ve, unas veces tarde
+		if RunView.pulling() then
+			P.corre(P.azar(0.25, 0.8))
+			local tiron = boton(P, "pull")
+			if tiron and P.c:pulsa(tiron, 0.05) then
+				P.decide("tiron")
+			end
+		end
 		if en and P.t() >= pensar then
 			pensar = P.t() + P.azar(0.25, 0.6)
 			local id, p, merece = grupo(P, en)
 			local a = math.atan2(p.X - en.X, math.max(1, p.Z - en.Z))
+			-- especial cargado y algo a lo que darle
+			local especial = P.modulo("Controllers.Launcher").specialButton()
+			if merece and (RunView.power() or 0) >= P.modulo("Shared.Config").Special.combo then
+				P.c:sube()
+				if P.c:pulsa(especial, 0.05) then
+					P.decide("especial")
+				end
+			end
 			if id ~= quien and math.abs(a - angulo) > math.rad(15) then
 				P.decide("rumbo")
 			end

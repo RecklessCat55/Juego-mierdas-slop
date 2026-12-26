@@ -73,18 +73,23 @@ type Live = {
 	closed: boolean,
 	--- ha cogido el volante o ha embestido: cuenta como jugada
 	driven: boolean?,
+	--- hasta qué instante de la tirada paga el triple (el Decreto)
+	decree: number?,
 }
 
 local live: { [Player]: Live } = {}
 --- recargas cogidas por cada persona (clave → turno), aunque salga y vuelva
 local taken: { [number]: { [number]: number? } } = {}
+--- perfectos seguidos y carga del especial de cada persona (no se guardan)
+local streaks: { [number]: number } = {}
+local meters: { [number]: number } = {}
 local batch: { { any } } = {}
 local seeds = Rng.new(os.time() * 31 + math.random(1, 1e6))
 
-local function catch(player: Player, animal: Types.Animal, combo: number)
+local function catch(player: Player, animal: Types.Animal, combo: number, times: number?)
 	local species = Species.list[animal.species]
 	local pet: Types.Pet = { s = species.id, z = animal.size, m = animal.mutation }
-	local mult = Runs.cashMultiplier(player)
+	local mult = Runs.cashMultiplier(player) * (times or 1)
 	local kept, cash, isNew = Progress.addPet(player, pet, combo, mult)
 	-- los voladores llevan su cuenta: las misiones de «vence» son de los de tierra
 	if species.air then
@@ -110,10 +115,10 @@ local function catch(player: Player, animal: Types.Animal, combo: number)
 end
 
 --- La recarga de monedas: unos segundos de tus ingresos.
-local function coins(player: Player)
+local function coins(player: Player, times: number)
 	local p = Config.Pickups
 	local value = Progress.income(player) * Boosts.multiplier(player, "cash") * p.coinsSeconds
-	Wallet.add(player, "cash", math.floor(math.max(p.coinsMin, value)), "Pickup")
+	Wallet.add(player, "cash", math.floor(math.max(p.coinsMin, value) * times), "Pickup")
 end
 
 local function addDue(run: Live, t: number, pay: () -> ())
@@ -132,13 +137,17 @@ local function digest(run: Live, events: { Types.RunEvent })
 	local KIND = RunSim.KIND
 	Runs.observe(player, events, run.fallen, run.driven == true)
 	for _, event in events do
-		if event.kind == KIND.Knock then
+		--- con el Decreto en marcha todo paga más
+		local times = if run.decree and event.t <= run.decree then Config.Special.crown.pay else 1
+		if event.kind == KIND.Special and state.input.top == "crown" then
+			run.decree = event.t + Config.Special.crown.time
+		elseif event.kind == KIND.Knock then
 			local animal = run.fallen[event.id]
 			if animal then
 				run.fallen[event.id] = nil
 				local combo = event.value
 				addDue(run, event.t, function()
-					catch(player, animal, combo)
+					catch(player, animal, combo, times)
 				end)
 				-- el volador llega a su hora, no se repone
 				if not Species.list[animal.species].air then
@@ -154,12 +163,13 @@ local function digest(run: Live, events: { Types.RunEvent })
 			end)
 		elseif event.kind == KIND.Pickup and event.value == Pickups.CLASS.coins then
 			addDue(run, event.t, function()
-				coins(player)
+				coins(player, times)
 			end)
 		end
 	end
 	if state.done and not run.closed then
 		run.closed = true
+		meters[player.UserId] = state.meter
 		local result = RunSim.result(state)
 		addDue(run, result.duration - Config.Run.endTime, function()
 			local wall = if result.wallHp > 0 then result.wallHp else Economy.wallHp(result.unlocked)
@@ -211,7 +221,7 @@ local function settle(player: Player)
 	end
 	live[player] = nil
 	if not run.state.done then
-		run.state.wanted = nil
+		run.state.wanted, run.state.asked, run.state.tug = nil, nil, nil
 		table.clear(run.state.wheels)
 		run.state.wheel = nil
 		advance(run, math.huge)
@@ -310,6 +320,8 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 	-- la potencia del automático es la suya: antes de lanzar elige zona
 	if data.auto and power == Config.Run.autoPower then
 		Progress.autoStart(player)
+		-- no da el último tirón: que no se quede esperando con el aro abierto
+		stats.pull = false
 		-- el botón del muro es para tus tiros: en automático la dejaría estrellándose
 		-- contra la piedra para siempre
 		if focus == -1 then
@@ -323,6 +335,16 @@ function Runs.launch(player: Player, power: number, focus: number): boolean
 		startX = math.clamp(root.Position.X - Layout.place(data.start, 0, 0).X, -42, 42)
 	end
 	local mult, perfect = RunSim.launchMult(power)
+	-- tres perfectos seguidos: lanzamiento de oro, y se vuelve a empezar la cuenta
+	local streak = if perfect then (streaks[player.UserId] or 0) + 1 else 0
+	if streak >= Config.Gold.streak then
+		streak = 0
+		stats.gold = true
+		mult *= Config.Gold.power
+	end
+	streaks[player.UserId] = streak
+	Pub.set(player, "streak", streak)
+	stats.meter = meters[player.UserId] or 0
 	local startedAt = workspace:GetServerTimeNow()
 	local fallen: { [number]: Types.Animal } = {}
 	local seed = math.floor(seeds:range(1, 2 ^ 31))
@@ -404,6 +426,32 @@ function Runs.dash(player: Player, x: number, z: number, step: number?): boolean
 	return true
 end
 
+--- Suelta el especial en la tirada en curso. Que esté cargado se mira al llegar
+--- a ese paso (la simulación), no aquí: el servidor va por detrás de quien pulsa.
+function Runs.special(player: Player, step: number?): boolean
+	local run = reachable(player, step)
+	if not run or not RunSim.special(run.state, step) then
+		return false
+	end
+	run.driven = true
+	return true
+end
+
+--- Último tirón. Fuera de plazo (o sin aro abierto) no hace nada.
+function Runs.pull(player: Player, step: number?): boolean
+	local run = reachable(player, step)
+	if not run or not RunSim.pull(run.state, step) then
+		return false
+	end
+	run.driven = true
+	return true
+end
+
+--- Orden de prueba: deja la carga del especial para la próxima tirada.
+function Runs.fill(player: Player, meter: number)
+	meters[player.UserId] = math.clamp(math.floor(meter), 0, Config.Special.combo)
+end
+
 --- Órdenes de prueba (Meta las registra con la misma puerta que las demás).
 function Runs.give(player: Player, charges: number): boolean
 	local run = live[player]
@@ -441,11 +489,20 @@ function Runs.init()
 		end
 	end)
 	Net.handle("Steer", Runs.steer)
+	Net.handle("Special", function(player: Player, step: number)
+		Runs.special(player, step)
+	end)
+	Net.handle("Pull", function(player: Player, step: number)
+		Runs.pull(player, step)
+	end)
 	Net.handle("Dash", function(player: Player, x: number, z: number, step: number?)
 		Runs.dash(player, x, z, step)
 	end)
 	-- quien se va a mitad de tirada no pierde nada: se paga antes de guardar
-	Data.onLeave(settle)
+	Data.onLeave(function(player: Player)
+		settle(player)
+		streaks[player.UserId], meters[player.UserId] = nil, nil
+	end)
 end
 
 function Runs.start()

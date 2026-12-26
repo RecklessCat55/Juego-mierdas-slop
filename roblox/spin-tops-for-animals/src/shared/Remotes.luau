@@ -52,6 +52,9 @@ local list: Net.RemoteList = {
 		},
 		rate = { perSecond = 5, burst = 5 },
 	},
+	--- especial de la peonza y último tirón: sólo el paso en el que se pulsa
+	Special = { dir = "C2S", args = { V.integer(0, 2000) }, rate = { perSecond = 5, burst = 5 } },
+	Pull = { dir = "C2S", args = { V.integer(0, 2000) }, rate = { perSecond = 5, burst = 5 } },
 	Upgrade = {
 		dir = "C2S",
 		args = { V.keyOf(Config.Upgrades :: any), V.boolean },

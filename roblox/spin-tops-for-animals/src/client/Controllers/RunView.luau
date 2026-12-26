@@ -47,7 +47,9 @@ local Ui = require(Kit.Ui)
 local CameraRig = require(script.Parent.CameraRig)
 local FeverView = require(script.Parent.FeverView)
 local Field = require(script.Parent.Field)
+local Herding = require(Shared.Util.Herding)
 local PickupsView = require(script.Parent.PickupsView)
+local PowerView = require(script.Parent.PowerView)
 local Predict = require(script.Parent.Predict)
 local Stage = require(script.Parent.Stage)
 local Walls = require(script.Parent.Walls)
@@ -125,6 +127,15 @@ type Run = {
 	driven: boolean,
 	--- veinteavos de muro que quedaban en pie
 	tenth: number?,
+	--- lanzamiento de oro
+	gold: boolean,
+	--- el especial en marcha: desde cuándo, hasta cuándo y el próximo pintado
+	cast: { at: number, till: number, next: number }?,
+	--- hasta cuándo va bajo tierra y hasta cuándo caen rayos del cielo
+	underUntil: number,
+	boltUntil: number,
+	--- cuándo se abrió el aro del último tirón
+	ringAt: number?,
 }
 
 local RunView = {}
@@ -140,12 +151,17 @@ RunView.Charges = Signal.new() :: Signal.Signal<number>
 RunView.Charged = Signal.new() :: Signal.Signal<>
 --- En el aire con un volador a tiro (o ya no): el botón pasa a 🪽
 RunView.Airborne = Signal.new() :: Signal.Signal<>
+--- Ha cambiado la carga del especial (o ya no hay tirada)
+RunView.Power = Signal.new() :: Signal.Signal<>
+--- Se abre o se cierra el aro del último tirón
+RunView.Pulling = Signal.new() :: Signal.Signal<>
 
 local KIND = RunSim.KIND
 local SCALE = Contact.TOP_SCALE
 local GIANT = Config.Pickups.giantRadius
 local LAUNCH_HEIGHT = 9
 local CONE = math.rad(Config.Run.cone)
+local GOLD = Color3.fromRGB(255, 200, 30)
 
 local playing: { [number]: Run } = {}
 --- última peonza vista de cada jugador (en el estadio se usa la misma)
@@ -155,6 +171,9 @@ local roots: { BasePart } = {}
 local frames: { CFrame } = {}
 local charges = 0
 local airborne = false
+--- el especial de la tirada propia (nil = no hay) y si está abierto el aro del tirón
+local meter: number? = nil
+local pulling = false
 --- el volante de quien mira (nil = piloto)
 local wheel: number? = nil
 --- la tirada propia ya pintada que aún espera confirmaciones
@@ -180,10 +199,10 @@ local function tiers(userId: number): (number, number)
 	return if type(power) == "number" then power else 0, if type(spin) == "number" then spin else 0
 end
 
-local function buildBody(topId: string, scale: number, mine: boolean, userId: number): Body
+local function buildBody(topId: string, scale: number, mine: boolean, userId: number, gold: boolean): Body
 	local top = Tops.byId[topId] or Tops.byId.wood
 	local power, spin = tiers(userId)
-	scale *= 1 + TopArt.GROW * power
+	scale *= (1 + TopArt.GROW * power) * (if gold then Config.Gold.radius else 1)
 	local model, root = Make.rig("Top_" .. topId, TopArt.grown(topId, power), scale)
 	local a0: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 0.5, 0), Parent = root })
 	local a1: Attachment = Ui.new("Attachment", { Position = Vector3.new(0, 2.6 * scale, 0), Parent = root })
@@ -193,7 +212,9 @@ local function buildBody(topId: string, scale: number, mine: boolean, userId: nu
 		Lifetime = 0.3,
 		LightEmission = 0.6,
 		LightInfluence = 0,
-		Color = ColorSequence.new(Color3.fromHex(top.colors[2]), Color3.fromHex(top.colors[1])),
+		Color = if gold
+			then ColorSequence.new(Ui.WHITE, GOLD)
+			else ColorSequence.new(Color3.fromHex(top.colors[2]), Color3.fromHex(top.colors[1])),
 		Transparency = NumberSequence.new(if mine then 0.25 else 0.55, 1),
 		Parent = root,
 	})
@@ -201,7 +222,7 @@ local function buildBody(topId: string, scale: number, mine: boolean, userId: nu
 		-- contorno blanco: la propia no se pierde ni detrás de un animal enorme
 		Ui.new("Highlight", {
 			FillTransparency = 1,
-			OutlineColor = Ui.WHITE,
+			OutlineColor = if gold then GOLD else Ui.WHITE,
 			OutlineTransparency = 0,
 			DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
 			Parent = model,
@@ -214,6 +235,20 @@ local function setAirborne(value: boolean)
 	if airborne ~= value then
 		airborne = value
 		RunView.Airborne:Fire()
+	end
+end
+
+local function setPower(value: number?)
+	if meter ~= value then
+		meter = value
+		RunView.Power:Fire()
+	end
+end
+
+local function setPulling(value: boolean)
+	if pulling ~= value then
+		pulling = value
+		RunView.Pulling:Fire()
 	end
 end
 
@@ -242,6 +277,9 @@ local function close(userId: number, run: Run)
 		Walls.setRunning(false)
 		CameraRig.release()
 		setAirborne(false)
+		setPower(nil)
+		setPulling(false)
+		PowerView.hoop(nil, 0, false)
 		Pop.avoid(nil)
 		RunView.Ended:Fire()
 	end
@@ -277,7 +315,7 @@ local function cut(userId: number)
 end
 
 local function radiusOf(run: Run): number
-	local base = Contact.topRadius(run.top)
+	local base = Contact.topRadius(run.top) * (if run.gold then Config.Gold.radius else 1)
 	return if run.clock < run.giantUntil then base * GIANT else base
 end
 
@@ -522,7 +560,7 @@ local function picked(run: Run, event: Types.RunEvent)
 	if name == "giant" then
 		run.giantUntil = run.clock + Config.Pickups.giantTime
 		if not run.giant then
-			run.giant = buildBody(run.top, SCALE * GIANT, run.mine, userId)
+			run.giant = buildBody(run.top, SCALE * GIANT, run.mine, userId, run.gold)
 		end
 		Stage.ring(Vector3.new(event.x, 0, event.z), 2, 16, Ui.PURPLE)
 	elseif name == "clones" then
@@ -587,6 +625,10 @@ local STIMULUS = {
 	[KIND.Roll] = 2,
 	[KIND.Revive] = 2,
 	[KIND.Pickup] = 2,
+	[KIND.Special] = 3,
+	[KIND.Quake] = 2,
+	[KIND.Ring] = 1,
+	[KIND.Pull] = 2,
 }
 
 --- Efectos de un suceso.
@@ -600,7 +642,53 @@ local function trigger(run: Run, event: Types.RunEvent)
 		end
 	end
 	local where = Vector3.new(event.x, 3, event.z)
-	if kind == KIND.Air then
+	if kind == KIND.Zap and event.t <= run.boltUntil then
+		local target = Field.positionOf(event.id)
+		if target then
+			PowerView.bolt(target)
+		end
+	end
+	if kind == KIND.Special then
+		local time = event.value
+		local floor = Vector3.new(event.x, 0, event.z)
+		run.cast = { at = event.t, till = event.t + time, next = event.t }
+		run.leap = false
+		PowerView.cast(run.top, floor, time, mine)
+		if run.top == "rubber" then
+			run.jumpAt, run.jumpFor = event.t, time
+		elseif run.top == "drill" then
+			run.underUntil = event.t + time
+		elseif run.top == "storm" then
+			run.boltUntil = event.t + 0.05
+		elseif run.top == "twin" then
+			run.clonesUntil = math.max(run.clonesUntil, event.t + time)
+			makeClones(run)
+		end
+		if mine then
+			Pop.word(Loc.t("special_" .. run.top), "giant", { quiet = quiet() })
+			CameraRig.burst(8)
+		end
+	elseif kind == KIND.Star then
+		local dx, dz = Herding.unpack(event.value)
+		PowerView.star(Vector3.new(event.x + dx, 0, event.z + dz), event.id)
+	elseif kind == KIND.Quake then
+		PowerView.quake(Vector3.new(event.x, 0, event.z), event.value, mine)
+	elseif kind == KIND.Ring then
+		if mine then
+			run.ringAt = event.t
+			Sfx.play("charge", 1.3)
+			Tips.offer("pull", Loc.t("tip_pull"))
+		end
+	elseif kind == KIND.Pull then
+		run.ringAt = nil
+		Fx.burst(where, Ui.GREEN, if mine then 40 else 12, 2)
+		Stage.ring(where, 1, 16, Ui.GREEN, 0.5)
+		if mine then
+			Pop.world(where + Vector3.new(0, 9, 0), Loc.t("pop_pull"), "reward", signSize(1.2))
+			Sfx.play("revive", 1.3)
+			Fx.shake(0.6)
+		end
+	elseif kind == KIND.Air then
 		airHit(run, event)
 	elseif Predict.damages(kind) then
 		struck(run, event)
@@ -731,6 +819,8 @@ local function tick(run: Run, dt: number)
 		Predict.expire(run.predict, run.ideal)
 		setCharges(run.predict.state.charges)
 		local state = run.predict.state
+		setPower(if state.input.stats.special and not state.done then state.meter else nil)
+		setPulling(RunSim.pulling(state))
 		local flight = state.flight
 		local flyer = Field.flyer(state.zone)
 		setAirborne(flyer ~= nil and flight ~= nil and flight.ramp == true and not flight.tried)
@@ -842,6 +932,17 @@ local function pose(userId: number, run: Run, dt: number)
 		run.vz += ((z - run.z) / dt - run.vz) * k
 	end
 	run.x, run.z = x, z
+	local cast = run.cast
+	if cast and run.ending == 0 and run.clock < cast.till then
+		if run.clock >= cast.next then
+			cast.next = run.clock + PowerView.every(run.top)
+			PowerView.during(run.top, Vector3.new(x, 0, z), run.clock - cast.at, run.heading)
+		end
+	end
+	-- el topo va por debajo
+	if run.clock < run.underUntil then
+		y = -3
+	end
 	local speed = math.sqrt(run.vx * run.vx + run.vz * run.vz)
 	local before = run.heading
 	if speed > 6 then
@@ -919,6 +1020,12 @@ local function pose(userId: number, run: Run, dt: number)
 	end
 	table.insert(roots, body.root)
 	table.insert(frames, frame)
+	if run.mine then
+		local opened = run.ringAt
+		local age = if opened then run.clock - opened else 0
+		local open = opened ~= nil and age <= Config.Pull.time and run.ending == 0
+		PowerView.hoop(if open then Vector3.new(x, 1, z) else nil, 1 - age / Config.Pull.time, age >= Config.Pull.early)
+	end
 
 	local radius = radiusOf(run)
 	local disc = run.disc
@@ -945,7 +1052,10 @@ local function pose(userId: number, run: Run, dt: number)
 		clone.model.Parent = if cloned then folder else nil
 		if cloned then
 			local side = if index == 1 then 1 else -1
-			local reach = radius + 1.8 + math.sin(run.clock * 8 + index) * 0.5
+			-- las del especial Gemelas van donde pegan
+			local twin = run.top == "twin" and run.cast ~= nil and run.clock < run.cast.till
+			local apart = if twin then Config.Special.twin.side else radius + 1.8
+			local reach = apart + math.sin(run.clock * 8 + index) * 0.5
 			local cx = x + math.cos(run.heading) * reach * side - math.sin(run.heading) * 2
 			local cz = z - math.sin(run.heading) * reach * side - math.cos(run.heading) * 2
 			table.insert(roots, clone.root)
@@ -998,7 +1108,8 @@ local function play(
 		origin = feet.Position
 	end
 	local color = Color3.fromHex(top.colors[2])
-	local body = buildBody(top.id, SCALE, mine, userId)
+	local gold = sim ~= nil and sim.stats ~= nil and sim.stats.gold == true
+	local body = buildBody(top.id, SCALE, mine, userId, gold)
 	local disc: Part? = nil
 	if mine then
 		-- la huella: justo lo que toca
@@ -1085,12 +1196,27 @@ local function play(
 		tenth = if predict
 			then math.ceil(20 * predict.state.wallHp / Economy.wallHp(math.max(1, predict.state.unlocked)))
 			else nil,
+		gold = gold,
+		cast = nil,
+		underUntil = 0,
+		boltUntil = -1,
+		ringAt = nil,
 	}
 	for _, event in events do
 		run.closed = run.closed or event.kind == KIND.End
 	end
 	playing[userId] = run
 	Sfx.play("launch", nil, if mine then 1 else 0.25)
+	if gold then
+		local at = Vector3.new(origin.X, 0, origin.Z)
+		Stage.ring(at, 2, 22, GOLD, 0.6)
+		Fx.burst(at + Vector3.new(0, 4, 0), GOLD, if mine then 50 else 14, 2)
+		if mine then
+			Pop.word(Loc.t("gold_launch"), "reward")
+			Sfx.play("jackpot")
+			Fx.confetti(40)
+		end
+	end
 	if mine then
 		Show.mark(1, "launch")
 	end
@@ -1142,6 +1268,41 @@ end
 
 function RunView.charges(): number
 	return charges
+end
+
+--- La carga del especial en la tirada propia (nil = sin especial o sin tirada).
+function RunView.power(): number?
+	return meter
+end
+
+--- La peonza de la tirada propia (para el botón del especial).
+function RunView.top(): string
+	return lastTop[me()] or "wood"
+end
+
+--- Suelta el especial (si está cargado).
+function RunView.special()
+	local run = playing[me()]
+	local predict = run and run.predict
+	if not run or not predict or (meter or 0) < Config.Special.combo then
+		return
+	end
+	run.driven = true
+	Predict.special(predict)
+end
+
+--- ¿Está abierto el aro del último tirón?
+function RunView.pulling(): boolean
+	return pulling
+end
+
+function RunView.pull()
+	local run = playing[me()]
+	local predict = run and run.predict
+	if run and predict then
+		run.driven = true
+		Predict.pull(predict)
+	end
 end
 
 --- ¿En pleno salto con un volador en la zona?

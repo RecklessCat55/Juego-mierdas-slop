@@ -3137,4 +3137,216 @@ return function(t)
 		t.igual(copias(b), 1, "la copia de Beto")
 		t.igual(copias(c), 0, "quien no le dio")
 	end)
+
+	--- Apunta los especiales y tirones que calcula el SERVIDOR (lo que de verdad pasa).
+	local function vigila(p, c)
+		local Runs = p:modulo(c.servidor, "Systems.Runs")
+		local KIND = p:modulo(c.servidor, "Shared.Util.RunSim").KIND
+		local visto = { especiales = 0, tirones = 0, aros = 0 }
+		local antes = Runs.observe
+		Runs.observe = function(jugador, sucesos, ...)
+			if jugador == c.jugadorServidor then
+				for _, ev in sucesos do
+					visto.especiales += if ev.kind == KIND.Special then 1 else 0
+					visto.tirones += if ev.kind == KIND.Pull then 1 else 0
+					visto.aros += if ev.kind == KIND.Ring then 1 else 0
+				end
+			end
+			antes(jugador, sucesos, ...)
+		end
+		return visto
+	end
+	local function solapan(a, b)
+		return a.x < b.x + b.w - 1 and a.x + a.w > b.x + 1 and a.y < b.y + b.h - 1 and a.y + a.h > b.y + 1
+	end
+
+	for _, dispositivo in { "movil", "movilPequeno", "tableta", "escritorio", "monitor" } do
+		t.caso(`el especial: el botón se carga, no tapa nada y suelta el golpe ({dispositivo})`, function()
+			local p = t.nueva({ creador = 1001 })
+			local c = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es", dispositivo = t.DISPOSITIVOS[dispositivo] })
+			p:corre(5)
+			local visto = vigila(p, c)
+			local Launcher = p:modulo(c, "Controllers.Launcher")
+			local RunView = p:modulo(c, "Controllers.RunView")
+			local especial = Launcher.specialButton()
+			-- con una sola peonza no hay especial
+			t.orden(p, c, "meter 8")
+			t.orden(p, c, "launch 0.87")
+			p:corre(1)
+			t.vale(not especial.Visible, "sale el especial sin la segunda peonza")
+			t.vale(listo(p, c), "la tirada no acaba")
+			for _, linea in { "zone 2", "top rubber", "meter 8" } do
+				t.orden(p, c, linea)
+			end
+			p:corre(2)
+			p:como(c, p:modulo(c, "Kit.Panels").close)
+			p:corre(0.5)
+			t.orden(p, c, "launch 0.87")
+			p:corre(1)
+			if not t.vale(Interfaz.seVe(especial), "no sale el botón del especial") then
+				return
+			end
+			t.igual(RunView.power(), 8, "carga con la que sale")
+			local k = Interfaz.caja(especial)
+			local vista = Interfaz.lienzo(especial:FindFirstAncestorOfClass("ScreenGui"))
+			t.vale(k.x >= 0 and k.y >= 0 and k.x + k.w <= vista.w and k.y + k.h <= vista.h, "se sale de la pantalla")
+			t.vale(k.w >= 40 and k.h >= 40, `demasiado pequeño para el pulgar ({k.w}x{k.h})`)
+			local real = c.dispositivo.vista
+			t.vale(not (k.x + k.w > real.X - 75 and k.y + k.h > real.Y - 44 - 75), "cae sobre el botón de saltar")
+			local otros = { Launcher.button(), Launcher.autoButton(), Launcher.autoBuyButton(), Launcher.wallButton() }
+			-- la ayuda: el globo del consejo, donde se ponga
+			for _, g in c.guiJugador.Guide:GetChildren() do
+				if g:IsA("Frame") then
+					table.insert(otros, g)
+				end
+			end
+			table.insert(otros, c.guiJugador.Aim.Meter)
+			for _, o in otros do
+				if Interfaz.seVe(o) then
+					t.vale(not solapan(k, Interfaz.caja(o)), `el especial tapa {o:GetFullName()}`)
+				end
+			end
+			t.vale(c:pulsa(especial), "no se puede pulsar")
+			p:corre(1.5)
+			t.igual(visto.especiales, 1, "especiales que ha visto el servidor")
+			t.vale((RunView.power() or 0) < 8, "la carga no se gasta")
+			t.vale(listo(p, c), "la tirada no acaba")
+			t.vale(not especial.Visible, "el botón se queda puesto sin tirada")
+			-- cargando el siguiente tiro, el medidor está solo
+			local grande = boton(p, c, "launch")
+			t.vale(grande and c:pulsa(grande), "no se puede lanzar")
+			p:corre(0.3)
+			t.vale(not especial.Visible, "el especial sale con el medidor")
+		end)
+	end
+
+	t.caso("especial y tirón: un cliente tramposo que los pide sin tenerlos no saca nada", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local visto = vigila(p, c)
+		local Net = p:modulo(c, "Shared.Kit.Net")
+		local function insiste()
+			t.orden(p, c, "launch 0.87")
+			for paso = 1, 12 do
+				p:como(c, function()
+					Net.fire("Special", paso * 10)
+					Net.fire("Pull", paso * 10)
+					Net.fire("Special", 2000)
+					Net.fire("Pull", 0 / 0)
+				end)
+				p:corre(0.5)
+			end
+			p:corre(15)
+		end
+		-- sin abrir (una peonza, primera tirada) aunque tenga la carga
+		t.orden(p, c, "meter 8")
+		insiste()
+		t.igual(visto.especiales, 0, "especial sin la segunda peonza")
+		t.igual(visto.tirones, 0, "tirón sin haberlo abierto")
+		-- abierto pero sin carga
+		t.orden(p, c, "top rubber")
+		t.orden(p, c, "meter 0")
+		insiste()
+		t.igual(visto.especiales, 0, "especial sin carga")
+		-- con carga: uno y sólo uno, pida lo que pida
+		t.orden(p, c, "meter 8")
+		t.orden(p, c, "launch 0.87")
+		for paso = 1, 10 do
+			p:como(c, function()
+				Net.fire("Special", paso * 4)
+			end)
+			p:corre(0.25)
+		end
+		p:corre(15)
+		t.igual(visto.especiales, 1, "especiales con una sola carga")
+	end)
+
+	t.caso("racha: el tercer perfecto seguido es de oro, y fallar la corta", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es" })
+		p:corre(4)
+		local Net = p:modulo(c, "Shared.Kit.Net")
+		local tiradas = {}
+		p:como(c, function()
+			Net.on("Run", function(...)
+				local args = { ... }
+				table.insert(tiradas, args[#args])
+			end)
+		end)
+		local rachas = {}
+		for _, fuerza in { 0.87, 0.87, 0.5, 0.87, 0.87, 0.87, 0.87 } do
+			p:como(c, p:modulo(c, "Kit.Panels").close)
+			t.orden(p, c, `launch {fuerza}`)
+			p:corre(0.5)
+			table.insert(rachas, t.publico(p, c, "streak"))
+			p:corre(25)
+		end
+		t.igual(table.concat(rachas, " "), "1 2 0 1 2 0 1", "racha tras cada tiro")
+		t.igual(#tiradas, 7, "tiradas")
+		for numero, sim in tiradas do
+			t.igual(sim.stats.gold == true, numero == 6, `de oro la tirada {numero}`)
+		end
+		t.cerca(tiradas[6].launch / tiradas[5].launch, 1.5, 0.001, "fuerza del de oro")
+	end)
+
+	t.caso("último tirón: desde la 6.ª tirada, se pulsa el botón grande a tiempo", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001, idioma = "es-es", dispositivo = t.DISPOSITIVOS.movilPequeno })
+		p:corre(4)
+		local visto = vigila(p, c)
+		local RunView = p:modulo(c, "Controllers.RunView")
+		t.datos(p, c).stats.launches = 4
+		t.orden(p, c, "launch 0.87")
+		p:corre(30)
+		t.igual(visto.aros, 0, "en la 5.ª tirada ya hay aro")
+		t.orden(p, c, "launch 0.87")
+		if not t.vale(p:hasta(30, RunView.pulling), "en la 6.ª no sale el aro") then
+			return
+		end
+		p:corre(0.4)
+		local tiron = boton(p, c, "pull")
+		if not t.vale(tiron ~= nil, "el botón grande no dice «¡TIRÓN!»") then
+			return
+		end
+		t.vale(c:pulsa(tiron, 0.05), "no se puede pulsar el tirón")
+		p:corre(1)
+		t.igual(visto.tirones, 1, "tirones que ha visto el servidor")
+		t.vale(listo(p, c, 40), "la tirada no acaba")
+		t.igual(visto.aros, 1, "el aro sale más de una vez por tirada")
+		-- el automático ni lo ve
+		t.datos(p, c).stats.launches = 30
+		p:como(c, function()
+			p:modulo(c, "Shared.Kit.Net").fire("SetAuto", true)
+		end)
+		p:corre(30)
+		t.igual(visto.aros, 1, "el automático abre el aro")
+	end)
+
+	t.caso("decreto: mientras dura, cada vencido paga el triple", function()
+		local p = t.nueva({ creador = 1001 })
+		local c = p:entra({ nombre = "Ana", id = 1001 })
+		p:corre(4)
+		local visto = vigila(p, c)
+		local pagas = {}
+		p:como(c, function()
+			p:modulo(c, "Shared.Kit.Net").on("Catch", function(_especie, _tam, _mut, _queda, _dinero, _nuevo, _combo, veces)
+				table.insert(pagas, veces)
+			end)
+		end)
+		for _, linea in { "top crown", "meter 8", "power 30", "spin 20" } do
+			t.orden(p, c, linea)
+		end
+		t.orden(p, c, "launch 0.87")
+		p:corre(0.8)
+		local normal = p:modulo(c.servidor, "Systems.Runs").cashMultiplier(c.jugadorServidor)
+		t.vale(c:pulsa(p:modulo(c, "Controllers.Launcher").specialButton()), "no se puede pulsar")
+		p:corre(25)
+		t.igual(visto.especiales, 1, "el decreto no sale")
+		local triples = 0
+		for _, veces in pagas do
+			triples += if veces >= normal * 3 then 1 else 0
+		end
+		t.vale(triples > 0, `ningún vencido paga el triple ({#pagas} vencidos)`)
+	end)
 end

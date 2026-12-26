@@ -127,6 +127,38 @@ Config.Dash = {
 	strike = 3,
 }
 
+--- El especial de cada peonza (docs/PARTIDA.md §12.3): la carga se llena con `combo`
+--- animales vencidos y se guarda entre tiradas. Se abre al tener `tops` peonzas.
+--- `times` = veces la fuerza de cada golpe (como poco, `Run.minHit`); `every` = cada
+--- cuánto pega el que dura; distancias en studs, tiempos en segundos. `blow` = parte
+--- de la vida que quitan como poco los de un solo golpe (como una embestida).
+Config.Special = {
+	combo = 8,
+	tops = 2,
+	blow = 0.38,
+	wood = { time = 1, every = 0.35, radius = 10, times = 0.6 },
+	rubber = { time = 0.8, radius = 16, times = 1.5 },
+	saw = { time = 2, every = 0.6, times = 1 },
+	hammer = { hit = 6, radius = 14, times = 1 },
+	magnet = { radius = 40, most = 10 },
+	drill = { length = 30, radius = 14, times = 1.5 },
+	comet = { length = 110, width = 5 },
+	storm = { count = 6, range = 60, times = 1.5 },
+	twin = { time = 5, every = 0.5, times = 0.5, radius = 4, side = 6 },
+	gravity = { time = 2, every = 0.5, ahead = 16, radius = 18, times = 0.6 },
+	phoenix = { spin = 0.4, radius = 24, times = 1.5 },
+	star = { count = 8, radius = 8, times = 1.5, range = 60 },
+	crown = { time = 4, pay = 3 },
+	lanegra = { rows = { 12, 26, 40 }, width = 5, times = 2 },
+}
+
+--- Racha de perfectos (§12.2): el `streak`-ésimo seguido es el LANZAMIENTO DE ORO.
+Config.Gold = { streak = 3, radius = 1.4, power = 1.5 }
+
+--- Último tirón (§12.5): al acabarse el giro, un aro de `time` s; pulsar entre `early`
+--- y el cierre devuelve `spin` del giro. A partir de la tirada `after` + 1.
+Config.Pull = { time = 0.9, early = 0.25, spin = 0.3, after = 5 }
+
 --- Números de los rasgos (quién tiene cuál: shared/Traits)
 Config.Traits = {
 	shellHits = 3,

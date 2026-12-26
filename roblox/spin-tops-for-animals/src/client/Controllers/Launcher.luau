@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Loc = require(Shared.Kit.Loc)
+local Tops = require(Shared.Tops)
 local Net = require(Shared.Kit.Net)
 local Signal = require(Shared.Kit.Signal)
 
@@ -24,12 +25,14 @@ local Pop = require(Kit.Pop)
 local Sfx = require(Kit.Sfx)
 local Show = require(Kit.Show)
 local Store = require(Kit.Store)
+local Tips = require(Kit.Tips)
 local Toast = require(Kit.Toast)
 local Ui = require(Kit.Ui)
 
 local CameraRig = require(script.Parent.CameraRig)
 local Drive = require(script.Parent.Drive)
 local Field = require(script.Parent.Field)
+local PowerView = require(script.Parent.PowerView)
 local RunView = require(script.Parent.RunView)
 local Stage = require(script.Parent.Stage)
 
@@ -72,6 +75,11 @@ local button: Ui.Button
 local autoButton: Ui.Button
 local buyButton: Ui.Button
 local wallButton: Ui.Button
+--- el especial: se llena por dentro; cargado, se enciende
+local special: Ui.Button
+local fill: Frame
+local specialName: TextLabel
+local wasReady = false
 local meter: Frame
 local plus: TextLabel
 local pips: Frame
@@ -89,6 +97,14 @@ end
 
 --- En plena tirada el botón grande es EMBESTIR, con sus cargas encima.
 local function paintDash()
+	-- con el aro abierto el botón grande es el último tirón
+	if state == "flying" and not nyx and RunView.pulling() then
+		pips.Visible = false
+		button.setText(Loc.t("pull"))
+		button.setColor(Ui.PURPLE)
+		button.setEnabled(true)
+		return
+	end
 	local charges = RunView.charges()
 	local dashing = state == "flying" and not nyx
 	pips.Visible = dashing
@@ -106,6 +122,30 @@ local function paintDash()
 	end
 end
 
+--- El botón del especial: sólo en la tirada propia y con la segunda peonza.
+local function paintSpecial()
+	local charge = RunView.power()
+	local show = charge ~= nil and state == "flying" and not nyx
+	special.root.Visible = show
+	local ready = show and (charge :: number) >= Config.Special.combo
+	if show then
+		local id = RunView.top()
+		local full = Config.Special.combo
+		local color = PowerView.COLORS[id] or Ui.YELLOW
+		special.setText(Tops.byId[id].icon)
+		special.setColor(if ready then color else Ui.GRAY)
+		fill.Size = UDim2.fromScale(1, if ready then 0 else (charge :: number) / full)
+		fill.BackgroundColor3 = color
+		specialName.Text = if ready then Loc.t("special_" .. id) else `{charge}/{full}`
+	end
+	if ready and not wasReady then
+		Ui.pop(special.root, 1.5)
+		Sfx.play("dash_ready", 1.4)
+		Tips.offer("special", Loc.t("tip_special"), special.root)
+	end
+	wasReady = ready
+end
+
 local function setState(next: State)
 	state = next
 	meter.Visible = next == "charging"
@@ -120,14 +160,15 @@ local function setState(next: State)
 		button.setEnabled(false)
 	end
 	paintDash()
+	paintSpecial()
 end
 
 --- El veredicto del tiro (sólo a mano: con el automático no hay nada que juzgar).
-local function say(style: string)
+local function say(style: string, extra: string?)
 	local character = (Players.LocalPlayer :: Player).Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
-		Pop.world(root.Position + Vector3.new(0, 6, 0), Loc.t(style), style)
+		Pop.world(root.Position + Vector3.new(0, 6, 0), Loc.t(style) .. (extra or ""), style)
 	end
 end
 
@@ -144,7 +185,9 @@ local function fire(value: number, quiet: boolean)
 	end
 	local cfg = Config.Run
 	if value >= cfg.perfectMin and value <= cfg.perfectMax then
-		say("perfect")
+		-- la racha que lleva contando éste (la de oro lo celebra ella al salir)
+		local streak = Store.number("streak") + 1
+		say("perfect", if streak < Config.Gold.streak then ` {streak}/{Config.Gold.streak}` else nil)
 		Sfx.play("perfect")
 		Show.mark(2, "perfect")
 	elseif value > 0.5 then
@@ -203,6 +246,11 @@ end
 
 function Launcher.wallButton(): GuiObject
 	return wallButton.root
+end
+
+--- El botón del especial.
+function Launcher.specialButton(): GuiObject
+	return special.root
 end
 
 --- Los botones de los lados llegan cuando hacen falta: primero, sólo «lanza».
@@ -316,6 +364,46 @@ local function build()
 		end,
 	})
 	wallButton.root.Visible = false
+
+	-- el especial, encima y a la derecha del botón grande: ni tapa el medidor ni a los
+	-- otros botones, y deja sitio debajo para el globo de su consejo
+	special = Ui.button({
+		parent = gui,
+		icon = "🪵",
+		color = Ui.GRAY,
+		size = UDim2.fromScale(0.19, 0.19),
+		position = UDim2.fromScale(0.72, 0.7),
+		anchor = Vector2.new(0, 1),
+		maxText = 60,
+	})
+	special.root.Name = "Special"
+	special.root.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	special.root.Visible = false
+	special.label.Size = UDim2.fromScale(0.8, 0.54)
+	special.label.Position = UDim2.fromScale(0.5, 0.36)
+	specialName = Ui.text({
+		Name = "Name",
+		Size = UDim2.fromScale(0.94, 0.3),
+		Position = UDim2.fromScale(0.5, 0.78),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 5,
+		Parent = special.root,
+	})
+	fill = Ui.frame({
+		Name = "Fill",
+		Size = UDim2.fromScale(1, 0),
+		Position = UDim2.fromScale(0, 1),
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundTransparency = 0.35,
+		ZIndex = 2,
+		Parent = special.label.Parent,
+	}, { Ui.corner(0.24) })
+	special.root.MouseButton1Down:Connect(RunView.special)
+	special.root.Activated:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Gamepad1 then
+			RunView.special()
+		end
+	end)
 
 	pips = Ui.frame({
 		Name = "Charges",
@@ -484,6 +572,19 @@ function Launcher.start()
 		end
 	end)
 	RunView.Charges:Connect(paintDash)
+	RunView.Power:Connect(paintSpecial)
+	RunView.Pulling:Connect(function()
+		if state == "flying" then
+			setState("flying")
+			if RunView.pulling() then
+				button.pop()
+			end
+		end
+	end)
+	-- al tercer perfecto, lanzamiento de oro: la zona buena se pone dorada
+	Store.on("streak", function(streak: number)
+		perfectZone.BackgroundColor3 = if streak >= Config.Gold.streak - 1 then Ui.YELLOW else Ui.GREEN
+	end)
 	RunView.Airborne:Connect(paintDash)
 	-- «+1» en el punto de carga que se acaba de encender
 	local gained = 0
@@ -525,6 +626,8 @@ function Launcher.start()
 		end
 		if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX then
 			press()
+		elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonY then
+			RunView.special()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input: InputObject)

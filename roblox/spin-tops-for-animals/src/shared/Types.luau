@@ -103,6 +103,13 @@ export type RunStats = {
 	guide: boolean?,
 	--- aún no ha cazado ningún volador: el primero le cae de un toque
 	firstFlyer: boolean?,
+	--- tiene el especial de su peonza, y con cuánta carga sale (0…Config.Special.combo)
+	special: boolean?,
+	meter: number?,
+	--- puede dar el último tirón
+	pull: boolean?,
+	--- lanzamiento de oro: peonza más grande (la fuerza va en `launch`)
+	gold: boolean?,
 }
 
 --- Un suceso de la tirada (números en RunSim.KIND). (t, x, z) es SIEMPRE dónde está

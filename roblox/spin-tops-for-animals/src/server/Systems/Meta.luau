@@ -83,6 +83,11 @@ local function registerCheats()
 	Cheats.register("charges", function(player, args)
 		return tostring(Runs.give(player, tonumber(args[1]) or Config.Dash.max))
 	end)
+	--- /gm meter 8   → carga del especial con la que sale la próxima tirada
+	Cheats.register("meter", function(player, args)
+		Runs.fill(player, tonumber(args[1]) or Config.Special.combo)
+		return nil
+	end)
 	--- /gm pickup bomb   → coge esa recarga ahora mismo
 	Cheats.register("pickup", function(player, args)
 		local class = table.find(Pickups.CLASSES, args[1] or "giant")

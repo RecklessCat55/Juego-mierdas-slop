@@ -94,6 +94,6 @@ Goals.gifts = {
 } :: { { minutes: number, reward: Reward } }
 
 --- Consejos que se dan una sola vez (Controllers/Coach)
-Goals.tips = { "green", "wall", "pens", "auto", "rebirth", "perks", "nyx", "dash", "fav", "flyer" }
+Goals.tips = { "green", "wall", "pens", "auto", "rebirth", "perks", "nyx", "dash", "fav", "flyer", "special", "pull" }
 
 return Goals

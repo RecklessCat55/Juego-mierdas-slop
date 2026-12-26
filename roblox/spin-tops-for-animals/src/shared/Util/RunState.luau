@@ -50,6 +50,16 @@ RunState.KIND = {
 	--- en el aire (docs/VOLADORES.md): la embestida sale hacia arriba, y el toque
 	Rise = 25,
 	Air = 26,
+	--- especial de la peonza (value = segundos que dura, 0 = al instante)
+	Special = 27,
+	--- cada estrella de la lluvia (id = cuál, value = Herding.pack desde la peonza)
+	Star = 28,
+	--- el suelo tiembla tras el martillazo (value = radio)
+	Quake = 29,
+	--- se abre el aro del último tirón (value = segundos para pulsar)
+	Ring = 30,
+	--- último tirón dado
+	Pull = 31,
 }
 
 --- salto (champiñón, saltarín o rampa): va por encima de todo
@@ -58,6 +68,9 @@ export type Flight = {
 	vz: number,
 	left: number,
 	ramp: boolean,
+	--- salto de un especial: al caer aplasta `radius` con `times` veces la fuerza
+	--- (`crack` parte antes los caparazones)
+	crush: { radius: number, times: number, crack: boolean? }?,
 	--- ya ha embestido hacia arriba en este salto (sólo una vez por salto)
 	tried: boolean?,
 	--- mientras sube: segundos de salto que le quedarán si falla
@@ -71,6 +84,8 @@ export type Lunge = {
 	jumped: { [number]: boolean },
 	combo: number,
 	first: boolean,
+	--- el Cometa: no la frena nadie y barre `width` studs a cada lado
+	comet: number?,
 }
 
 export type World = {
@@ -134,6 +149,10 @@ export type Result = {
 	tackles: number,
 	pickups: number,
 	dashes: number,
+	--- especiales soltados, tirones dados y carga con la que acaba
+	specials: number,
+	pulls: number,
+	meter: number,
 }
 
 export type State = {
@@ -202,11 +221,27 @@ export type State = {
 	tackles: number,
 	pickups: number,
 	dashes: number,
+	--- carga del especial (0…Config.Special.combo) y especiales soltados
+	meter: number,
+	specials: number,
+	--- paso en el que se ha pedido el especial y aún sin salir
+	asked: number?,
+	--- el especial que dura: hasta cuándo y cuándo vuelve a pegar
+	active: { name: string, till: number, next: number }?,
+	--- cuándo puede volver a morder a cada animal el especial que dura
+	bitten: { [number]: number },
+	--- el siguiente golpe es el martillazo
+	hammer: boolean,
+	--- último tirón: cuándo se abrió el aro, paso en el que se ha pulsado y si ya se dio
+	ring: number?,
+	tug: number?,
+	tugged: boolean,
 }
 
 --- Radio de la peonza ahora mismo (gigante y cartas incluidos).
 function RunState.radius(state: State): number
-	local base = Contact.topRadius(state.input.top or "wood") * (1 + (state.mods.radius or 0))
+	local gold = if state.input.stats.gold then Config.Gold.radius else 1
+	local base = Contact.topRadius(state.input.top or "wood") * (1 + (state.mods.radius or 0)) * gold
 	return if state.t < state.giantUntil then base * Config.Pickups.giantRadius else base
 end
 
@@ -275,8 +310,9 @@ end
 
 --- Un suceso en el sitio y el instante actuales.
 function RunState.emit(state: State, kind: number, id: number, value: number)
-	-- embistiendo o por el aire pasa por encima
-	if not state.lunge and not state.flight then
+	-- embistiendo o por el aire pasa por encima; la sierra los atraviesa
+	local saw = state.active ~= nil and state.active.name == "saw"
+	if not state.lunge and not state.flight and not saw then
 		clear(state)
 	end
 	insert(state, kind, id, value)

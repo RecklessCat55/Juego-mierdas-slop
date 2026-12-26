@@ -316,6 +316,19 @@ corral sigue siendo el farmeo AFK; aquí es donde se juega.
 Se abren de una en una, para no marear: apuntar y girar desde la primera; embestida, a la 3.ª tirada;
 último tirón, a la 6.ª; especial, con la segunda peonza; copiloto, con 5 mascotas; PvP, en el mundo 3.
 
+**Estado (26-12).** Hechos la racha (2), los 14 especiales (3) y el último tirón (5). Apuntar (1) y el copiloto (4) siguen sin
+hacer: `Launch` sólo lleva fuerza y objetivo. Lo que hace cada especial está en `Util/RunSpecials.luau` y sus números en
+`Config.Special`, `Config.Gold` y `Config.Pull`; cómo se ve, en `Controllers/PowerView.luau`. En lo que difiere de arriba:
+
+- La carga (8 vencidos) **se guarda entre tiradas**: una tirada tumba de 2 a 5 animales y con 8 seguidos casi no saldría.
+- Los especiales de un solo golpe (Superbote, Topo, Tormenta, Renacer, Estrellas, Zarpazo) quitan como poco un 38 % de la
+  vida, como una embestida. El ×6 del Martillazo se aplica al golpe ya con su mínimo, y el temblor golpea a 14 studs.
+- El automático no usa nada; en sus lanzamientos ni se abre el aro. Un tiro del automático corta la racha.
+- El tirón vale entre 0,25 y 0,9 s: antes de eso no cuenta ni se gasta.
+- Teclas: especial con Q o Y del mando; tirón con el botón de embestir (o tocar, Espacio, E).
+- Equilibrio (`balance 125 semillas=8`, antes → después): activo, primer renacer 22:23 → 20:44 y 53 → 51 renaceres;
+  automático, igual. Parecido entre tiradas (metida): 70/66 % → 67/66 %; la meta (< 60 %) sigue sin cumplirse.
+
 ## 13. Mundos con portal (fase 4)
 
 Pedido: «que no sea todo uniforme, que sean mundos con un portal». Hoy son doce rectángulos iguales de

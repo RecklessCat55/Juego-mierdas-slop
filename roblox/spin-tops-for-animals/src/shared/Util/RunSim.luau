@@ -36,6 +36,7 @@ local Herding = require(script.Parent.Herding)
 local Pickups = require(script.Parent.Pickups)
 local RunBlows = require(script.Parent.RunBlows)
 local RunPilot = require(script.Parent.RunPilot)
+local RunSpecials = require(script.Parent.RunSpecials)
 local RunState = require(script.Parent.RunState)
 
 export type World = RunState.World
@@ -227,8 +228,8 @@ end
 ----- choques -----
 
 --- Fracción del tramo en la que toca a ese animal (que también se mueve), o nil.
-local function meets(state: State, animal: Types.Animal, x1: number, z1: number, time: number): number?
-	local reach = radiusOf(state) + animalRadius(animal)
+local function meets(state: State, animal: Types.Animal, x1: number, z1: number, time: number, extra: number?): number?
+	local reach = radiusOf(state) + animalRadius(animal) + (extra or 0)
 	local ax, az = where(state, animal, state.t + time / 2)
 	local _, _, f = Contact.sweep(state.x, state.z, x1, z1, ax, az, reach)
 	if f then
@@ -419,8 +420,10 @@ local function roll(state: State)
 		local animal: Types.Animal? = nil
 		local bumper: Types.Bumper? = nil
 		local upto: number = 1
+		-- la sierra los atraviesa: no se para en ninguno (los muerde RunSpecials)
+		local saw = state.active ~= nil and state.active.name == "saw"
 		for _, other in state.input.world.inZone(state.zone) do
-			local f = meets(state, other, x1, z1, time)
+			local f = if saw then nil else meets(state, other, x1, z1, time)
 			if f and f < upto then
 				animal, upto = other, f
 			end
@@ -570,7 +573,19 @@ local function glide(state: State, flight: RunState.Flight)
 			return
 		end
 		state.flight = nil
-		if flight.ramp then
+		local crush = flight.crush
+		if crush then
+			if crush.crack then
+				for _, animal in RunBlows.around(state, state.x, state.z, crush.radius, 0) do
+					if Traits.of(animal.species) == "shell" and (animal.shell or Config.Traits.shellHits) > 0 then
+						animal.shell = 0
+						state.cracks += 1
+						emit(state, KIND.Crack, animal.id, 0)
+					end
+				end
+			end
+			RunBlows.boom(state, 0, state.x, state.z, crush.radius, crush.times, Config.Special.blow)
+		elseif flight.ramp then
 			local p = Config.Pickups
 			RunBlows.boom(state, 0, state.x, state.z, p.crushRadius, p.crushPower)
 		end
@@ -643,7 +658,7 @@ local function lunge(state: State, dash: RunState.Lunge)
 	local met: { Met } = {}
 	for _, animal in world.inZone(state.zone) do
 		if not dash.passed[animal.id] then
-			local f = meets(state, animal, x1, z1, time)
+			local f = meets(state, animal, x1, z1, time, dash.comet)
 			if f then
 				table.insert(met, { animal = animal, f = f })
 			end
@@ -673,7 +688,7 @@ local function lunge(state: State, dash: RunState.Lunge)
 			state.boost = Config.Pickups.bumperBoost
 		elseif animal and world.get(animal.id) then
 			dash.passed[animal.id] = true
-			local stops = RunPilot.braking(animal)
+			local stops = not dash.comet and RunPilot.braking(animal)
 			-- ¡PLACAJE!: estaba a punto de tocarlo por primera vez
 			local perfect = dash.first
 				and state.damage[animal.id] == nil
@@ -735,6 +750,35 @@ local function revive(state: State): boolean
 	return true
 end
 
+--- Sin giro: se abre el aro del último tirón. Devuelve true mientras siga abierto.
+local function hanging(state: State): boolean
+	if not state.input.stats.pull or state.tugged then
+		return false
+	end
+	if not state.ring then
+		state.ring = state.t
+		state.active = nil
+		emit(state, KIND.Ring, 0, Config.Pull.time)
+	end
+	return state.t - (state.ring :: number) < Config.Pull.time
+end
+
+--- El tirón pulsado en este paso: sólo vale con el aro abierto y a tiempo.
+local function tug(state: State, n: number)
+	local at = state.tug
+	if not at or at > n then
+		return
+	end
+	state.tug = nil
+	local ring = state.ring
+	local p = Config.Pull
+	if ring and not state.tugged and state.t - ring >= p.early and state.t - ring <= p.time then
+		state.tugged = true
+		state.spin = state.input.stats.spin * p.spin
+		emit(state, KIND.Pull, 0, 0)
+	end
+end
+
 --- Un paso fijo.
 local function tick(state: State)
 	local n = state.tick
@@ -744,8 +788,19 @@ local function tick(state: State)
 		state.wheel = if type(wheel) == "number" then wheel else nil
 		state.wheels[n] = nil
 	end
+	tug(state, n)
+	local asked = state.asked
+	if asked and asked <= n and not state.lunge and not state.flight then
+		state.asked = nil
+		-- sin carga (o aún volando hacia el campo) la orden se pierde
+		if RunSpecials.charged(state) and n * DT >= cfg.launchTime / state.input.stats.speed then
+			RunSpecials.fire(state, speedOf(state))
+		end
+	end
 	local wanted = state.wanted
-	if wanted and wanted.tick <= n and not state.lunge then
+	-- el salto de un especial y el Cometa no se cortan
+	local busy = state.lunge ~= nil or (state.flight ~= nil and state.flight.crush ~= nil)
+	if wanted and wanted.tick <= n and not busy then
 		state.wanted = nil
 		local flight = state.flight
 		if flight and flight.ramp and (flight.tried or flyerHere(state)) then
@@ -766,13 +821,16 @@ local function tick(state: State)
 		elseif flight then
 			glide(state, flight)
 		elseif state.spin <= 0 then
-			if not revive(state) then
+			if not revive(state) and not hanging(state) then
 				finish(state)
 			end
 		elseif state.ramming and wallUp(state) then
 			ram(state)
 		else
 			roll(state)
+		end
+		if not state.done and state.spin > 0 then
+			RunSpecials.pulse(state)
 		end
 	end
 	if not state.done then
@@ -842,6 +900,15 @@ function RunSim.begin(input: Input): State
 		tackles = 0,
 		pickups = 0,
 		dashes = 0,
+		meter = math.clamp(input.stats.meter or 0, 0, Config.Special.combo),
+		specials = 0,
+		asked = nil,
+		active = nil,
+		bitten = {},
+		hammer = false,
+		ring = nil,
+		tug = nil,
+		tugged = false,
 	}
 	local side = Contact.PILLAR_X - radiusOf(state)
 	state.x = math.clamp(input.startX, -side, side)
@@ -886,6 +953,32 @@ function RunSim.dash(state: State, x: number, z: number, at: number?): boolean
 	end
 	state.wanted = { x = x, z = z, tick = math.max(state.tick, math.floor(at or state.tick)) }
 	return true
+end
+
+--- Pide el especial en ese paso (o el siguiente). Si sale o no se decide al llegar.
+function RunSim.special(state: State, at: number?): boolean
+	if state.done or state.asked or not state.input.stats.special then
+		return false
+	end
+	state.asked = math.max(state.tick, math.floor(at or state.tick))
+	return true
+end
+
+--- Pulsa el último tirón en ese paso (o el siguiente). Fuera de plazo no hace nada.
+function RunSim.pull(state: State, at: number?): boolean
+	if state.done or state.tug or state.tugged or not state.input.stats.pull then
+		return false
+	end
+	state.tug = math.max(state.tick, math.floor(at or state.tick))
+	return true
+end
+
+--- ¿Se puede soltar el especial? (para pintar el botón)
+RunSim.charged = RunSpecials.charged
+
+--- ¿Está abierto el aro del último tirón?
+function RunSim.pulling(state: State): boolean
+	return not state.done and state.ring ~= nil and not state.tugged and state.spin <= 0
 end
 
 --- Los sucesos nuevos desde la última vez.
@@ -959,6 +1052,9 @@ function RunSim.result(state: State): Result
 		tackles = state.tackles,
 		pickups = state.pickups,
 		dashes = state.dashes,
+		specials = state.specials,
+		pulls = if state.tugged then 1 else 0,
+		meter = state.meter,
 	}
 end
 

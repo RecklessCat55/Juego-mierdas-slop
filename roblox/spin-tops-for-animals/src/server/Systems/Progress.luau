@@ -175,6 +175,13 @@ function Progress.runStats(player: Player): Types.RunStats?
 	end
 	-- el primer volador de cada cual cae de un toque
 	stats.firstFlyer = (data.stats.flyers or 0) == 0
+	-- el especial llega con la segunda peonza y el último tirón, a la 6.ª tirada
+	local tops = 0
+	for _ in data.tops do
+		tops += 1
+	end
+	stats.special = tops >= Config.Special.tops
+	stats.pull = (data.stats.launches or 0) >= Config.Pull.after
 	return stats
 end
 

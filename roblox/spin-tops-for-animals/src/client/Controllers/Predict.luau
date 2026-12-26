@@ -208,6 +208,23 @@ function Predict.dash(self: Predict, x: number, z: number)
 	end
 end
 
+--- El especial y el tirón: se piden aquí y al servidor con el mismo paso.
+function Predict.special(self: Predict)
+	local step = self.state.tick
+	if RunSim.special(self.state, step) then
+		Net.fire("Special", step)
+	end
+end
+
+function Predict.pull(self: Predict)
+	local step = self.state.tick
+	-- antes de tiempo no vale, pero tampoco se pierde: se puede volver a pulsar
+	local ring = self.state.ring
+	if ring and step * RunSim.STEP - ring >= Config.Pull.early and RunSim.pull(self.state, step) then
+		Net.fire("Pull", step)
+	end
+end
+
 local function take(self: Predict, id: number, knock: boolean): boolean
 	for index, entry in self.pending do
 		if entry.id == id and (entry.knock ~= nil) == knock then

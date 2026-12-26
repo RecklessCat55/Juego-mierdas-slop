@@ -60,6 +60,11 @@ local hintText: TextLabel
 
 --- A lo mejor que haya delante, o al punto del suelo que se ha tocado.
 function Drive.dash(point: Vector3?)
+	-- con el aro abierto, cualquier orden de embestir es el último tirón
+	if RunView.pulling() then
+		RunView.pull()
+		return
+	end
 	-- en el aire el toque no tiene suelo que señalar: va a por el volador
 	if point and not RunView.airborne() then
 		RunView.dash(point.X, point.Z)

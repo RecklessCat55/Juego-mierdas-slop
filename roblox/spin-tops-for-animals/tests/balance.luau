@@ -56,14 +56,28 @@ end
 --- Quien conduce: cada cuarto de segundo mira adónde ir (recarga o grupo), con mal
 --- pulso, y embiste bien la mitad de las veces. Con un volador en la zona va a por la
 --- rampa y, en el aire, embiste una vez hacia él: tarde o pronto (hasta 0,7 s de
---- reacción) y algo desviado.
+--- reacción) y algo desviado. El especial lo suelta un momento después de cargarse y
+--- el último tirón lo pulsa a ojo: unas veces tarde y otras pronto (≈ 3 de cada 4).
 local function driver(seed: number)
 	local rng = Rng.new(seed)
 	--- el salto en el que está y el paso en el que piensa embestir
 	local jumping: any, press = nil, 0
+	local tugging: any, tugAt = nil, 0
 	return function(state: any)
+		if state.ring and not state.tugged then
+			if tugging ~= state then
+				tugging, tugAt = state, state.ring + rng:range(0.2, 1.1)
+			end
+			if state.tick * RunSim.STEP >= tugAt then
+				tugAt = math.huge
+				RunSim.pull(state)
+			end
+		end
 		if state.tick % 2 ~= 0 then
 			return
+		end
+		if RunSim.charged(state) and rng:chance(0.2) then
+			RunSim.special(state)
 		end
 		local flyer = state.input.world.flyer(state.zone)
 		local flight = state.flight
@@ -308,6 +322,9 @@ local function play(active: boolean, seed: number, verbose: boolean)
 	--- dinero ganado (sin restar compras) a los 10, 25 y 33 min
 	local earned, marks = 0, {}
 	local autoRuns, seenZone = 0, 1
+	--- perfectos seguidos, carga del especial y cuántas veces ha salido cada cosa
+	local streak, meter = 0, 0
+	local golds, specials, pulls = 0, 0, 0
 	local function earn(amount: number)
 		p.cash += amount
 		earned += amount
@@ -350,6 +367,21 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			elseif rng:chance(0.5) then Config.Run.perfectMult
 			else rng:range(0.85, 1)
 		local stats = Economy.stats(p, 1)
+		-- las mismas aperturas y la misma racha que pone el servidor
+		local tops = 0
+		for _ in p.tops do
+			tops += 1
+		end
+		stats.special = tops >= Config.Special.tops
+		stats.pull = active and runs >= Config.Pull.after
+		stats.meter = meter
+		streak = if mult == Config.Run.perfectMult then streak + 1 else 0
+		if streak >= Config.Gold.streak then
+			streak = 0
+			golds += 1
+			stats.gold = true
+			mult *= Config.Gold.power
+		end
 		if not active then
 			-- la zona, con la función del juego (muro recién abierto: empieza la cuenta)
 			autoRuns = if p.zone ~= seenZone then 1 else autoRuns + 1
@@ -371,6 +403,21 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			focus = 0, rng = rng, top = p.top,
 		}, pilot)
 		runs += 1
+		meter = r.meter
+		specials += r.specials
+		pulls += r.pulls
+		--- con el Decreto en marcha todo paga más
+		local decree = -1
+		if p.top == "crown" then
+			for _, event in r.events do
+				if event.kind == RunSim.KIND.Special then
+					decree = event.t + Config.Special.crown.time
+				end
+			end
+		end
+		local function pays(t: number): number
+			return if t <= decree then Config.Special.crown.pay else 1
+		end
 		local slot = math.floor(now / 600) + 1
 		local bucket = buckets[slot] or { runs = 0, with = 0, kos = 0 }
 		buckets[slot] = bucket
@@ -385,7 +432,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		for _, event in r.events do
 			if event.kind == RunSim.KIND.Pickup and event.value == Pickups.CLASS.coins then
 				local c = Config.Pickups
-				earn(math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds)))
+				earn(math.floor(math.max(c.coinsMin, perSecond * c.coinsSeconds) * pays(event.t)))
 			end
 		end
 		for _, event in r.events do
@@ -413,7 +460,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 		end
 		for _, ko in r.knocked do
 			local a = dead[ko.id]
-			local fever = if doubled[ko.id] then 2 else 1
+			local fever = (if doubled[ko.id] then 2 else 1) * pays(ko.t)
 			local pet = { s = Species.list[a.species].id, z = a.size, m = a.mutation }
 			local worth = Economy.petIncome(pet) * Economy.cashMultiplier(p)
 			knocks += 1
@@ -501,6 +548,7 @@ local function play(active: boolean, seed: number, verbose: boolean)
 			print(string.format("  ganado/min: 0-10 %.3g · 25-33 %.3g", marks[1] / 10, (marks[3] - marks[2]) / 8))
 		end
 		print(`  Fiebres: {fevers}, la primera a los {clock(firstFever or 0)}`)
+		print(`  oro: {golds} · especiales: {specials} · tirones: {pulls}`)
 		print(`  voladores: {appeared} en su zona, {caught} cazados, {touches} toques`)
 		print(re .. `(total {#rebirthAt}, zona máx. {cycleBest}, ingreso final {string.format("%.3g", income())}/s)`)
 	end

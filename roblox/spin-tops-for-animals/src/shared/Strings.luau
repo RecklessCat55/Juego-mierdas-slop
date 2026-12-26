@@ -156,6 +156,27 @@ add(
 	"Vença a Nyx {n} vezes e leve o pião dela"
 )
 
+-- especiales de peonza, racha y último tirón (docs/PARTIDA.md §12)
+add("special_wood", "WHIRL!", "¡REMOLINO!", "REDEMOINHO!")
+add("special_rubber", "SUPER BOUNCE!", "¡SUPERBOTE!", "SUPERPULO!")
+add("special_saw", "BUZZ SAW!", "¡SIERRA!", "SERRA!")
+add("special_hammer", "HAMMER!", "¡MARTILLAZO!", "MARTELADA!")
+add("special_magnet", "VACUUM!", "¡IMANTAR!", "IMANTAR!")
+add("special_drill", "MOLE!", "¡TOPO!", "TOUPEIRA!")
+add("special_comet", "COMET!", "¡COMETA!", "COMETA!")
+add("special_storm", "STORM!", "¡TORMENTA!", "TEMPESTADE!")
+add("special_twin", "TWINS!", "¡GEMELAS!", "GÊMEOS!")
+add("special_gravity", "BLACK HOLE!", "¡AGUJERO!", "BURACO!")
+add("special_phoenix", "REBORN!", "¡RENACER!", "RENASCER!")
+add("special_star", "STAR RAIN!", "¡ESTRELLAS!", "ESTRELAS!")
+add("special_crown", "DECREE! x3", "¡DECRETO! x3", "DECRETO! x3")
+add("special_lanegra", "CLAWS!", "¡ZARPAZO!", "GARRAS!")
+add("tip_special", "Special ready! Tap it!", "¡Especial cargado! ¡Púlsalo!", "Especial pronto! Toque nele!")
+add("pull", "PULL!", "¡TIRÓN!", "PUXÃO!")
+add("pop_pull", "ONE MORE PUSH!", "¡ÚLTIMO TIRÓN!", "MAIS UM GÁS!")
+add("tip_pull", "Press before the ring closes!", "¡Pulsa antes de que cierre el aro!", "Aperte antes do anel fechar!")
+add("gold_launch", "GOLDEN LAUNCH!", "¡LANZAMIENTO DE ORO!", "LANÇAMENTO DE OURO!")
+
 -- interfaz
 add("launch", "LAUNCH!", "¡LANZA!", "LANÇAR!")
 add("stop", "NOW!", "¡YA!", "JÁ!")
